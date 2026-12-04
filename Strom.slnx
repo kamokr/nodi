@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/doc/">
+    <File Path="doc/strom_core_reference.md" />
+  </Folder>
+  <Project Path="Strom/Strom.csproj" />
+  <Project Path="Strom.Tests/Strom.Tests.csproj" />
+  <Project Path="Strom.Uuid/Strom.Uuid.csproj" />
+</Solution>

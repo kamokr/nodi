@@ -1,0 +1,219 @@
+using System.Text.Json;
+
+namespace Strom;
+
+/// <summary>
+/// Reads one world, the one there was when it began, with its own writes on top (S1). It commits them if it would still read
+/// the same (S2). It holds nothing, no lock and no connection, and need not be closed. It is for one thread at a time.
+/// </summary>
+public sealed class Scope : Reader
+{
+    private readonly Engine _engine;
+    private readonly List<Step> _steps = [];
+    private Existence _existence;
+
+    internal Scope(Engine engine, Uuid? account, bool asServer) : base(engine.Schema)
+    {
+        (_engine, Account, AsServer) = (engine, account, asServer);
+        (Base, AccessThen) = engine.Look(account);
+        _existence = new Existence(Schema, Base);
+    }
+
+    /// <summary>Whom it acts for. Null: for the server itself.</summary>
+    public Uuid? Account { get; }
+
+    /// <summary>It acts for the account, but sees everything, and needs no permission.</summary>
+    public bool AsServer { get; }
+
+    // ---- writing: nothing happens before the commit ----
+
+    /// <summary>A new node. What <paramref name="values"/> leaves out gets its initial value.</summary>
+    /// <param name="id">Chosen by whoever may have to repeat the creation. Otherwise it is a new one.</param>
+    public Uuid Create(NodeType type, Uuid parent, Action<Values>? values = null, Uuid? id = null)
+    {
+        var node = id ?? Uuid.NewRandom();
+        if (!node.IsRandom)
+            throw new Refused(Refusals.NotRandom(node));
+        if (Writes.ContainsKey(Cell.Fact(node, EveryNode.Type)))
+            throw new Refused(Refusals.IsTaken(node));
+        var members = Schema.Find(type) ?? throw new Refused(Refusals.NoType(type.Name));
+        var given = new Values();
+        values?.Invoke(given);
+        Write([
+            new(Cell.Fact(node, EveryNode.Type), new Held(members.TypeJson)),
+            new(Cell.Fact(node, EveryNode.Parent), new Held(parent)),
+            .. given.Facts.All.Select(f => new Write(Declared(node, f.Property, f.Key), f.Held)),
+        ]);
+        GiveInitialValues(node, members);
+        return node;
+    }
+
+    /// <param name="value">Null: it holds nothing any more.</param>
+    public void Set<T>(Uuid node, Property<T> property, T? value) => Write(node, property, default, value is null ? Held.Nothing : property.Hold(value));
+
+    /// <param name="target">Null: it names none any more.</param>
+    public void Set(Uuid node, Ref reference, Uuid? target) => Write(node, reference, default, target is { IsEmpty: false } id ? new Held(id) : Held.Nothing);
+
+    public void Clear<T>(Uuid node, Property<T> property) => Write(node, property, default, Held.Nothing);
+    public void Clear(Uuid node, Ref reference) => Write(node, reference, default, Held.Nothing);
+
+    public void Put<T>(Uuid node, Map<T> map, string key, T value) => Write(node, map, Values.KeyIn(map, key), map.Hold(value));
+    public void Remove<T>(Uuid node, Map<T> map, string key) => Write(node, map, Values.KeyIn(map, key), null);
+
+    /// <summary>At the end of the list, or directly before or after another node in it. One that is in the list already moves there.</summary>
+    public void Put(Uuid node, Refs list, Uuid target, Uuid? before = null, Uuid? after = null)
+    {
+        if (before is not null && after is not null)
+            throw new ArgumentException("Before one node, or after one.", nameof(before));
+        // the place is among those that whoever writes sees; to look for it is no reading, so two can arrange a list at once
+        Holder holder = new WorldReader(Schema, _existence, Access).Find(node) is { } there ? there : new Values();
+        var rank = Values.RankIn(holder, list, target, before, after) ?? throw new Refused(Refusals.NotInList(node, list, (before ?? after)!.Value));
+        Write(node, list, target, new Held(rank));
+    }
+
+    public void Remove(Uuid node, Refs list, Uuid target) => Write(node, list, target, null);
+
+    public void Put<T>(Uuid node, Refs<T> list, Uuid target, T value) => Write(node, list, target, list.Hold(value));
+    public void Remove<T>(Uuid node, Refs<T> list, Uuid target) => Write(node, list, target, null);
+
+    /// <summary>With it goes all that cannot be without it. It can be restored.</summary>
+    public void Delete(Uuid node) => Write([new(Cell.Fact(node, EveryNode.Deleted), new Held(JsonSerializer.Serialize(_engine.Time.GetUtcNow(), StromJson.Options)))]);
+
+    public void Restore(Uuid node) => Write([new(Cell.Fact(node, EveryNode.Deleted), null)]);
+
+    /// <summary>Tells those who follow the node, if the commit succeeds.</summary>
+    public void Send(Uuid node, Signal signal, Action<Values>? values = null)
+    {
+        var payload = new Values();
+        values?.Invoke(payload);
+        Signals.Add(new SentSignal(node, signal, payload));
+    }
+
+    // ---- what a person saw when they decided: a Conflict if it is something else by now ----
+
+    /// <param name="seen">Null: nothing.</param>
+    public void Expect<T>(Uuid node, Property<T> property, T? seen) => Expect(node, property, default, Seen(property, seen));
+    public void Expect<T>(Uuid node, Map<T> map, string key, T? seen) => Expect(node, map, Values.KeyIn(map, key), Seen(map, seen));
+    public void Expect(Uuid node, Ref reference, Uuid? seen) => Expect(node, reference, default, seen is { IsEmpty: false } id ? new Held(id) : null);
+    public void Expect<T>(Uuid node, Refs<T> list, Uuid target, T? seen) => Expect(node, list, target, Seen(list, seen));
+
+    /// <summary>That a list names a node, or does not.</summary>
+    public void Expect(Uuid node, Refs list, Uuid target, bool seen)
+    {
+        if (seen != (Find(node) is { } there && HeldIn(there, list, target) is not null))
+            throw new Refused(Refusals.NotAsSeen(node, list));
+    }
+
+    /// <summary>That there was nothing, also of a number and the like.</summary>
+    public void ExpectNothing(Uuid node, Property property)
+    {
+        if (Find(node)?.Has(property) ?? false)
+            throw new Refused(Refusals.NotAsSeen(node, property));
+    }
+
+    private void Expect(Uuid node, Property property, Key key, Held? seen)
+    {
+        if (!Held.AreSame(seen, Find(node) is { } there ? HeldIn(there, property, key) : null))
+            throw new Refused(Refusals.NotAsSeen(node, property));
+    }
+
+    private static Held? Seen<T>(Valued<T> property, T? seen) => seen switch { null => null, Secret { IsWithheld: true } => Held.Withheld, _ => property.Hold(seen) };
+
+    // ---- the end of it ----
+
+    /// <summary>Why a commit would be refused now. A form is a scope that asks this, and never commits.</summary>
+    public IReadOnlyList<Problem> Problems() => _engine.ProblemsOf(this);
+
+    /// <summary>
+    /// A new scope with the same writes on the world as it is now. The initial values of new nodes are computed anew, and what
+    /// this scope has read does not count for that one.
+    /// </summary>
+    public Scope Renew()
+    {
+        var scope = new Scope(_engine, Account, AsServer) { IsOfAction = IsOfAction };
+        scope.Write([.. Writes.Where(w => !Given.Contains(w.Key)).Select(w => new Write(w.Key, w.Value))]);
+        foreach (var node in Created)
+            scope.GiveInitialValues(node, scope.MembersOf(node)!);
+        scope.Signals.AddRange(Signals);
+        return scope;
+    }
+
+    /// <returns>The number of the commit. If it changes nothing, that of the last one.</returns>
+    /// <exception cref="Refused">Nothing of it has happened.</exception>
+    public Task<long> CommitAsync(CancellationToken cancelled = default)
+        => IsOfAction ? throw new InvalidOperationException("The scope of an action is committed when its handler returns.") : _engine.CommitAsync(this, cancelled);
+
+    // ---- for the kernel ----
+
+    internal override Existence Existence => _existence;
+    internal override Access? Access => AsServer ? null : AccessThen;
+
+    /// <summary>The world when it began.</summary>
+    internal World Base { get; }
+
+    /// <summary>What the account could do then. Null: it acts for the server itself.</summary>
+    internal Access? AccessThen { get; }
+
+    /// <summary>What it has read and written, in this order.</summary>
+    internal IReadOnlyList<Step> Steps => _steps;
+
+    /// <summary>What was written last to each cell, in the order of the first writes.</summary>
+    internal OrderedDictionary<Cell, Held?> Writes { get; } = [];
+
+    /// <summary>The cells that hold initial values, which are not the creator's writes.</summary>
+    internal HashSet<Cell> Given { get; } = [];
+
+    internal IEnumerable<Uuid> Created => Writes.Keys.Where(c => c.Property == EveryNode.Type).Select(c => c.Node);
+    internal List<SentSignal> Signals { get; } = [];
+    internal bool IsOfAction { get; init; }
+    internal bool IsCommitted { get; set; }
+
+    internal override void Note(Cell cell)
+    {
+        if (_steps is not [.., { Writes.Count: 0 } step])
+            _steps.Add(step = new Step());
+        step.Reads.Add(cell);
+    }
+
+    private void GiveInitialValues(Uuid node, Members members)
+    {
+        foreach (var property in members.Properties.Where(p => p.HasInitial && !Writes.ContainsKey(Cell.Fact(node, p.Name))))
+        {
+            if (_engine.InitialOf(property, new Node(this, node, members)) is not { } initial)
+                continue;
+            Write([new(Cell.Fact(node, property.Name), initial)]);
+            Given.Add(Cell.Fact(node, property.Name));
+        }
+    }
+
+    private void Write(Uuid node, Property property, Key key, Held? held) => Write([new(Declared(node, property.Name, key), held)]);
+
+    private void Write(IReadOnlyList<Write> writes)
+    {
+        if (IsCommitted)
+            throw new InvalidOperationException("The scope is committed.");
+        if (_steps is not [.., var step])
+            _steps.Add(step = new Step());
+        step.Writes.AddRange(writes);
+        foreach (var (cell, held) in writes)
+        {
+            Writes[cell] = held;
+            Given.Remove(cell);
+        }
+        _existence = new Existence(Schema, World.Write(writes));
+    }
+
+    /// <summary>The facts that every node has are not properties: creating, deleting and restoring write them.</summary>
+    private static Cell Declared(Uuid node, string property, Key key)
+        => EveryNode.Names.Contains(property) ? throw new Refused(Refusals.NoProperty(node, "A node", property)) : Cell.Fact(node, property, key);
+
+    /// <summary>What was read, and then written.</summary>
+    internal sealed class Step
+    {
+        public HashSet<Cell> Reads { get; } = [];
+        public List<Write> Writes { get; } = [];
+    }
+}
+
+/// <summary>A signal that a commit has sent, as whoever gets it may know it.</summary>
+public sealed record SentSignal(Uuid Node, Signal Signal, Values Values);

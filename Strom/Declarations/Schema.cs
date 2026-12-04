@@ -1,0 +1,99 @@
+namespace Strom;
+
+/// <summary>A module that does not fit, and why (M3).</summary>
+public sealed record NotLoaded(Module Module, IReadOnlyList<string> Problems);
+
+/// <summary>What the loaded modules declare. A server has one, and so has a client that reads its copy with the same declarations.</summary>
+public sealed class Schema
+{
+    private readonly Dictionary<string, Members> _types = [];      // by the name, as the fact Strom.Type holds it
+    private readonly Dictionary<string, Property> _properties = [];
+    private readonly Dictionary<string, Permission> _permissions;
+
+    private Schema(IReadOnlyList<Module> modules, IReadOnlyList<NotLoaded> notLoaded)
+    {
+        (Modules, NotLoaded) = (modules, notLoaded);
+        foreach (var type in modules.SelectMany(m => m.Types))
+        {
+            var members = new Members(type, [.. modules.SelectMany(m => m.Extensions).Where(e => e.Of == type)]);
+            _types.Add(members.TypeJson, members);
+            foreach (var property in members.Properties)
+                _properties.TryAdd(property.Name, property);
+        }
+        _permissions = modules.SelectMany(m => m.Permissions).Append(Permission.Self).ToDictionary(p => p.Name);
+        References = [.. _properties.Values.Where(p => p is IReference).Select(p => p.Name)];
+        Essentials = [.. Types.SelectMany(t => t.Essentials).Select(e => e.Name).Distinct()];
+        FindMeanings();
+    }
+
+    /// <summary>Strom's own, and those that fit.</summary>
+    public IReadOnlyList<Module> Modules { get; }
+
+    public IReadOnlyList<NotLoaded> NotLoaded { get; }
+
+    /// <summary>Takes the modules that fit. One that does not is left out, and so is each that uses what it declares (M3).</summary>
+    public static Schema Of(params IEnumerable<Module> modules) => Of(modules, _ => true);
+
+    internal static Schema Of(IEnumerable<Module> modules, Func<NodeAction, bool> isHandled)
+    {
+        List<Module> fit = [Core.Module, .. modules];
+        List<NotLoaded> notLoaded = [];
+        while (ModuleCheck.FirstThatDoesNotFit(fit, isHandled) is var (at, problems))
+        {
+            notLoaded.Add(new NotLoaded(fit[at], problems));
+            fit.RemoveAt(at);
+        }
+        return new Schema(fit, notLoaded);
+    }
+
+    // ---- for the kernel ----
+
+    internal IReadOnlyCollection<Members> Types => _types.Values;
+
+    /// <summary>The names of the properties that name nodes.</summary>
+    internal IReadOnlyList<string> References { get; }
+
+    /// <summary>Those that are essential to a type.</summary>
+    internal IReadOnlyList<string> Essentials { get; }
+
+    internal Members? Find(NodeFacts? node) => node?.TypeJson is { } type ? _types.GetValueOrDefault(type) : null;
+    internal Members? Find(NodeType type) => _types.GetValueOrDefault($"\"{type.Name}\"");
+
+    /// <summary>The property as one of the types has it: its shape and its type of value are the same everywhere.</summary>
+    internal Property? FindProperty(string name) => _properties.GetValueOrDefault(name);
+
+    internal Permission? FindPermission(string name) => _permissions.GetValueOrDefault(name);
+
+    /// <summary>V2 and V5: what each permission does on which types.</summary>
+    private void FindMeanings()
+    {
+        foreach (var type in Types)
+            type.Meaning.UnionWith(type.Uses().Select(p => p.Name));
+
+        // what is needed on a node to name it
+        var references = Types.SelectMany(t => t.Properties).Select(p => (Reference: p as IReference, Otherwise: (Permission?)null))
+            .Concat(Types.SelectMany(t => t.Actions).SelectMany(a => a.Arguments.Select(p => (p as IReference, (Permission?)a.Permission))));
+        foreach (var (reference, otherwise) in references)
+        {
+            if (reference is null || (reference.Needs ?? otherwise) is not { } needed || needed == Permission.Anyone || needed == Permission.Nobody)
+                continue;
+            foreach (var type in Types.Where(t => reference.Allows(t.Type)))
+                type.Meaning.Add(needed.Name);
+        }
+
+        foreach (var type in Types)
+            type.Here = [.. type.Meaning.Concat(Types.Where(t => t.MayBeUnder(type.Type)).Select(t => t.Type.Manage.Name)).Distinct().Order(StringComparer.Ordinal).Select(FindPermission).OfType<Permission>()];
+
+        // what does something on a node is of use on all that it may be under
+        for (var grew = true; grew;)
+        {
+            grew = false;
+            foreach (var (type, above) in Types.SelectMany(t => t.Type.Under().Select(Find).OfType<Members>(), (t, above) => (t, above)))
+            {
+                var count = above.Meaning.Count;
+                above.Meaning.UnionWith(type.Meaning);
+                grew |= above.Meaning.Count > count;
+            }
+        }
+    }
+}

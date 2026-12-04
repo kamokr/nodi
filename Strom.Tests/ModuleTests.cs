@@ -1,0 +1,124 @@
+using static Strom.Tests.Cctv;
+using static Strom.Tests.TestServer;
+
+namespace Strom.Tests;
+
+/// <summary>What modules declare, and which of them fit (M1 to M3).</summary>
+[TestClass]
+public sealed class ModuleTests
+{
+    private static readonly Permission P = new("M.P"), Elsewhere = new("N.P");
+
+    private static Module With(string name, Property[]? properties = null, NodeType? under = null, Permission? manage = null, Extension? extension = null) => new("M")
+    {
+        Permissions = [P],
+        Types = [new NodeType(name) { Under = () => [under ?? Core.Site], Manage = manage ?? P, Properties = properties ?? [] }],
+        Extensions = extension is null ? [] : [extension],
+    };
+
+    /// <summary>Why the last module does not fit among the others.</summary>
+    private static string Problems(params Module[] modules)
+        => Schema.Of(modules).NotLoaded.SingleOrDefault(n => n.Module == modules[^1]) is { } notLoaded ? string.Join(" | ", notLoaded.Problems) : "";
+
+    [TestMethod]
+    public void The_sample_module_fits()
+    {
+        Assert.IsEmpty(Schema.Of(Cctv.Module).NotLoaded);
+        Assert.AreEqual("", Problems(With("M.T")));
+    }
+
+    [TestMethod]
+    public void What_does_not_fit_is_found()
+    {
+        foreach (var (module, problem) in new (Module, string)[]
+        {
+            (With("X.T"), "what M declares starts with M."),
+            (With("M.P"), "the name is used twice"),
+            (With("M.T", [new Property<int>("M.A"), new Property<int>("M.A")]), "has M.A twice"),
+            (With("M.T", [new Property<int>("Strom.Name")]), "for different things"),
+            (With("M.T", [new Property<int>("N.A")]), "its module is not loaded"),
+            (With("M.T", [new Property<int>("M.A b")]), "a name is made of letters and digits"),
+            (With("M.T", under: Recorder), "Cctv.Recorder is not loaded"),
+            (With("M.T", [new Ref("M.R") { To = () => [Recorder] }]), "Cctv.Recorder is not loaded"),
+            (With("M.T", manage: Elsewhere), "N.P is not loaded"),
+            (new Module("M") { Permissions = [new Permission("M.Q", Core.SeeAccess)] }, "implies Strom.SeeAccess"),
+            (new Module("M.N"), "a module's name is made of letters and digits"),
+            (With("M.T", [new Ref("M.R") { Essential = true, Memory = true, To = () => [Core.Site] }]), "Memory is not"),
+            (With("M.T", [new Ref("M.R") { Essential = true }]), "what is essential says what it may be"),
+            (With("M.T", [new Property<object>("M.A")]), "Object is no type of value"),
+            (With("M.T", [new Property<string>("M.A") { Min = "a" }]), "Min and Max are for numbers"),
+            (With("M.T", [new Property<int>("M.A") { MaxLength = 3 }]), "MaxLength is for strings"),
+            (With("M.T", [new Property<int>("M.A") { Pattern = "[0-9]" }]), "Pattern is for strings"),
+            (With("M.T", [new Property<string>("M.A") { Pattern = "(" }]), "( is no pattern"),
+            (With("M.T", extension: new Extension(Core.Site) { Read = P, Manage = P, Properties = [new Property<int>("M.A") { Required = true }] }), "is required, and has no initial value"),
+        })
+            StringAssert.Contains(Problems(module), problem, Problems(module));
+
+        var passing = new NodeType("M.Passing") { Under = () => [Core.Site], Manage = P, Memory = true };
+        StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [passing, new NodeType("M.T") { Under = () => [passing], Manage = P }] }), "M.Passing, which it cannot be without, is gone after a restart");
+        StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [passing, new NodeType("M.T") { Under = () => [Core.Site], Manage = P, Properties = [new Ref("M.R") { Essential = true, To = () => [passing] }] }] }), "is gone after a restart");
+        var level = new Property<int>("M.Level");
+        var act = new NodeAction("M.Act", P) { When = [level.Is(1)] };
+        StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [new NodeType("M.T") { Under = () => [Core.Site], Manage = P, Actions = [act] }] }), "depends on M.Level, which M.T does not have");
+    }
+
+    [TestMethod]
+    public void The_later_of_two_modules_that_use_one_name_does_not_fit_and_neither_does_what_uses_it()
+    {
+        var first = new Module("M") { Permissions = [P] };
+        var second = new Module("M") { Permissions = [new Permission("M.P")] };
+        var user = new Module("U") { Types = [new NodeType("U.T") { Under = () => [Core.Site], Manage = second.Permissions[0] }] };
+        var schema = Schema.Of(first, second, user);
+        CollectionAssert.AreEqual(new[] { Core.Module, first }, schema.Modules.ToList());
+        CollectionAssert.AreEqual(new[] { second, user }, schema.NotLoaded.Select(n => n.Module).ToList());
+    }
+
+    [TestMethod]
+    public async Task A_server_starts_without_the_modules_that_do_not_fit_and_without_what_has_no_handler()
+    {
+        var act = new NodeAction("M.Act", P);
+        var server = new Server()
+            .Load(new Module("M") { Permissions = [P], Types = [new NodeType("M.T") { Under = () => [Core.Site], Manage = P, Actions = [act] }] })
+            .Load(new Module("N") { Types = [new NodeType("N.T") { Under = () => [Core.Site], Manage = P }] })
+            .Load(Cctv.Module);
+        Assert.AreEqual("M N Cctv", string.Join(" ", server.NotLoaded.Select(n => n.Module.Name)));
+        StringAssert.Contains(server.NotLoaded[0].Problems.Single(), "M.Act: has no handler");
+        StringAssert.Contains(server.NotLoaded[1].Problems.Single(), "M.P is not loaded");
+        var engine = await server.StartAsync();
+        Assert.AreEqual("Strom", string.Join(" ", engine.Schema.Modules.Select(m => m.Name)));
+        Assert.HasCount(3, engine.Schema.NotLoaded);
+
+        var handled = new Server().Load(Cctv.Module).Handle(act, _ => Task.CompletedTask);
+        Assert.AreEqual("Cctv", handled.NotLoaded.Single().Module.Name);
+        Assert.IsEmpty(LoadInto(new Server()).NotLoaded);
+    }
+
+    [TestMethod]
+    public void Each_descriptor_has_an_English_name_made_from_its_name_unless_it_says_another()
+    {
+        Assert.AreEqual("Live view", LiveView.DisplayName);
+        Assert.AreEqual("IP address", new Property<string>("Cctv.IPAddress").DisplayName);
+        Assert.AreEqual("Get device info", GetDeviceInfo.DisplayName);
+        Assert.AreEqual("Recorder", Recorder.DisplayName);
+        Assert.AreEqual("Motion", Motion.DisplayName);
+        Assert.AreEqual("Channel 2 name", new Property<string>("X.Channel2Name").DisplayName);
+        Assert.AreEqual("Camera", new NodeType("Cctv.Channel") { Under = () => [], Manage = LiveView, DisplayName = "Camera" }.DisplayName);
+        Assert.AreEqual("Cctv.Host", Host.ToString());
+    }
+
+    [TestMethod]
+    public async Task Modules_add_properties_with_permissions_of_their_own_to_the_types_of_others()
+    {
+        var t = await StartAsync();
+        Assert.AreEqual(30, t.Read("tom").Get(Id("A")).Get(Retention));
+        Assert.IsFalse(t.Read("olga").Get(Id("A")).Has(Retention));
+        await t.Do("tom", s => s.Set(Id("A"), Retention, 90));
+        Assert.AreEqual("Strom.Min", (await t.Fails(Why.Invalid, "tom", s => s.Set(Id("A"), Retention, -1))).Name);
+        await t.Fails(Why.Forbidden, "olga", s => s.Set(Id("A"), Retention, 1));
+
+        var without = await t.RestartAsync(_ => { });
+        Assert.IsFalse(without.Read().Get(Id("A")).Has(Retention));
+        Assert.AreEqual("Strom.NoProperty", (await without.Fails(Why.Invalid, "boss", s => s.Set(Id("A"), Retention, 1))).Name);
+        Assert.AreEqual(90, (await without.RestartAsync(s => LoadInto(s))).Read().Get(Id("A")).Get(Retention));
+    }
+}

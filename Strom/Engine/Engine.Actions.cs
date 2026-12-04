@@ -1,0 +1,80 @@
+namespace Strom;
+
+public sealed partial class Engine
+{
+    /// <summary>Does an action for an account (C1 to C3).</summary>
+    /// <exception cref="Refused">Nothing was written.</exception>
+    /// <exception cref="Failed">The handler failed, and nothing was written.</exception>
+    public async Task<Answer> InvokeAsync(Uuid account, Uuid node, NodeAction action, Action<Values>? arguments = null, CancellationToken cancelled = default)
+    {
+        var view = Called(account, node, action);
+        var given = ArgumentsOf(node, action, arguments, view, out var problems);
+        if (problems.Count > 0)
+            throw new Refused(problems);
+
+        var context = new ActionContext(this, account, node, action, given, cancelled);
+        try
+        {
+            await _handlers[action.Name](context).ConfigureAwait(false);
+            if (Checks.OfValues(action.Name, action.Results, context.Results, null, null).ToList() is { Count: > 0 } wrong)
+                throw new InvalidOperationException($"The results do not fit: {string.Join(' ', wrong.Select(p => p.Text))}");
+        }
+        catch (Exception e) when (e is not Refused && !(e is OperationCanceledException && cancelled.IsCancellationRequested))
+        {
+            _onFault($"the handler of {action}", e);
+            throw new Failed(action.Name);
+        }
+        var sequence = context.Scope.Writes.Count + context.Scope.Signals.Count > 0 ? await CommitAsync(context.Scope, cancelled).ConfigureAwait(false) : Sequence;
+        return new Answer(sequence, Shown(action.Results, context.Results, Read(account)));
+    }
+
+    /// <summary>What a form for an action shows. Nothing is done.</summary>
+    public Form FormOf(Uuid account, Uuid node, NodeAction action, Action<Values>? arguments = null)
+    {
+        var view = Called(account, node, action);
+        var given = ArgumentsOf(node, action, arguments, view, out var problems);
+        return new Form(Shown(action.Arguments, new Values(given), view), problems);
+    }
+
+    /// <summary>C1.</summary>
+    /// <returns>The caller's view.</returns>
+    private Reader Called(Uuid account, Uuid id, NodeAction action)
+    {
+        var view = Read(account);
+        var node = view.Get(id);
+        if (!node.Members.Actions.Contains(action))
+            throw new Refused(Refusals.NoAction(id, node.Type, action));
+        if (!view.Holds(id, action.Permission))
+            throw new Refused(Refusals.MayNot(id, action.Name, action.Permission));
+        var server = new WorldReader(Schema, view.Existence);
+        if (action.When.FirstOrDefault(c => !c.Holds(server.HeldIn(node, c.Property))) is { } unmet)
+            throw new Refused(Refusals.NotNow(id, action, unmet));
+        return view;
+    }
+
+    /// <summary>C2: what is left out gets its initial value, computed from the node of the action.</summary>
+    private NodeFacts ArgumentsOf(Uuid node, NodeAction action, Action<Values>? arguments, Reader view, out IReadOnlyList<Problem> problems)
+    {
+        var given = new Values();
+        arguments?.Invoke(given);
+        foreach (var property in action.Arguments.Where(p => p.HasInitial && given.Facts[p.Name] is null))
+        {
+            if (InitialOf(property, view.Get(node)) is { } initial)
+                given.With(property, default, initial);
+        }
+        problems = [.. Checks.OfValues(action.Name, action.Arguments, given, view, action.Permission)];
+        return given.Facts;
+    }
+
+    /// <summary>V1: values on their way to whoever reads, without what is not there for them.</summary>
+    internal static Values Shown(IReadOnlyList<Property> declared, Values values, Reader reader)
+    {
+        var shown = new Values(find: reader.Find);
+        foreach (var (name, key, held) in values.Facts.All)
+        {
+            if (declared.FirstOrDefault(p => p.Name == name) is { } property && reader.Shown(property, key, held) is { } seen)
+                shown.With(property, key, seen);
+        }
+        return shown;
+    }
+}
