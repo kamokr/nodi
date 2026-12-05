@@ -30,7 +30,7 @@ public sealed class FollowerTests
     }
 
     [TestMethod]
-    public async Task A_deleted_site_is_one_entry_and_references_to_what_was_in_it_go_in_the_same_message()
+    public async Task A_deleted_ambit_is_one_entry_and_references_to_what_was_in_it_go_in_the_same_message()
     {
         var t = await StartAsync();
         await t.Do(null, s => s.Create(Group, Id("B"), v => v.Set(Core.Name, "x").Put(Channels, Id("a1")), Id("gb")));

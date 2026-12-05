@@ -26,7 +26,7 @@ public sealed class FactTests
     public async Task Initial_values_are_written_once_so_a_new_default_changes_no_node_and_what_was_cleared_stays_cleared()
     {
         var size = new Property<int>("S.Size") { Initial = 1 };
-        static NodeType Thing(params Property[] properties) => new("S.Thing") { Under = () => [Core.Site], Manage = Management, Properties = properties };
+        static NodeType Thing(params Property[] properties) => new("S.Thing") { Under = () => [Core.Ambit], Manage = Management, Properties = properties };
         static Action<Server> With(NodeType type) => s => { LoadInto(s); s.Load(new Module("S") { Types = [type] }); };
 
         var v1 = Thing(size);
@@ -67,7 +67,7 @@ public sealed class FactTests
         Assert.AreEqual(0, t.Read("boss").Find(Id("t"))?.Old<int>("T.Seconds") ?? 0);   // only the server reads what no declaration speaks of
         Assert.AreEqual(5, (await t.RestartAsync(With(v1))).Read().Get(Id("t")).Get(seconds));
 
-        static NodeType Thing(Property property) => new("T.T") { Under = () => [Core.Root], Manage = Core.ManageSites, Properties = [property] };
+        static NodeType Thing(Property property) => new("T.T") { Under = () => [Core.Root], Manage = Core.ManageAmbits, Properties = [property] };
         static Action<Server> With(NodeType type) => s => { LoadInto(s); s.Load(new Module("T") { Types = [type] }); };
     }
 
@@ -75,10 +75,10 @@ public sealed class FactTests
     public async Task An_initial_value_is_computed_from_what_the_creator_sees_and_at_the_start_from_everything()
     {
         var (p, q) = (new Permission("X.P"), new Permission("X.Q"));
-        var hidden = new NodeType("X.Hidden") { Under = () => [Core.Site], Manage = q };
+        var hidden = new NodeType("X.Hidden") { Under = () => [Core.Ambit], Manage = q };
         var siblings = new Property<int>("X.Siblings") { InitialFrom = n => n.Parent!.Children.Count(c => c.Type.Name == hidden.Name) };
-        var type = new NodeType("X.T") { Under = () => [Core.Site], Manage = p, Properties = [siblings] };
-        var later = new NodeType("X.T") { Under = () => [Core.Site], Manage = p };
+        var type = new NodeType("X.T") { Under = () => [Core.Ambit], Manage = p, Properties = [siblings] };
+        var later = new NodeType("X.T") { Under = () => [Core.Ambit], Manage = p };
         static Action<Server> With(Permission[] permissions, params NodeType[] types) => s => s.Load(new Module("X") { Permissions = permissions, Types = types });
 
         var t = await StartAsync(With([p, q], type, hidden));
@@ -132,7 +132,7 @@ public sealed class FactTests
         {
             Permissions = Cctv.Module.Permissions,
             Types = Cctv.Module.Types,
-            Extensions = [new Extension(Core.Site) { Read = DeviceInfo, Manage = Management, Properties = [Retention with { Memory = true }] }],
+            Extensions = [new Extension(Core.Ambit) { Read = DeviceInfo, Manage = Management, Properties = [Retention with { Memory = true }] }],
         };
         await t.Do(null, s => s.Set(Id("A"), Retention, 90));
         var memory = await t.RestartAsync(s => LoadInto(s, module));
@@ -187,7 +187,7 @@ public sealed class FactTests
     public async Task Secrets_records_and_arrays_are_not_kept_where_nodes_are_looked_up_by_value()
     {
         var (tag, list) = (new Property<Tag>("X.Tag"), new Property<System.Collections.Immutable.ImmutableArray<int>>("X.List"));
-        var type = new NodeType("X.T") { Under = () => [Core.Site], Manage = Management, Properties = [Core.Name, tag, list] };
+        var type = new NodeType("X.T") { Under = () => [Core.Ambit], Manage = Management, Properties = [Core.Name, tag, list] };
         var t = await StartAsync(s => s.Load(new Module("X") { Types = [type] }));
         await t.Do(null, s => s.Create(type, Id("A"), v => v.Set(Core.Name, "x").Set(tag, new Tag("t")).Set(list, System.Collections.Immutable.ImmutableArray.Create(1, 2)), Id("x")));
         var world = t.Read().World;

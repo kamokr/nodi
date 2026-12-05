@@ -30,7 +30,7 @@ public sealed class ValueTests
 
     private static readonly NodeType Thing = new("X.Thing")
     {
-        Under = () => [Core.Site], Read = LiveView, Manage = LiveView, Properties = [Text, Number, Choice, Figure, Points, Labels, List, Day, Light, Timeout, Long],
+        Under = () => [Core.Ambit], Read = LiveView, Manage = LiveView, Properties = [Text, Number, Choice, Figure, Points, Labels, List, Day, Light, Timeout, Long],
     };
 
     private static Task<TestServer> StartAsync() => TestServer.StartAsync(s => s.Load(new Module("X") { Types = [Thing] }));
@@ -119,7 +119,7 @@ public sealed class ValueTests
     public async Task A_value_the_declared_type_cannot_hold_any_more_reads_as_if_there_were_none()
     {
         var old = new Property<OldMode>(Light.Name);
-        var t = await TestServer.StartAsync(s => s.Load(new Module("X") { Types = [new NodeType(Thing.Name) { Under = () => [Core.Site], Read = LiveView, Manage = LiveView, Properties = [old] }] }));
+        var t = await TestServer.StartAsync(s => s.Load(new Module("X") { Types = [new NodeType(Thing.Name) { Under = () => [Core.Ambit], Read = LiveView, Manage = LiveView, Properties = [old] }] }));
         await t.Do("olga", s => s.Create(Thing, Id("A"), v => v.Set(old, OldMode.Dusk), Id("x")));
         await t.Do("olga", s => s.Create(Thing, Id("A"), v => v.Set(old, OldMode.Night), Id("y")));
         var again = await t.RestartAsync(s => { LoadInto(s); s.Load(new Module("X") { Types = [Thing] }); });

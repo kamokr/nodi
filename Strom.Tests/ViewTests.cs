@@ -62,7 +62,7 @@ public sealed class ViewTests
         Assert.AreEqual("", May("gus", "A"));
         Assert.AreEqual("Strom.Self", May("gus", "gus"));
         Assert.AreEqual("Cctv.LiveView Cctv.Management Cctv.Playback Cctv.Ptz", May("boss", "a1"));   // Playback: to be exported
-        Assert.AreEqual("Cctv.DeviceInfo Cctv.Management Strom.ManageSites", May("tom", "A"));          // recorders, sites; not roles and accounts
+        Assert.AreEqual("Cctv.DeviceInfo Cctv.Management Strom.ManageAmbits", May("tom", "A"));          // recorders, ambits; not roles and accounts
 
         string May(string account, string node) => string.Join(" ", t.Read(account).Get(Id(node)).May.Select(p => p.Name).Order(StringComparer.Ordinal));
     }
@@ -73,7 +73,7 @@ public sealed class ViewTests
         var (p, q) = (new Permission("X.P"), new Permission("X.Q"));
         NodeType parent = null!;
         var child = new NodeType("X.Child") { Under = () => [parent], Manage = q };
-        parent = new NodeType("X.Parent") { Under = () => [Core.Site], Manage = p };
+        parent = new NodeType("X.Parent") { Under = () => [Core.Ambit], Manage = p };
         var t = await StartAsync(s => s.Load(new Module("X") { Permissions = [p, q], Types = [parent, child] }));
         await t.Do(null, s => { s.Create(parent, Id("A"), id: Id("x1")); AddAccount(s, "A", "xs", "xena", ["A"], q.Name); });
         CollectionAssert.AreEqual(new[] { q }, t.Read("xena").Get(Id("x1")).May.ToList());
@@ -131,7 +131,7 @@ public sealed class ViewTests
     public async Task Another_node_in_a_single_reference_replaces_what_it_held_seen_or_not()
     {
         var main = new Ref("X.Main") { To = () => [Channel] };
-        var t = await StartAsync(s => s.Load(new Module("X") { Extensions = [new Extension(Core.Site) { Read = LiveView, Manage = LiveView, Properties = [main] }] }));
+        var t = await StartAsync(s => s.Load(new Module("X") { Extensions = [new Extension(Core.Ambit) { Read = LiveView, Manage = LiveView, Properties = [main] }] }));
         await t.Do("boss", s => s.Set(Id("A"), main, Id("b1")));
         Assert.IsNull(t.Read("olga").Get(Id("A")).Get(main));
         await t.Do("olga", s => s.Clear(Id("A"), main));                     // nothing for olga
@@ -170,7 +170,7 @@ public sealed class ViewTests
             s.Create(Tile, Id("gb"), v => v.Set(Core.Name, "Tile").Set(Shown, Id("a1")));
             s.Put(Id("operator"), Core.Permissions, Management.Name, true);
         });
-        var hidden = await t.Fails(Why.Conflict, "olga", s => s.Delete(Id("a1")));   // the tile is in site B
+        var hidden = await t.Fails(Why.Conflict, "olga", s => s.Delete(Id("a1")));   // the tile is in ambit B
         Assert.IsTrue(hidden is { Name: "Strom.InTheWay", Problems: [{ Node: null, Property: null }] }, hidden.Message);
         Assert.AreEqual("Strom.Required", (await t.Fails(Why.Invalid, "tom", s => s.Delete(Id("a1")))).Name);
     }
@@ -198,11 +198,11 @@ public sealed class ViewTests
     public async Task Anyone_is_whoever_sees_the_node_so_no_one_creates_what_they_would_not_see()
     {
         var p = new Permission("X.P");
-        var note = new NodeType("X.Note") { Under = () => [Core.Site], Read = p, Manage = Permission.Anyone, Properties = [new Property<string>("X.Text")] };
+        var note = new NodeType("X.Note") { Under = () => [Core.Ambit], Read = p, Manage = Permission.Anyone, Properties = [new Property<string>("X.Text")] };
         var t = await StartAsync(s => s.Load(new Module("X") { Permissions = [p], Types = [note] }));
         await t.Do(null, s => AddAccount(s, "A", "xs", "xena", ["A"], p.Name));
         await t.Do("xena", s => s.Create(note, Id("A"), id: Id("n1")));
-        await t.Fails(Why.Forbidden, "olga", s => s.Create(note, Id("A")));          // sees the site, and no notes
+        await t.Fails(Why.Forbidden, "olga", s => s.Create(note, Id("A")));          // sees the ambit, and no notes
         await t.Fails(Why.NotFound, "olga", s => s.Delete(Id("n1")));
         await t.Do("xena", s => s.Delete(Id("n1")));
     }
@@ -223,7 +223,7 @@ public sealed class ViewTests
     public async Task References_with_a_value_each_leave_out_what_is_hidden()
     {
         var positions = new Refs<string>("X.Positions") { To = () => [Channel] };
-        var wall = new NodeType("X.Wall") { Under = () => [Core.Site], Read = LiveView, Manage = LiveView, Properties = [positions] };
+        var wall = new NodeType("X.Wall") { Under = () => [Core.Ambit], Read = LiveView, Manage = LiveView, Properties = [positions] };
         var t = await StartAsync(s => s.Load(new Module("X") { Types = [wall] }));
         await t.Do("boss", s => { s.Create(wall, Id("A"), id: Id("w")); s.Put(Id("w"), positions, Id("a1"), "0,0"); s.Put(Id("w"), positions, Id("b1"), "1,0"); });
         Assert.AreEqual("0,0", t.Read("olga").Get(Id("w")).Get(positions).Single(p => p.Key == Id("a1")).Value);

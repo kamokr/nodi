@@ -22,12 +22,12 @@ public sealed class RuleTests
     [TestMethod]
     public async Task A_rule_added_to_data_that_break_it_stops_no_other_work_and_it_can_be_mended_and_not_made_worse()
     {
-        var lax = new NodeType(Recorder.Name) { Under = () => [Core.Site], Manage = Management, Properties = [Recorder.Properties[0], new Property<string>(Host.Name), new Property<int>(Port.Name) { Initial = 8000 }] };
+        var lax = new NodeType(Recorder.Name) { Under = () => [Core.Ambit], Manage = Management, Properties = [Recorder.Properties[0], new Property<string>(Host.Name), new Property<int>(Port.Name) { Initial = 8000 }] };
         var channel = new NodeType(Channel.Name) { Under = () => [lax], Manage = Management, Properties = Channel.Properties };
         var old = await StartEmptyAsync(s => s.Load(new Module("Cctv") { Permissions = Cctv.Module.Permissions, Types = [lax, channel] }));
         await old.Do(null, s =>
         {
-            s.Create(Core.Site, Core.RootId, v => v.Set(Core.Name, "A"), Id("A"));
+            s.Create(Core.Ambit, Core.RootId, v => v.Set(Core.Name, "A"), Id("A"));
             foreach (var recorder in new[] { "r1", "r2", "r3" })
                 s.Create(lax, Id("A"), v => v.Set(Host, recorder == "r3" ? null : "h"), Id(recorder));
         });
@@ -52,7 +52,7 @@ public sealed class RuleTests
         await t.Do(null, s => s.Set(Id("ra"), Host, "h"));                    // another port
         var refused = await t.Fails(Why.Invalid, null, s => s.Set(Id("r2"), Port, 8000));
         Assert.AreEqual("r2 ra", Sorted(refused.Problems.Select(p => p.Node!.Value)));   // the rule of ra has read the port of r2
-        await t.Do(null, s => s.Create(Core.Site, Id("A"), v => v.Set(Core.Name, "x"), Id("sub")));
+        await t.Do(null, s => s.Create(Core.Ambit, Id("A"), v => v.Set(Core.Name, "x"), Id("sub")));
         await t.Do(null, s => s.Create(Recorder, Id("sub"), v => v.Set(Host, "h")));   // another parent
         await t.Do(null, s => s.Delete(Id("r2")));
         await t.Do(null, s => s.Set(Id("ra"), Port, 1));
@@ -64,7 +64,7 @@ public sealed class RuleTests
     {
         var to = new Ref("X.To") { To = () => [Channel] };
         var points = new Rule("X.Points", "points to a channel", n => n.Get(to) is null ? 1 : 0);
-        var pointer = new NodeType("X.Pointer") { Under = () => [Core.Site], Manage = Management, Properties = [Core.Name, to], Rules = [points] };
+        var pointer = new NodeType("X.Pointer") { Under = () => [Core.Ambit], Manage = Management, Properties = [Core.Name, to], Rules = [points] };
         var t = await StartAsync(s => s.Load(new Module("X") { Types = [pointer] }));
         await t.Do(null, s => s.Create(pointer, Id("A"), v => v.Set(Core.Name, "p").Set(to, Id("a1")), Id("p")));
         Assert.AreEqual(points.Name, (await t.Fails(Why.Invalid, null, s => s.Delete(Id("a1")))).Name);
@@ -77,9 +77,9 @@ public sealed class RuleTests
         var size = new Property<int>("X.Size");
         var color = new Property<string>("X.Color") { InitialFrom = _ => throw new FormatException("a fault") };
         var works = new Rule("X.Works", "works", n => n.Get(size) == 13 ? throw new FormatException("a fault") : n.Get(size) > 100 ? 1 : 0);
-        var type = new NodeType("X.T") { Under = () => [Core.Site], Manage = Management, Properties = [Core.Name, size, color], Rules = [works] };
+        var type = new NodeType("X.T") { Under = () => [Core.Ambit], Manage = Management, Properties = [Core.Name, size, color], Rules = [works] };
         Action<Server> With(Property[] properties, params Rule[] rules)
-            => s => { LoadInto(s); s.Load(new Module("X") { Types = [new NodeType("X.T") { Under = () => [Core.Site], Manage = Management, Properties = properties, Rules = rules }] }); };
+            => s => { LoadInto(s); s.Load(new Module("X") { Types = [new NodeType("X.T") { Under = () => [Core.Ambit], Manage = Management, Properties = properties, Rules = rules }] }); };
 
         var t = await StartAsync(s => s.Load(new Module("X") { Types = [type] }));
         await t.Do(null, s => s.Create(type, Id("A"), v => v.Set(Core.Name, "1").Set(size, 1), Id("t1")));

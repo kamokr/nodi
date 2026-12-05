@@ -140,7 +140,7 @@ public sealed class JsonTests
     public async Task A_kept_value_is_what_it_reads_as_whatever_form_of_its_record_wrote_it()
     {
         var spot = new Property<Spot>("X.Spot");
-        var type = new NodeType("X.Thing") { Under = () => [Core.Site], Read = LiveView, Manage = LiveView, Properties = [spot] };
+        var type = new NodeType("X.Thing") { Under = () => [Core.Ambit], Read = LiveView, Manage = LiveView, Properties = [spot] };
         var t = await StartAsync(s => s.Load(new Module("X") { Types = [type] }));
         await t.Do("olga", s => s.Create(type, Id("A"), v => v.Set(spot, new Spot("Prague")), Id("x")));
         foreach (var kept in new[] { """{"city":"Prague"}""", """{"city":"Prague","floor":null,"zoom":2}""" })   // before the record had Floor, and after it got Zoom

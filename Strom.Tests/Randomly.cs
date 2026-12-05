@@ -10,7 +10,7 @@ internal static class Randomly
     private static readonly string[] Permissions =
     [
         "*", LiveView.Name, Playback.Name, Ptz.Name, DeviceInfo.Name, Management.Name, Core.ManageAccess.Name, Core.ManageAccounts.Name, Core.ManageRoles.Name,
-        Core.SeeAccess.Name, Core.ManageSites.Name, "NotLoaded.Permission",
+        Core.SeeAccess.Name, Core.ManageAmbits.Name, "NotLoaded.Permission",
     ];
 
     /// <returns>Default if there is none.</returns>
@@ -35,9 +35,9 @@ internal static class Randomly
         var (id, name, host) = (Id($"n{random.Next()}"), $"n{random.Next(1000)}", $"h{random.Next(9)}");
         switch (random.Next(30))
         {
-            case 0: s.Create(Recorder, Any(Core.Site), v => v.Set(Host, host), id); break;
+            case 0: s.Create(Recorder, Any(Core.Ambit), v => v.Set(Host, host), id); break;
             case 1 or 2: s.Create(Channel, Any(Recorder), v => v.Set(Core.Name, name), id); break;
-            case 3: s.Create(Group, Any(Core.Site, Group), v => v.Set(Core.Name, name), id); break;
+            case 3: s.Create(Group, Any(Core.Ambit, Group), v => v.Set(Core.Name, name), id); break;
             case 4:
             {
                 var shown = Any(Channel);
@@ -47,12 +47,12 @@ internal static class Randomly
             case 5:
             {
                 var of = Any(Channel, Bookmark);
-                s.Create(Bookmark, Any(Core.Site), v => v.Set(Core.Name, name).Set(Of, of), id);
+                s.Create(Bookmark, Any(Core.Ambit), v => v.Set(Core.Name, name).Set(Of, of), id);
                 break;
             }
-            case 6: s.Create(Core.Site, Any(Core.Site, Core.Root), v => v.Set(Core.Name, name), id); break;
-            case 7: s.Create(Core.Role, Any(Core.Site, Core.Root), v => v.Set(Core.Name, name), id); break;
-            case 8: s.Create(Core.Account, Any(Core.Site, Core.Root), v => v.Set(Core.Name, name).Set(Core.Login, name), id); break;
+            case 6: s.Create(Core.Ambit, Any(Core.Ambit, Core.Root), v => v.Set(Core.Name, name), id); break;
+            case 7: s.Create(Core.Role, Any(Core.Ambit, Core.Root), v => v.Set(Core.Name, name), id); break;
+            case 8: s.Create(Core.Account, Any(Core.Ambit, Core.Root), v => v.Set(Core.Name, name).Set(Core.Login, name), id); break;
             case 9 or 10:
             {
                 var (group, channel, other, before) = (Any(Group), Any(Channel), random.Next(3) == 0 ? Any(Channel) : (Uuid?)null, random.Next(2) == 0);
@@ -99,7 +99,7 @@ internal static class Randomly
             case 24:
             {
                 var recorded = Any(Recorder);
-                s.Create(Session, Any(Core.Site), v => v.Set(Recorded, recorded), id);
+                s.Create(Session, Any(Core.Ambit), v => v.Set(Recorded, recorded), id);
                 break;
             }
             case 25:

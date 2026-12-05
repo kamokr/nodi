@@ -58,7 +58,7 @@ public sealed class ActionTests
         var ask = new NodeAction("X.Ask", LiveView) { Results = [count], AsServer = true };
         Action<Values> answer = _ => { };
         var t = await StartAsync(s => s
-            .Load(new Module("X") { Extensions = [new Extension(Core.Site) { Read = LiveView, Manage = Management, Actions = [ask] }] })
+            .Load(new Module("X") { Extensions = [new Extension(Core.Ambit) { Read = LiveView, Manage = Management, Actions = [ask] }] })
             .Handle(ask, c =>
             {
                 c.Scope.Set(c.Node.Id, Core.Name, "asked");
@@ -84,7 +84,7 @@ public sealed class ActionTests
         var all = new Refs("X.All");
         var find = new NodeAction("X.Find", LiveView) { AsServer = true, Results = [found, all, Password] };
         var t = await StartAsync(s => s
-            .Load(new Module("X") { Extensions = [new Extension(Core.Site) { Read = LiveView, Manage = Management, Actions = [find] }] })
+            .Load(new Module("X") { Extensions = [new Extension(Core.Ambit) { Read = LiveView, Manage = Management, Actions = [find] }] })
             .Handle(find, c =>
             {
                 c.Results.Set(found, Id("b1")).Put(all, Id("b1")).Put(all, Id("a1")).Set(Password, c.Scope.Get(Id("rb")).Get(Password));
@@ -109,7 +109,7 @@ public sealed class ActionTests
         var shown = new Refs("X.Shown") { To = () => [Channel] };
         var ask = new NodeAction("X.Ask", LiveView) { Arguments = [from, days, shown] };
         var t = await StartAsync(s => s
-            .Load(new Module("X") { Extensions = [.. new[] { Core.Site, Recorder }.Select(type => new Extension(type) { Read = LiveView, Manage = Management, Actions = [ask] })] })
+            .Load(new Module("X") { Extensions = [.. new[] { Core.Ambit, Recorder }.Select(type => new Extension(type) { Read = LiveView, Manage = Management, Actions = [ask] })] })
             .Handle(ask, _ =>
             {
                 ran++;
@@ -134,7 +134,7 @@ public sealed class ActionTests
     {
         Func<Task>? device = null;
         var t = await StartEmptyAsync(s => LoadInto(s, device: () => device?.Invoke() ?? Task.CompletedTask));
-        await t.Do(null, s => s.Create(Core.Site, Core.RootId, v => v.Set(Core.Name, "A"), Id("A")));
+        await t.Do(null, s => s.Create(Core.Ambit, Core.RootId, v => v.Set(Core.Name, "A"), Id("A")));
         await t.Do(null, s => { s.Create(Recorder, Id("A"), v => v.Set(Host, "10.0.0.A"), Id("ra")); AddAccount(s, "A", "technician", "tom", ["A"], Management.Name); });
         device = () => t.Do(null, s => { s.Set(Id("ra"), State, RecorderState.Online); s.Set(Id("ra"), Username, "root"); });
         Assert.AreEqual("of 10.0.0.A", (await t.Invoke("tom", "ra", Identify)).Results.Get(Firmware));
@@ -148,7 +148,7 @@ public sealed class ActionTests
     {
         var fail = new NodeAction("X.Fail", LiveView);
         var t = await StartAsync(s => s
-            .Load(new Module("X") { Extensions = [new Extension(Core.Site) { Read = LiveView, Manage = Management, Actions = [fail] }] })
+            .Load(new Module("X") { Extensions = [new Extension(Core.Ambit) { Read = LiveView, Manage = Management, Actions = [fail] }] })
             .Handle(fail, c =>
             {
                 c.Scope.Put(Id("a1"), Core.Tags, "x", new Tag("y"));
@@ -166,7 +166,7 @@ public sealed class ActionTests
         var refuse = new NodeAction("X.Refuse", LiveView);
         var name = "";
         var t = await StartAsync(s => s
-            .Load(new Module("X") { Extensions = [new Extension(Core.Site) { Read = LiveView, Manage = Management, Actions = [refuse] }] })
+            .Load(new Module("X") { Extensions = [new Extension(Core.Ambit) { Read = LiveView, Manage = Management, Actions = [refuse] }] })
             .Handle(refuse, _ => throw new Refused(Why.NotNow, name, "Not now.")));
         foreach (var made in new[] { "X.NotNow", "Strom.NotFound", "Cctv.HostChanged" })
         {
@@ -188,7 +188,7 @@ public sealed class ActionTests
         var wait = new NodeAction("X.Wait", LiveView);
         var started = new TaskCompletionSource();
         var t = await StartAsync(s => s
-            .Load(new Module("X") { Extensions = [new Extension(Core.Site) { Read = LiveView, Manage = Management, Actions = [wait] }] })
+            .Load(new Module("X") { Extensions = [new Extension(Core.Ambit) { Read = LiveView, Manage = Management, Actions = [wait] }] })
             .Handle(wait, async c =>
             {
                 c.Scope.Put(Id("a1"), Core.Tags, "x", new Tag("y"));
@@ -209,7 +209,7 @@ public sealed class ActionTests
     {
         var (look, commit) = (new NodeAction("X.Look", LiveView), new NodeAction("X.Commit", LiveView));
         var t = await StartAsync(s => s
-            .Load(new Module("X") { Extensions = [new Extension(Core.Site) { Read = LiveView, Manage = Management, Actions = [look, commit] }] })
+            .Load(new Module("X") { Extensions = [new Extension(Core.Ambit) { Read = LiveView, Manage = Management, Actions = [look, commit] }] })
             .Handle(look, c => { _ = c.Node.Get(Core.Name); return Task.CompletedTask; })
             .Handle(commit, c => c.Scope.CommitAsync()));
         var sequence = t.Engine.Sequence;

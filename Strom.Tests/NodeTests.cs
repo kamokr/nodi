@@ -8,7 +8,7 @@ namespace Strom.Tests;
 public sealed class NodeTests
 {
     [TestMethod]
-    public async Task Deleting_a_site_is_one_write_and_everything_in_it_is_gone()
+    public async Task Deleting_an_ambit_is_one_write_and_everything_in_it_is_gone()
     {
         var t = await StartAsync();
         var s = t.Begin();
@@ -61,7 +61,7 @@ public sealed class NodeTests
     }
 
     [TestMethod]
-    public async Task A_restored_site_is_as_it_was_with_what_roles_elsewhere_grant_in_it()
+    public async Task A_restored_ambit_is_as_it_was_with_what_roles_elsewhere_grant_in_it()
     {
         var t = await StartAsync();
         var before = t.Follow("gus").Next()!.Facts;
@@ -83,7 +83,7 @@ public sealed class NodeTests
         Assert.IsTrue(t.Exists("A") && t.Exists("olga"));
         Assert.IsFalse(t.Sees("gus", "A"), "a role that lists a node that is not there shows no way to it");
         await t.Do(null, s => s.Set(Id("guard"), Core.Name, "can still be written"));
-        await t.Do(null, s => s.Create(Core.Site, Id("north"), v => v.Set(Core.Name, "Site C"), Id("C")));
+        await t.Do(null, s => s.Create(Core.Ambit, Id("north"), v => v.Set(Core.Name, "Site C"), Id("C")));
 
         var again = await t.RestartAsync(s => LoadInto(s));
         Assert.IsTrue(again.Sees("gus", "a1"));
@@ -96,7 +96,7 @@ public sealed class NodeTests
     public async Task A_node_under_a_parent_it_may_not_be_under_any_more_is_not_there()
     {
         var t = await StartAsync();
-        var other = await t.RestartAsync(s => LoadInto(s, WithGroup(underSites: false, Channels)));
+        var other = await t.RestartAsync(s => LoadInto(s, WithGroup(underAmbits: false, Channels)));
         Assert.IsFalse(other.Exists("ga"));
         Assert.IsTrue((await other.RestartAsync(s => LoadInto(s))).Exists("ga"));
     }
@@ -105,7 +105,7 @@ public sealed class NodeTests
     public async Task A_reference_to_a_node_of_a_type_it_may_not_name_any_more_is_not_there()
     {
         var t = await StartAsync();
-        var other = await t.RestartAsync(s => LoadInto(s, WithGroup(underSites: true, Channels with { To = () => [Recorder] })));
+        var other = await t.RestartAsync(s => LoadInto(s, WithGroup(underAmbits: true, Channels with { To = () => [Recorder] })));
         Assert.IsEmpty(other.Read().Get(Id("ga")).Get(Channels));
         Assert.HasCount(2, (await other.RestartAsync(s => LoadInto(s))).Read().Get(Id("ga")).Get(Channels));
     }
@@ -115,7 +115,7 @@ public sealed class NodeTests
     {
         var t = await StartAsync();
         await t.Do(null, s => s.Create(Bookmark, Id("A"), v => v.Set(Core.Name, "door").Set(Of, Id("a1")), Id("bm")));
-        var bookmark = new NodeType(Bookmark.Name) { Under = () => [Core.Site], Read = LiveView, Manage = Management, Properties = [Core.Name, Of with { To = () => [Recorder] }] };
+        var bookmark = new NodeType(Bookmark.Name) { Under = () => [Core.Ambit], Read = LiveView, Manage = Management, Properties = [Core.Name, Of with { To = () => [Recorder] }] };
         var other = await t.RestartAsync(s => LoadInto(s, new Module("Cctv") { Permissions = Cctv.Module.Permissions, Types = [.. Cctv.Module.Types.Select(t => t == Bookmark ? bookmark : t)], Extensions = Cctv.Module.Extensions }));
         Assert.IsFalse(other.Exists("bm"));
         Assert.IsTrue(other.Exists("a1"));
@@ -123,10 +123,10 @@ public sealed class NodeTests
     }
 
     /// <summary>The sample module with another version of groups.</summary>
-    private static Module WithGroup(bool underSites, Refs channels)
+    private static Module WithGroup(bool underAmbits, Refs channels)
     {
         NodeType group = null!;
-        group = new NodeType(Group.Name) { Under = () => underSites ? [Core.Site, group] : [group], Read = LiveView, Manage = Management, Properties = [Core.Name, channels] };
+        group = new NodeType(Group.Name) { Under = () => underAmbits ? [Core.Ambit, group] : [group], Read = LiveView, Manage = Management, Properties = [Core.Name, channels] };
         var tile = new NodeType(Tile.Name) { Under = () => [group], Read = LiveView, Manage = Management, Properties = Tile.Properties };
         return new Module("Cctv") { Permissions = Cctv.Module.Permissions, Types = [.. Cctv.Module.Types.Select(t => t == Group ? group : t == Tile ? tile : t)], Extensions = Cctv.Module.Extensions };
     }
@@ -155,7 +155,7 @@ public sealed class NodeTests
         var t = await StartAsync();
         Assert.AreEqual("Strom.WrongTarget", (await t.Fails(Why.Invalid, null, s => s.Put(Id("ga"), Channels, Id("rb")))).Name);
         Assert.AreEqual("Strom.NoProperty", (await t.Fails(Why.Invalid, null, s => s.Set(Id("A"), Host, "h"))).Name);
-        Assert.AreEqual("Strom.NoProperty", (await t.Fails(Why.Invalid, null, s => s.Create(Core.Site, Id("A"), v => v.Set(Core.Name, "x").Set(Host, "h")))).Name);
+        Assert.AreEqual("Strom.NoProperty", (await t.Fails(Why.Invalid, null, s => s.Create(Core.Ambit, Id("A"), v => v.Set(Core.Name, "x").Set(Host, "h")))).Name);
         Assert.AreEqual("Strom.NoSignal", (await t.Fails(Why.Invalid, null, s => s.Send(Id("rb"), Motion, v => v.Set(At, default)))).Name);
         Assert.AreEqual("Strom.Required", (await t.Fails(Why.Invalid, null, s => s.Send(Id("b1"), Motion))).Name);
         Assert.AreEqual("Strom.NoType", (await t.Fails(Why.Invalid, null, s => s.Create(new NodeType("Cctv.Other") { Under = () => [], Manage = LiveView }, Id("A")))).Name);
@@ -170,7 +170,7 @@ public sealed class NodeTests
         Assert.AreEqual("Strom.WrongParent", (await t.Fails(Why.Invalid, null, s => s.Create(Channel, Id("A"), v => v.Set(Core.Name, "x")))).Name);
         await t.Fails(Why.NotFound, null, s => s.Create(Channel, Id("nothing"), v => v.Set(Core.Name, "x")));
         await t.Fails(Why.NotFound, "tom", s => s.Create(Bookmark, Id("B"), v => v.Set(Core.Name, "x").Set(Of, Id("nothing"))));
-        Assert.AreEqual("Strom.WouldNotExist", (await t.Fails(Why.Invalid, "tom", s => { s.Create(Core.Site, Id("A"), v => v.Set(Core.Name, "x"), Id("C")); s.Delete(Id("C")); })).Name);
+        Assert.AreEqual("Strom.WouldNotExist", (await t.Fails(Why.Invalid, "tom", s => { s.Create(Core.Ambit, Id("A"), v => v.Set(Core.Name, "x"), Id("C")); s.Delete(Id("C")); })).Name);
     }
 
     [TestMethod]
@@ -233,10 +233,10 @@ public sealed class NodeTests
         await t.Do(null, s =>
         {
             for (var i = 2; i <= 100; i++)
-                s.Create(Core.Site, Id(i == 2 ? "north" : $"d{i - 1}"), v => v.Set(Core.Name, "x"), Id($"d{i}"));
+                s.Create(Core.Ambit, Id(i == 2 ? "north" : $"d{i - 1}"), v => v.Set(Core.Name, "x"), Id($"d{i}"));
         });
-        Assert.AreEqual("Strom.TooDeep", (await t.Fails(Why.Invalid, null, s => s.Create(Core.Site, Id("d100"), v => v.Set(Core.Name, "x")))).Name);
-        Assert.AreEqual("Strom.TooDeep", (await t.Fails(Why.Invalid, "boss", s => s.Create(Core.Site, Id("d100"), v => v.Set(Core.Name, "x")))).Name);
+        Assert.AreEqual("Strom.TooDeep", (await t.Fails(Why.Invalid, null, s => s.Create(Core.Ambit, Id("d100"), v => v.Set(Core.Name, "x")))).Name);
+        Assert.AreEqual("Strom.TooDeep", (await t.Fails(Why.Invalid, "boss", s => s.Create(Core.Ambit, Id("d100"), v => v.Set(Core.Name, "x")))).Name);
     }
 
     [TestMethod]
@@ -261,7 +261,7 @@ public sealed class NodeTests
         Assert.IsTrue(refused is { Name: "Strom.IsTaken", Problems: [{ Node: { } id }] } && id == Id("r2"));
         await t.Do("tom", s => s.Delete(Id("r2")));
         Assert.AreEqual("Strom.IsTaken", (await t.Fails(Why.Conflict, "tom", Create)).Name);
-        Assert.AreEqual("Strom.IsTaken", (await t.Fails(Why.Conflict, null, s => { s.Create(Core.Site, Id("A"), id: Id("x")); s.Create(Core.Site, Id("A"), id: Id("x")); })).Name);
+        Assert.AreEqual("Strom.IsTaken", (await t.Fails(Why.Conflict, null, s => { s.Create(Core.Ambit, Id("A"), id: Id("x")); s.Create(Core.Ambit, Id("A"), id: Id("x")); })).Name);
     }
 
     [TestMethod]
@@ -269,7 +269,7 @@ public sealed class NodeTests
     {
         var t = await StartAsync();
         foreach (var id in new[] { Uuid.Empty, Core.RootId, Uuid.Parse("1111111111111111111112") })
-            Assert.AreEqual("Strom.NotRandom", (await t.Fails(Why.Invalid, null, s => s.Create(Core.Site, Id("A"), v => v.Set(Core.Name, "x"), id))).Name);
+            Assert.AreEqual("Strom.NotRandom", (await t.Fails(Why.Invalid, null, s => s.Create(Core.Ambit, Id("A"), v => v.Set(Core.Name, "x"), id))).Name);
         Assert.IsTrue(Uuid.NewRandom().IsRandom);
     }
 

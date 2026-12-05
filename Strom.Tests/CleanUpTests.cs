@@ -43,7 +43,7 @@ public sealed class CleanUpTests
         var store = new MemoryStore();
         var time = new TestTime();
         var engine = await new Server(store) { Time = time, KeepDeleted = TimeSpan.FromHours(1) }.StartAsync();
-        await engine.DoAsync(s => s.Create(Core.Site, Core.RootId, v => v.Set(Core.Name, "x"), Id("x")));
+        await engine.DoAsync(s => s.Create(Core.Ambit, Core.RootId, v => v.Set(Core.Name, "x"), Id("x")));
         await engine.DoAsync(s => s.Delete(Id("x")));
         time.Now += TimeSpan.FromHours(1);
         Assert.AreEqual(1, await engine.CleanUpAsync());

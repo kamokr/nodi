@@ -2,7 +2,7 @@
 
 ## What this is
 
-**Strom** ("tree" in Czech) is a .NET framework for systems modelled as a tree of typed nodes: a site holds recorders, a recorder holds channels. This document specifies the **core** of version 5: what is kept, who sees it, how it changes, and how changes reach those who follow them. Sign-in, the network, the database and the audit log get documents of their own, which add to the core and change nothing in it (see [Not in the core](#not-in-the-core)).
+**Strom** ("tree" in Czech) is a .NET framework for systems modelled as a tree of typed nodes: an ambit, such as a site, holds recorders, a recorder holds channels. This document specifies the **core** of version 5: what is kept, who sees it, how it changes, and how changes reach those who follow them. Sign-in, the network, the database and the audit log get documents of their own, which add to the core and change nothing in it (see [Not in the core](#not-in-the-core)).
 
 Version 5 is meant to do what Strom 4 does with far fewer rules. The core has seven parts, each with one behaviour, and most of what Strom 4 had rules for follows from them:
 
@@ -29,7 +29,7 @@ Version 5 is meant to do what Strom 4 does with far fewer rules. The core has se
 
 - **The numbered statements** (F1, N2, ...) **are the laws of the core.** The text and tables around them define the words and settings they use. What stands under *What follows* are consequences, written down so that nobody has to work them out: where one seems to contradict a law, the law is right. [Recipes](#recipes) show how the parts are put together.
 - The code shows what the core looks like to a module, as the kernel in `Strom` has it. The laws do not change unless this document changes first.
-- `Cctv` is a module, here for the examples, and no part of the core. Strom's own descriptors are members of the class `Core`: `Core.Site` is the type `Strom.Site`. (A class in the namespace `Strom` cannot well be called `Strom` too.)
+- `Cctv` is a module, here for the examples, and no part of the core. Strom's own descriptors are members of the class `Core`: `Core.Ambit` is the type `Strom.Ambit`. (A class in the namespace `Strom` cannot well be called `Strom` too.)
 - **Whoever reads** (or writes) is an account, through its view, or the server.
 
 ---
@@ -119,9 +119,9 @@ Cleanup is `engine.CleanUpAsync()`, which the program that runs the server calls
 ```
 root
 ├── boss, administrators          Strom.Account, Strom.Role
-└── Region North                  Strom.Site
+└── Region North                  Strom.Ambit
     ├── tom, technicians
-    └── Site A                    Strom.Site
+    └── Site A                    Strom.Ambit
         ├── olga, operators
         ├── Recorder 1            Cctv.Recorder
         │   ├── Channel 1         Cctv.Channel
@@ -140,7 +140,7 @@ Tag? tag = recorder.Get(Core.Tags).GetValueOrDefault("Entrance");
 IReadOnlyList<Uuid> ids = group.Get(Channels);        // in the order of their ranks
 IEnumerable<Node> channels = group.Targets(Channels); // the same as nodes
 Node? shown = tile.Target(Shown);
-Node? site = recorder.Parent;
+Node? ambit = recorder.Parent;
 IEnumerable<Node> children = recorder.Children;       // in no particular order
 IEnumerable<Node> recorders = reader.OfType(Recorder);
 ```
@@ -155,8 +155,8 @@ IEnumerable<Node> recorders = reader.OfType(Recorder);
   | The same, `Required` | Refused, if that leaves the reference empty and the node that refers does not go with it: the rule is worse than before. | `Restrict` |
   | `Ref`, `Essential` | The node that refers goes with it, and comes back with it. | `Cascade` |
 
-- **Deleting a site is one write,** whatever it holds, and one entry in what its followers are sent. Restoring it brings everything back, what roles elsewhere grant in it included.
-- **A module that is not loaded needs no rules of its own.** Its nodes are not there, everything else goes on, and they are back when it is loaded again. They protect nothing either: a site can be deleted, and what the module has in it goes with it.
+- **Deleting an ambit is one write,** whatever it holds, and one entry in what its followers are sent. Restoring it brings everything back, what roles elsewhere grant in it included.
+- **A module that is not loaded needs no rules of its own.** Its nodes are not there, everything else goes on, and they are back when it is loaded again. They protect nothing either: an ambit can be deleted, and what the module has in it goes with it.
 - **The order of the writes in a commit does not matter.** A recorder is created before or after its channels, and a tile is deleted before or after the channel it needs.
 - **What comes back is judged like what is new.** If another recorder has its host by now, the restore is refused until one of the two gets another one, which the same commit can do.
 - **A creation can be repeated** by a client that does not know whether it succeeded: it uses the same id again, and gets a `Conflict` that names the id if it did.
@@ -250,7 +250,7 @@ public static readonly Rule OwnHost = new("Cctv.OwnHost", "has a host and port o
 var id = Uuid.NewRandom();
 await engine.DoAsync(s =>                                        // for the server; DoAsync(work, account) for an account
 {
-    s.Create(Recorder, site, v => v.Set(Host, "10.0.0.8"), id);  // Port and Name get their initial values
+    s.Create(Recorder, ambit, v => v.Set(Host, "10.0.0.8"), id);  // Port and Name get their initial values
     s.Create(Channel, id, v => v.Set(Core.Name, "Gate"));
 });
 ```
@@ -276,7 +276,7 @@ await engine.DoAsync(s =>                                        // for the serv
 **D2.** A **signal** reaches the followers of its node that hold the signal's permission there, with the state of the commit that sent it, or of a later one. It is not kept: a follower that is too far behind is told that it has missed signals.
 
 ```csharp
-var follower = engine.Follow(account, new Following(site) { Depth = 2, Properties = [Core.Name, State] });   // both are optional
+var follower = engine.Follow(account, new Following(ambit) { Depth = 2, Properties = [Core.Name, State] });   // both are optional
 await foreach (var change in follower.ReadAllAsync(cancelled))   // waits until something is different
     Show(change);                                                // nodes with the facts that are new, different or gone, and signals
 ```
@@ -309,21 +309,23 @@ await foreach (var change in follower.ReadAllAsync(cancelled))   // waits until 
 
 | Type | Under | Its own properties | `Read` | `Manage` |
 |---|---|---|---|---|
-| `Strom.Root` | | | `Anyone` | `Strom.ManageSites` |
-| `Strom.Site` | Root, sites | | `Anyone` | `Strom.ManageSites` |
-| `Strom.Role` | Root, sites | `Strom.Nodes` (`Refs`), `Strom.Permissions` (`Map`, by name) | `Strom.SeeAccess` | `Strom.ManageRoles` |
-| `Strom.Account` | Root, sites | `Strom.Login`, `Strom.Password`, `Strom.Enabled`, `Strom.Roles` (`Refs`) | `Strom.SeeAccess` | `Strom.ManageAccounts` |
+| `Strom.Root` | | | `Anyone` | `Strom.ManageAmbits` |
+| `Strom.Ambit` | Root, ambits | | `Anyone` | `Strom.ManageAmbits` |
+| `Strom.Role` | Root, ambits | `Strom.Nodes` (`Refs`), `Strom.Permissions` (`Map`, by name) | `Strom.SeeAccess` | `Strom.ManageRoles` |
+| `Strom.Account` | Root, ambits | `Strom.Login`, `Strom.Password`, `Strom.Enabled`, `Strom.Roles` (`Refs`) | `Strom.SeeAccess` | `Strom.ManageAccounts` |
+
+An **ambit** is the extent of an authority: a part of the tree with accounts and roles of its own, such as a region, a site, a customer or a department. Ambits may hold ambits.
 
 All four have `Strom.Name` (required, at most 255 characters) and `Strom.Tags` (a `Map<Tag>`: a value and a description by name), which `Anyone` reads. `ManageRoles` and `ManageAccounts` imply `SeeAccess`, and `ManageAccess` implies both. An account needs a login, without capitals (sign-in ignores them), that no other one on the server has: three rules. Every account can change its own password with the action `Strom.ChangePassword` (`Self`), which asks for the current one.
 
 ### What follows
 
 - **No one can give what they do not have,** or take away from someone who has more: not with a role, a login, a password, a new account, a delete or a restore. An attacker who takes over every account they can never gets more than they began with.
-- **A region's role can be given to a site's accounts,** and grants them the same in that site only. Roles need not be copied from site to site.
-- **There is no superadmin type.** An administrator of the server is an account under the root with a role that grants `*` there, and one of a site is the same under the site.
+- **A role of an ambit can be given to the accounts of an ambit under it,** and grants them the same in that ambit only: a region's role, to a site's accounts. Roles need not be copied from ambit to ambit.
+- **There is no superadmin type.** An administrator of the server is an account under the root with a role that grants `*` there, and one of an ambit is the same under the ambit.
 - **Who manages accounts needs all that these accounts can do.** Their own role therefore grants what the roles they manage grant, and `ManageAccounts`.
 - **An auditor** has `SeeAccess`: they see roles and accounts, and change nothing.
-- **Deleting a site deletes its accounts,** whatever they can do, as it writes none of them. `ManageSites` is a permission for few.
+- **Deleting an ambit deletes its accounts,** whatever they can do, as it writes none of them. `ManageAmbits` is a permission for few.
 - **The first administrator** is created by the program that sets up the server. Until then the rule of the root is broken, which is accepted, as the server has started like that.
 
 ---
@@ -421,7 +423,7 @@ public static class Cctv
 
     public static readonly NodeType Recorder = new("Cctv.Recorder")
     {
-        Under = () => [Core.Site], Read = DeviceInfo, Manage = Management,
+        Under = () => [Core.Ambit], Read = DeviceInfo, Manage = Management,
         Properties = [Core.Name, Core.Tags, State, Host, Port, Password, Firmware],
         Rules = [OwnHost],
         Actions = [Identify],
@@ -438,15 +440,15 @@ public static class Cctv
 
     public static readonly NodeType Group = new("Cctv.Group")
     {
-        Under = () => [Core.Site, Group!], Read = LiveView, Manage = Management,
+        Under = () => [Core.Ambit, Group!], Read = LiveView, Manage = Management,
         Properties = [Core.Name, Channels],
     };
 
     public static readonly Property<int> Retention = new("Cctv.Retention") { Initial = 30, Min = 1 };
-    public static readonly Extension OfSites = new(Core.Site) { Read = DeviceInfo, Manage = Management, Properties = [Retention] };
+    public static readonly Extension OfAmbits = new(Core.Ambit) { Read = DeviceInfo, Manage = Management, Properties = [Retention] };
 
     public static readonly Module Module = new("Cctv")
-        { Permissions = [LiveView, DeviceInfo, Management], Types = [Recorder, Channel, Group], Extensions = [OfSites] };
+        { Permissions = [LiveView, DeviceInfo, Management], Types = [Recorder, Channel, Group], Extensions = [OfAmbits] };
 }
 ```
 
@@ -455,8 +457,8 @@ C# gives static fields their values in the order in which they stand. What is us
 ### What follows
 
 - **Declarations are data.** All but the functions of rules, of initial values and of handlers can be sent to clients, which show and edit nodes of types they have never heard of.
-- **A module needs no node of its own.** Its nodes are directly under sites, what it keeps for a site is on the site, and what it keeps for the server is on the root.
-- **Modules do not get in each other's way.** Each adds its own properties, with its own permissions, to the same site.
+- **A module needs no node of its own.** Its nodes are directly under ambits, what it keeps for an ambit is on the ambit, and what it keeps for the server is on the root.
+- **Modules do not get in each other's way.** Each adds its own properties, with its own permissions, to the same ambit.
 - **Clients use the same declarations.** A module keeps them in an assembly of their own, and its handlers, which need the server, in another.
 
 ---
@@ -499,7 +501,7 @@ s.Put(group, Channels, channel, after: other);
 ```csharp
 public static readonly Ref Recorded = new("Cctv.Recorded") { To = () => [Recorder], Required = true };
 public static readonly NodeType Session = new("Cctv.Session")
-    { Under = () => [Core.Site], Read = DeviceInfo, Manage = Permission.Nobody, Memory = true, Properties = [Recorded] };
+    { Under = () => [Core.Ambit], Read = DeviceInfo, Manage = Permission.Nobody, Memory = true, Properties = [Recorded] };
 ```
 
 **A property gets another name or type.** The new one starts with what the old one holds. A server that goes back to the older version still has the old one; what is changed there is not carried over later, as the new one has already been written.
@@ -581,7 +583,7 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 | **Who writes a role or account can do all it can** (A3). Strom 4 compares only what an edit adds or takes away. | One statement instead of the delegation rule, the rules about credentials and those about what has no effect. | A manager cannot even rename, disable or delete an account that can do more than they can. An exception for taking away would need a list of what takes away. |
 | **A delete can be undone for 30 days,** by whoever may manage what comes back. | A delete is one fact, whatever it takes along. | Data stay on the disk for 30 days (configurable). What must be gone at once is cleared before. |
 | **There is no `Visible` permission.** A node is seen by whoever can do something there. | One way to be seen, and roles and accounts need no rules of their own to stay hidden. | A role that only shows needs a permission that only reads, which modules have anyway (`LiveView`, `DeviceInfo`). |
-| **What is not loaded protects nothing.** In Strom 4, a delete fails if it would take along nodes of a module that is not loaded. | Nothing can block a delete that no one can see, and no tool is needed to unblock it. | While a module is missing, what it has in a site can be deleted with the site, and is gone after 30 days. Refusing that would be a statement more. |
+| **What is not loaded protects nothing.** In Strom 4, a delete fails if it would take along nodes of a module that is not loaded. | Nothing can block a delete that no one can see, and no tool is needed to unblock it. | While a module is missing, what it has in an ambit can be deleted with the ambit, and is gone after 30 days. Refusing that would be a statement more. |
 | **The server writes only what is there** (N3). | No stray facts, and the same statement for everyone. | A service that reports on a node deleted a moment ago is refused, and asks first or ignores it. |
 | **A node under a parent it may no longer be under is not there.** | Whoever sees a node can then always see the way to it. | Who takes a type out of `Under` hides the nodes under it, until it is back. |
 | **Names are ids.** Strom 4 derives UUIDs from names. | One identifier less. A name could not change there either. | Names are chosen once. `DisplayName` and translations can change. |
@@ -591,10 +593,11 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 | **Clients create, edit and delete directly.** In Strom 4, creating and deleting are actions of each module. | No `AddRecorder` and `RemoveRecorder` for every type, and forms work for all. | What creating must do besides writing nodes, such as asking a device, is an action (see [Recipes](#recipes)). |
 | **`When` is data,** about the node's own properties, and checked once. | Clients can say why an action is not available. | Other conditions are checked by the handler (`NotNow`), and the client learns of them by trying. |
 | **Handlers act for their caller** unless the action says `AsServer`. In Strom 4 they may write everything. | Forgetting a check gives no one anything. | Actions that write what their caller may not are marked, and reviewed. |
-| **Modules extend types of others.** In Strom 4 each has a node of its own in every site. | No nodes to create, hide or repair when a module comes or goes. | A site has the properties of all modules. The prefix keeps them apart. |
+| **Modules extend types of others.** In Strom 4 each has a node of its own in every site. | No nodes to create, hide or repair when a module comes or goes. | An ambit has the properties of all modules. The prefix keeps them apart. |
 | **Seeing access is a permission of its own** (`SeeAccess`), and roles and accounts are managed with two others. | Auditors, and a help desk that only resets passwords. | Four permissions where there were two. One `ManageAccess` would do for most servers. |
 | **The type says who writes names and tags.** Strom 4 has `MetaData` for all nodes. | One way for all properties. | Modules that want users to tag what they may not manage say so. |
 | **Limits:** 64 KiB for a value, 10 000 elements, 100 levels, 255 characters for a key. | Every commit, message and walk up the tree is bounded. | All four can be raised. Pictures and the like are kept elsewhere, as in Strom 4. |
+| **The node that holds accounts and roles is an ambit,** the extent of an authority. Strom 4 calls it a site. | Strom is not only for places: an ambit is a region, a site, a customer or a department, and holds ambits. | A word fewer people know. Site and Region suit places only, Section says nothing of accounts. Renaming it later is a migration, as a type's name is kept (M1). |
 | **Tags and keys tell capitals apart.** In Strom 4 `entrance` and `Entrance` are one tag. | A key is a key. | A rule could forbid two that differ only in that. |
 
 ---
@@ -643,7 +646,7 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 | `Visible`, applicable permissions, traversal, hidden security nodes | V2 |
 | `NodeInfo.Permissions` | `May` (V5) |
 | Superadmins; the rule that one can always sign in | An account under the root; A4 |
-| Security directories, module nodes, site nodes, seed nodes | Nodes directly under sites; extensions (M2) |
+| Security directories, module nodes, site nodes, seed nodes | Nodes directly under ambits; extensions (M2) |
 | The delegation rule, rules about credentials, `RemoveHiddenNodes` | A3 |
 | Built-in events, their order, coalescing, `resync`, "Reads and events" | D1 |
 | Events of a type | Signals (D2) |

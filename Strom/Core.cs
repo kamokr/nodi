@@ -11,7 +11,7 @@ public static class Core
 
     // ---- permissions ----
 
-    public static readonly Permission ManageSites = new("Strom.ManageSites");
+    public static readonly Permission ManageAmbits = new("Strom.ManageAmbits");
 
     /// <summary>Roles and accounts, without changing them.</summary>
     public static readonly Permission SeeAccess = new("Strom.SeeAccess");
@@ -61,25 +61,25 @@ public static class Core
 
     public static readonly NodeType Root = new("Strom.Root")
     {
-        Under = () => [], Manage = ManageSites, Properties = [Name with { Initial = "Root" }, Tags], Rules = [HasAdministrator],
+        Under = () => [], Manage = ManageAmbits, Properties = [Name with { Initial = "Root" }, Tags], Rules = [HasAdministrator],
     };
 
-    public static readonly NodeType Site = new("Strom.Site") { Under = () => [Root, Site!], Manage = ManageSites, Properties = [Name, Tags] };
+    public static readonly NodeType Ambit = new("Strom.Ambit") { Under = () => [Root, Ambit!], Manage = ManageAmbits, Properties = [Name, Tags] };
 
     public static readonly NodeType Role = new("Strom.Role")
     {
-        Under = () => [Root, Site], Read = SeeAccess, Manage = ManageRoles, Properties = [Name, Tags, Nodes, Permissions],
+        Under = () => [Root, Ambit], Read = SeeAccess, Manage = ManageRoles, Properties = [Name, Tags, Nodes, Permissions],
     };
 
     public static readonly NodeType Account = new("Strom.Account")
     {
-        Under = () => [Root, Site], Read = SeeAccess, Manage = ManageAccounts, Properties = [Name, Tags, Login, Password, Enabled, Roles],
+        Under = () => [Root, Ambit], Read = SeeAccess, Manage = ManageAccounts, Properties = [Name, Tags, Login, Password, Enabled, Roles],
         Rules = [LoginWithoutCapitals, OwnLogin], Actions = [ChangePassword],
     };
 
     public static readonly Module Module = new("Strom")
     {
-        Permissions = [ManageSites, SeeAccess, ManageRoles, ManageAccounts, ManageAccess], Types = [Root, Site, Role, Account],
+        Permissions = [ManageAmbits, SeeAccess, ManageRoles, ManageAccounts, ManageAccess], Types = [Root, Ambit, Role, Account],
     };
 
     private static bool IsAdministrator(Node n) => n.Type == Account && n.Get(Enabled) && n.Has(Password)

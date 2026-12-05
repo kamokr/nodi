@@ -12,7 +12,7 @@ public sealed class ModuleTests
     private static Module With(string name, Property[]? properties = null, NodeType? under = null, Permission? manage = null, Extension? extension = null) => new("M")
     {
         Permissions = [P],
-        Types = [new NodeType(name) { Under = () => [under ?? Core.Site], Manage = manage ?? P, Properties = properties ?? [] }],
+        Types = [new NodeType(name) { Under = () => [under ?? Core.Ambit], Manage = manage ?? P, Properties = properties ?? [] }],
         Extensions = extension is null ? [] : [extension],
     };
 
@@ -45,23 +45,23 @@ public sealed class ModuleTests
             (new Module("M") { Permissions = [new Permission("M.Q", Core.SeeAccess)] }, "implies Strom.SeeAccess"),
             (new Module("M.N"), "a module's name is made of letters and digits"),
             (new Module("m"), "and starts with a capital"),
-            (With("M.T", [new Ref("M.R") { Essential = true, Memory = true, To = () => [Core.Site] }]), "Memory is not"),
+            (With("M.T", [new Ref("M.R") { Essential = true, Memory = true, To = () => [Core.Ambit] }]), "Memory is not"),
             (With("M.T", [new Ref("M.R") { Essential = true }]), "what is essential says what it may be"),
             (With("M.T", [new Property<object>("M.A")]), "Object is no type of value"),
             (With("M.T", [new Property<string>("M.A") { Min = "a" }]), "Min and Max are for numbers"),
             (With("M.T", [new Property<int>("M.A") { MaxLength = 3 }]), "MaxLength is for strings"),
             (With("M.T", [new Property<int>("M.A") { Pattern = "[0-9]" }]), "Pattern is for strings"),
             (With("M.T", [new Property<string>("M.A") { Pattern = "(" }]), "( is no pattern"),
-            (With("M.T", extension: new Extension(Core.Site) { Read = P, Manage = P, Properties = [new Property<int>("M.A") { Required = true }] }), "is required, and has no initial value"),
+            (With("M.T", extension: new Extension(Core.Ambit) { Read = P, Manage = P, Properties = [new Property<int>("M.A") { Required = true }] }), "is required, and has no initial value"),
         })
             StringAssert.Contains(Problems(module), problem, Problems(module));
 
-        var passing = new NodeType("M.Passing") { Under = () => [Core.Site], Manage = P, Memory = true };
+        var passing = new NodeType("M.Passing") { Under = () => [Core.Ambit], Manage = P, Memory = true };
         StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [passing, new NodeType("M.T") { Under = () => [passing], Manage = P }] }), "M.Passing, which it cannot be without, is gone after a restart");
-        StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [passing, new NodeType("M.T") { Under = () => [Core.Site], Manage = P, Properties = [new Ref("M.R") { Essential = true, To = () => [passing] }] }] }), "is gone after a restart");
+        StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [passing, new NodeType("M.T") { Under = () => [Core.Ambit], Manage = P, Properties = [new Ref("M.R") { Essential = true, To = () => [passing] }] }] }), "is gone after a restart");
         var level = new Property<int>("M.Level");
         var act = new NodeAction("M.Act", P) { When = [level.Is(1)] };
-        StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [new NodeType("M.T") { Under = () => [Core.Site], Manage = P, Actions = [act] }] }), "depends on M.Level, which M.T does not have");
+        StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [new NodeType("M.T") { Under = () => [Core.Ambit], Manage = P, Actions = [act] }] }), "depends on M.Level, which M.T does not have");
     }
 
     [TestMethod]
@@ -69,7 +69,7 @@ public sealed class ModuleTests
     {
         var first = new Module("M") { Permissions = [P] };
         var second = new Module("M") { Permissions = [new Permission("M.P")] };
-        var user = new Module("U") { Types = [new NodeType("U.T") { Under = () => [Core.Site], Manage = second.Permissions[0] }] };
+        var user = new Module("U") { Types = [new NodeType("U.T") { Under = () => [Core.Ambit], Manage = second.Permissions[0] }] };
         var schema = Schema.Of(first, second, user);
         CollectionAssert.AreEqual(new[] { Core.Module, first }, schema.Modules.ToList());
         CollectionAssert.AreEqual(new[] { second, user }, schema.NotLoaded.Select(n => n.Module).ToList());
@@ -80,8 +80,8 @@ public sealed class ModuleTests
     {
         var act = new NodeAction("M.Act", P);
         var server = new Server()
-            .Load(new Module("M") { Permissions = [P], Types = [new NodeType("M.T") { Under = () => [Core.Site], Manage = P, Actions = [act] }] })
-            .Load(new Module("N") { Types = [new NodeType("N.T") { Under = () => [Core.Site], Manage = P }] })
+            .Load(new Module("M") { Permissions = [P], Types = [new NodeType("M.T") { Under = () => [Core.Ambit], Manage = P, Actions = [act] }] })
+            .Load(new Module("N") { Types = [new NodeType("N.T") { Under = () => [Core.Ambit], Manage = P }] })
             .Load(Cctv.Module);
         Assert.AreEqual("M N Cctv", string.Join(" ", server.NotLoaded.Select(n => n.Module.Name)));
         StringAssert.Contains(server.NotLoaded[0].Problems.Single(), "M.Act: has no handler");

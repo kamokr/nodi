@@ -17,7 +17,7 @@ public sealed class RoleTests
     }
 
     [TestMethod]
-    public async Task A_role_of_a_region_given_to_an_account_of_a_site_grants_it_there_only()
+    public async Task A_role_of_a_region_given_to_an_account_of_an_ambit_grants_it_there_only()
     {
         var t = await StartAsync();
         await t.Do(null, s => s.Create(Core.Account, Id("B"), v => v.Set(Core.Name, "bob").Set(Core.Login, "bob").Put(Core.Roles, Id("technician")), Id("bob")));
@@ -113,7 +113,7 @@ public sealed class RoleTests
     {
         var open = new NodeAction("X.Open", LiveView) { AsServer = true };
         var t = await StartAsync(s => s
-            .Load(new Module("X") { Extensions = [new Extension(Core.Site) { Read = LiveView, Manage = Management, Actions = [open] }] })
+            .Load(new Module("X") { Extensions = [new Extension(Core.Ambit) { Read = LiveView, Manage = Management, Actions = [open] }] })
             .Handle(open, c =>
             {
                 c.Scope.Put(Id("max"), Core.Roles, Id("admin"));
@@ -129,7 +129,7 @@ public sealed class RoleTests
     public async Task There_is_always_an_administrator_who_can_sign_in_but_the_first_one_can_be_created()
     {
         var t = await StartEmptyAsync();
-        await t.Do(null, s => s.Create(Core.Site, Core.RootId, v => v.Set(Core.Name, "before there is an administrator"), Id("north")));
+        await t.Do(null, s => s.Create(Core.Ambit, Core.RootId, v => v.Set(Core.Name, "before there is an administrator"), Id("north")));
         await t.Do(null, s => AddAccount(s, "root", "super", "boss", ["root"], "*"));
         Action<Scope>[] taking =
         [
@@ -172,7 +172,7 @@ public sealed class RoleTests
     }
 
     [TestMethod]
-    public async Task Deleting_a_site_takes_its_accounts_along_whatever_they_can_do()
+    public async Task Deleting_an_ambit_takes_its_accounts_along_whatever_they_can_do()
     {
         var t = await StartAsync();
         await t.Do("tom", s => s.Delete(Id("A")));

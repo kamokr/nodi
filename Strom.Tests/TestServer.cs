@@ -7,7 +7,7 @@ namespace Strom.Tests;
 /// <summary>A server for tests, with the sample module and this tree:
 /// <code>
 /// root: super, boss (*)
-///   north: guard, gus (LiveView on a1); technician, tom (Management and ManageSites on north)
+///   north: guard, gus (LiveView on a1); technician, tom (Management and ManageAmbits on north)
 ///     A: operator, olga (LiveView); manager, max (LiveView, ManageAccess); admin, ada (*); each on A
 ///       ra: a1, a2
 ///       ga: names a2 and a1
@@ -116,10 +116,10 @@ internal sealed class TestServer
     private static void Fill(Scope s)
     {
         AddAccount(s, "root", "super", "boss", ["root"], "*");
-        s.Create(Core.Site, Core.RootId, v => v.Set(Core.Name, "Region North"), Id("north"));
+        s.Create(Core.Ambit, Core.RootId, v => v.Set(Core.Name, "Region North"), Id("north"));
         foreach (var (site, recorder) in new[] { ("A", "ra"), ("B", "rb") })
         {
-            s.Create(Core.Site, Id("north"), v => v.Set(Core.Name, $"Site {site}"), Id(site));
+            s.Create(Core.Ambit, Id("north"), v => v.Set(Core.Name, $"Site {site}"), Id(site));
             s.Create(Cctv.Recorder, Id(site), v => v.Set(Cctv.Host, $"10.0.0.{site}").Set(Cctv.Password, new Secret("device")).Set(Cctv.Username, "admin"), Id(recorder));
             foreach (var channel in new[] { "1", "2" })
                 s.Create(Cctv.Channel, Id(recorder), v => v.Set(Core.Name, $"Channel {channel}"), Id(site.ToLowerInvariant() + channel));
@@ -129,7 +129,7 @@ internal sealed class TestServer
         AddAccount(s, "A", "manager", "max", ["A"], Cctv.LiveView.Name, Core.ManageAccess.Name);
         AddAccount(s, "A", "admin", "ada", ["A"], "*");
         AddAccount(s, "north", "guard", "gus", ["a1"], Cctv.LiveView.Name);
-        AddAccount(s, "north", "technician", "tom", ["north"], Cctv.Management.Name, Core.ManageSites.Name);
+        AddAccount(s, "north", "technician", "tom", ["north"], Cctv.Management.Name, Core.ManageAmbits.Name);
     }
 
     /// <summary>An account, and a role for it. The password is <c>x</c>.</summary>
