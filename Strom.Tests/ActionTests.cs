@@ -161,6 +161,28 @@ public sealed class ActionTests
     }
 
     [TestMethod]
+    public async Task A_handler_that_refuses_with_a_name_not_made_as_names_are_or_of_no_loaded_module_has_a_fault()
+    {
+        var refuse = new NodeAction("X.Refuse", LiveView);
+        var name = "";
+        var t = await StartAsync(s => s
+            .Load(new Module("X") { Extensions = [new Extension(Core.Site) { Read = LiveView, Manage = Management, Actions = [refuse] }] })
+            .Handle(refuse, _ => throw new Refused(Why.NotNow, name, "Not now.")));
+        foreach (var made in new[] { "X.NotNow", "Strom.NotFound", "Cctv.HostChanged" })
+        {
+            name = made;
+            Assert.AreEqual(made, (await Fails(Why.NotNow, () => t.Invoke("olga", "A", refuse))).Name);
+        }
+        Assert.IsEmpty(t.Faults);
+        foreach (var other in new[] { "X.notNow", "X", "Y.NotNow", "x.NotNow", "X.Not now", "" })
+        {
+            name = other;
+            await Assert.ThrowsExactlyAsync<Failed>(() => t.Invoke("olga", "A", refuse));
+        }
+        Assert.HasCount(6, t.Faults);
+    }
+
+    [TestMethod]
     public async Task What_a_handler_refuses_and_a_cancelled_call_reach_the_caller_as_they_are()
     {
         var wait = new NodeAction("X.Wait", LiveView);

@@ -19,6 +19,11 @@ public sealed partial class Engine
             if (Checks.OfValues(action.Name, action.Results, context.Results, null, null).ToList() is { Count: > 0 } wrong)
                 throw new InvalidOperationException($"The results do not fit: {string.Join(' ', wrong.Select(p => p.Text))}");
         }
+        catch (Refused refused) when (refused.Problems.FirstOrDefault(p => !Names.IsOfOneOf(p.Name, Schema.Modules)) is { } wrong)
+        {
+            _onFault($"the handler of {action}", new InvalidOperationException($"It refused with \"{wrong.Name}\", which is not made as names are, or starts with the name of no loaded module (W3)."));
+            throw new Failed(action.Name);
+        }
         catch (Exception e) when (e is not Refused && !(e is OperationCanceledException && cancelled.IsCancellationRequested))
         {
             _onFault($"the handler of {action}", e);

@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Strom;
 
-/// <summary>The names of what modules declare: parts of letters and digits with dots between them. The first part is the module's name.</summary>
+/// <summary>The names of what modules declare: parts of letters and digits that start with a capital, with dots between them. The first part is the module's name.</summary>
 internal static partial class Names
 {
     public static bool IsValid(string name) => Name.IsMatch(name);
@@ -10,6 +10,10 @@ internal static partial class Names
     /// <summary>Whether it is the module's name, or starts with it and a dot.</summary>
     public static bool IsOf(string name, string module)
         => name.StartsWith(module, StringComparison.Ordinal) && (name.Length == module.Length || name[module.Length] == '.');
+
+    /// <summary>Whether it is made as names are, and starts with the name of one of the modules and a dot: the name of a refusal (W3).</summary>
+    public static bool IsOfOneOf(string name, IEnumerable<Module> modules)
+        => IsValid(name) && modules.Any(m => name.StartsWith(m.Name + ".", StringComparison.Ordinal));
 
     /// <summary>English, made from the last part: <c>Cctv.LiveView</c> is "Live view", <c>Cctv.IPAddress</c> is "IP address".</summary>
     public static string Display(string name)
@@ -20,7 +24,7 @@ internal static partial class Names
         static bool IsAcronym(string word) => word.Length > 1 && word.All(char.IsAsciiLetterUpper);
     }
 
-    [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)*\z")]
+    [GeneratedRegex(@"\A[A-Z][A-Za-z0-9]*(\.[A-Z][A-Za-z0-9]*)*\z")]
     private static partial Regex Name { get; }
 
     [GeneratedRegex("[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")]

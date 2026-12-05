@@ -20,6 +20,9 @@ internal sealed class MemoryStore : IStore
         return copy;
     }
 
+    /// <summary>As if a server had kept it: what an older or a newer version wrote, for the next start.</summary>
+    public void Keep(Fact fact) => _facts[(fact.Node, fact.Property, fact.Key)] = fact;
+
     public Task<long> LoadAsync(Action<Fact> found, CancellationToken cancelled)
     {
         foreach (var fact in _facts.Values)

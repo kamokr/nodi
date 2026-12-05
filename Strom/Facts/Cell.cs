@@ -64,5 +64,12 @@ internal readonly record struct Write(Cell Cell, Held? Held)
         return new(Cell.Fact(id, string.Intern(name), key is null ? default(Key) : key), json is null ? Held.Nothing : new Held(json));
     }
 
+    /// <summary>A fact that was kept. A value counts as the JSON written for what it reads as now (W8).</summary>
+    public static Write Kept(Fact fact, Schema schema)
+    {
+        var write = Of(fact, schema);
+        return write.Held is { } held && schema.FindProperty(fact.Property) is { } property ? write with { Held = property.AsWrittenNow(held) } : write;
+    }
+
     public Fact ToFact() => new(Cell.Node, Cell.Property, Cell.Key.IsNone ? null : Cell.Key.ToString(), Held?.ToJson());
 }

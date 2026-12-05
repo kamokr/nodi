@@ -382,7 +382,7 @@ A client gets the answer to a commit or an action once its copy has reached that
 
 ## Modules
 
-**M1.** A **module** has a name, and brings permissions, types, extensions, and handlers for its actions. Several types may have the same property, rule, action or signal. The names of all it declares start with its name and a dot. A name is made of letters and digits, in parts with dots between them; that of a module is one part. A name keeps its meaning for ever: that of a property also its shape and the type of its value. Clients translate names. Until they do, each descriptor has an English `DisplayName`, by default made from its name (`Cctv.LiveView`: "Live view").
+**M1.** A **module** has a name, and brings permissions, types, extensions, and handlers for its actions. Several types may have the same property, rule, action or signal. The names of all it declares start with its name and a dot. A name is made of letters and digits, in parts with dots between them, each starting with a capital; that of a module is one part. A name keeps its meaning for ever: that of a property also its shape and the type of its value. Clients translate names. Until they do, each descriptor has an English `DisplayName`, by default made from its name (`Cctv.LiveView`: "Live view").
 
 **M2.** An **extension** adds properties, rules, actions and signals to a type of another module, with a `Read` and a `Manage` of its own for the properties that name no permission.
 
@@ -475,7 +475,7 @@ A refusal has a reason, a name for translation, an English text, and what it is 
 
 They are looked for in this order: first whether what the scope read has changed, then what the account may, then the rules. Reasons of the transport, such as a cancelled call, belong to its document.
 
-**Faults of a module** go to `OnFault`, and stop nothing else. If a handler throws something that is no `Refused`, or returns results that do not fit, the caller gets `Failed`, which says only that something went wrong. A formula for an initial value that throws gives none, so the next start tries it again. A rule that throws counts as broken as badly as can be: where it held before, the commit is refused (`Invalid`), and at the start it is accepted like any broken rule (R2).
+**Faults of a module** go to `OnFault`, and stop nothing else. If a handler throws something that is no `Refused`, refuses with a name that is not made as names are or starts with the name of no loaded module, or returns results that do not fit, the caller gets `Failed`, which says only that something went wrong. A formula for an initial value that throws gives none, so the next start tries it again. A rule that throws counts as broken as badly as can be: where it held before, the commit is refused (`Invalid`), and at the start it is accepted like any broken rule (R2).
 
 ---
 

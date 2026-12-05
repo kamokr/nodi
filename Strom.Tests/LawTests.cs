@@ -401,6 +401,7 @@ public sealed class LawTests
             ranks.Insert(at, Rank.For(Id($"e{i}"), at > 0 ? ranks[at - 1] : null, at < ranks.Count ? ranks[at] : null));
         }
         Assert.IsTrue(ranks.Zip(ranks.Skip(1)).All(p => string.CompareOrdinal(p.First, p.Second) < 0));
+        Assert.IsTrue(ranks.All(r => r[^1] != '0'));
         TestContext.WriteLine($"the longest rank has {ranks.Max(r => r.Length)} characters");
     }
 

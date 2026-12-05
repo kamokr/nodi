@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Text;
 using System.Text.Json;
 
 namespace Strom;
@@ -21,7 +23,19 @@ public sealed class Values : Holder
     public Values Put<T>(Refs<T> list, Uuid target, T value) => With(list, target, list.Hold(value));
 
     /// <summary>A key that a map can have, or <see cref="Why.Invalid"/>.</summary>
-    internal static Key KeyIn(Property map, string key) => key is { Length: >= 1 and <= Bounds.KeyLength } ? key : throw new Refused(Refusals.NoKey(map));
+    internal static Key KeyIn(Property map, string key) => key is { Length: >= 1 and <= Bounds.KeyLength } && IsText(key) ? key : throw new Refused(Refusals.NoKey(map));
+
+    /// <summary>Whether no half of a surrogate pair stands alone in it: a store keeps text as UTF-8, and JSON sends it, and neither has such a half.</summary>
+    private static bool IsText(ReadOnlySpan<char> text)
+    {
+        while (!text.IsEmpty)
+        {
+            if (Rune.DecodeFromUtf16(text, out _, out var used) != OperationStatus.Done)
+                return false;
+            text = text[used..];
+        }
+        return true;
+    }
 
     /// <summary>The rank, as JSON, that puts a node in a place among those that whoever writes sees: at the end, or directly before or after another one.</summary>
     /// <returns>Null if the other one is not there.</returns>

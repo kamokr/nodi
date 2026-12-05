@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -68,7 +69,7 @@ public abstract record Valued<T> : Property
             yield return $"{pattern} is no pattern";
     }
 
-    /// <summary>A value as a cell holds it, or <see cref="Why.Invalid"/>.</summary>
+    /// <summary>A value as a cell holds it, or <see cref="Why.Invalid"/> (W10).</summary>
     internal Held Hold(T value)
     {
         string json;
@@ -82,7 +83,42 @@ public abstract record Valued<T> : Property
         }
         if (json.Length > Bounds.ValueBytes || Encoding.UTF8.GetByteCount(json) > Bounds.ValueBytes)
             throw new Refused(Refusals.TooLong(this));
-        return new Held(json) { IsSecret = value is Secret };
+        return ReadBack(json) ?? throw new Refused(Refusals.NoValue(this));
+    }
+
+    /// <summary>W9: JSON from outside, read as the declared type and written again, or <see cref="Why.Invalid"/>.</summary>
+    internal Held HoldJson(string json) => TryRead(json, out var value) ? Hold(value) : throw new Refused(Refusals.NoValue(this));
+
+    /// <summary>W8: a kept value as the JSON written for what it reads as now. What the type cannot read stays as it is.</summary>
+    internal override Held AsWrittenNow(Held held)
+    {
+        if (held.Json is not { } json || !held.TryRead<T>(out var value))
+            return held;
+        try
+        {
+            var now = Json(value);
+            return now == json ? held : ReadBack(now) ?? held;
+        }
+        catch (Exception)   // what was read can be written, but the type's own code may throw anything
+        {
+            return held;
+        }
+    }
+
+    /// <summary>W10: what JSON that Strom wrote reads back as, if it is written as the same JSON again; else null.
+    /// .NET writes half of a surrogate pair as U+FFFD, for one, so that the string reads back as another.</summary>
+    private Held? ReadBack(string json)
+    {
+        if (!TryRead(json, out var value))
+            return null;
+        try
+        {
+            return Json(value) == json ? new Held(json, value!) { IsSecret = value is Secret } : null;
+        }
+        catch (Exception)   // the type's own code may throw anything
+        {
+            return null;
+        }
     }
 
     internal override bool CanHold(Held held) => held.TryRead<T>(out _);
@@ -90,6 +126,20 @@ public abstract record Valued<T> : Property
     internal override Held HeldOf(string? json) => json is null ? Held.Nothing : new Held(json) { IsSecret = typeof(T) == typeof(Secret) };
 
     private protected static string Json(T value) => JsonSerializer.Serialize(value, StromJson.Options);
+
+    private static bool TryRead(string json, [MaybeNullWhen(false)] out T value)
+    {
+        try
+        {
+            value = JsonSerializer.Deserialize<T>(json, StromJson.Options);
+            return value is not null;
+        }
+        catch (Exception)   // the constructor of a record may throw anything
+        {
+            value = default;
+            return false;
+        }
+    }
 
     private static int LengthOf(T value) => value switch
     {

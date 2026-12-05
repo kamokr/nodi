@@ -19,6 +19,9 @@ internal sealed class Held
     public Held(string? json) => Json = json;
     public Held(Uuid target) => Target = target;
 
+    /// <summary>A value that has been read already.</summary>
+    public Held(string json, object read) : this(json) => _read = read;
+
     /// <summary>The value. Null for a reference, and for nothing.</summary>
     public string? Json { get; }
 

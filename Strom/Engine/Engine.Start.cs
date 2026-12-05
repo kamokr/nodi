@@ -6,7 +6,7 @@ public sealed partial class Engine
     {
         List<Fact> facts = [];
         var last = store is null ? 0 : await store.LoadAsync(facts.Add, cancelled).ConfigureAwait(false);
-        var world = World.Empty.Write(facts.Select(f => Write.Of(f, schema))).At(last);
+        var world = World.Empty.Write(facts.Select(f => Write.Kept(f, schema))).At(last);
 
         var engine = new Engine(server, schema, store, handlers, world);
         await engine.TakeOutMemoryAsync().ConfigureAwait(false);

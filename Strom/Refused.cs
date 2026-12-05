@@ -62,7 +62,7 @@ internal static class Refusals
     public static Problem NoSignal(Uuid id, NodeType type, Signal signal) => new(Why.Invalid, "Strom.NoSignal", $"{type} has no {signal}.", id);
     public static Problem NoValue(Property property) => new(Why.Invalid, "Strom.NoValue", $"That is no value for {property}.", Property: property.Name);
     public static Problem TooLong(Property property) => new(Why.Invalid, "Strom.TooLong", $"The value for {property} takes more than {Bounds.ValueBytes / 1024} KiB.", Property: property.Name);
-    public static Problem NoKey(Property property) => new(Why.Invalid, "Strom.NoKey", $"A key in {property} has 1 to {Bounds.KeyLength} characters.", Property: property.Name);
+    public static Problem NoKey(Property property) => new(Why.Invalid, "Strom.NoKey", $"A key in {property} has 1 to {Bounds.KeyLength} characters, and no half of a surrogate pair alone.", Property: property.Name);
     public static Problem NotLookedUp(Property property) => new(Why.Invalid, "Strom.NotLookedUp", $"Nodes cannot be looked up by {property}.", Property: property.Name);
     public static Problem WrongTarget(Uuid? id, Property property, Uuid target, NodeType type) => new(Why.Invalid, "Strom.WrongTarget", $"{property} cannot name {target}, a {type}.", id, property.Name);
     public static Problem WrongParent(Uuid id, NodeType type, NodeType parent) => new(Why.Invalid, "Strom.WrongParent", $"A {type} cannot be under a {parent}.", id);

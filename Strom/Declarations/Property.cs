@@ -65,6 +65,9 @@ public abstract record Property
     /// <summary>From the JSON in which it is kept and sent.</summary>
     internal abstract Held HeldOf(string? json);
 
+    /// <summary>W8: what was kept, as it counts now.</summary>
+    internal virtual Held AsWrittenNow(Held held) => held;
+
     private sealed record Declared(Property Of, IReadOnlyList<Limit> Limits);
 }
 

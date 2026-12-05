@@ -27,7 +27,7 @@ internal static class ModuleCheck
         public void Run()
         {
             if (!Names.IsValid(module.Name) || module.Name.Contains('.'))
-                Problems.Add($"{module}: a module's name is made of letters and digits");
+                Problems.Add($"{module}: a module's name is made of letters and digits, and starts with a capital");
             Once(module.Name, module);
             foreach (var permission in module.Permissions)
             {
@@ -136,7 +136,7 @@ internal static class ModuleCheck
         private void Valid(string name)
         {
             if (!Names.IsValid(name))
-                Problems.Add($"{name}: a name is made of letters and digits, in parts with dots between them");
+                Problems.Add($"{name}: a name is made of letters and digits, in parts that start with a capital, with dots between them");
         }
 
         private void Loaded(string by, IEnumerable<NodeType> types) => Problems.AddRange(types.Where(t => !_types.Contains(t)).Select(t => $"{by}: {t} is not loaded"));

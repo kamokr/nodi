@@ -14,17 +14,17 @@ As in the core: the numbered statements (W1, W2, ...) are the laws, and the text
 
 ## Names
 
-**W1.** A **name** is made of parts with dots between them. Each part is made of ASCII letters and digits, and the first part starts with a letter. A module's name is one part. Every other name starts with the name of its module and a dot: Strom's own start with `Strom.`. Names are compared character by character, so `Cctv.Host` and `Cctv.host` are two names.
+**W1.** A **name** is made of parts with dots between them. Each part is made of ASCII letters and digits, and starts with a capital. A module's name is one part. Every other name starts with the name of its module and a dot: Strom's own start with `Strom.`. Names are compared character by character, so `Cctv.IPAddress` and `Cctv.IpAddress` are two names.
 
 **W2.** A name has **one meaning** on a server, whatever kind of thing it names: a module, a permission, a type, a property, a rule, an action or a signal. Several types may declare the same property, rule, action or signal. Several modules or types that declare a property under one name declare it with the same shape and the same type of value.
 
-**W3.** The names of refusals (`Strom.NotFound`, `Cctv.HostChanged`) and of limits (`Strom.Required`, `Strom.MaxLength`, ...) are made in the same way. They need not be unique, since a refusal is no declaration. *(Not in the kernel yet: nothing checks how a refusal's name is made.)*
+**W3.** The names of refusals (`Strom.NotFound`, `Cctv.HostChanged`) and of limits (`Strom.Required`, `Strom.MaxLength`, ...) are made in the same way, and start with the name of a module that is loaded. They need not be unique, since a refusal is no declaration. A handler that refuses with any other name has a fault, and its caller gets `Failed` (as the core says under [Errors](strom_core_reference.md#errors)).
 
 ```
-\A[A-Za-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)*\z
+\A[A-Z][A-Za-z0-9]*(\.[A-Z][A-Za-z0-9]*)*\z
 ```
 
-Besides what modules declare, every node has facts with four names of Strom's own (see [Facts](#facts)): `Strom.Type`, `Strom.Parent`, `Strom.Deleted` and `Strom.May`. No module can declare these names.
+Besides what modules declare, there are facts with four names of Strom's own (see [Facts](#facts)): `Strom.Type`, `Strom.Parent`, `Strom.Deleted` and `Strom.May`. No module can declare these names.
 
 ### Display names and translations
 
@@ -36,14 +36,14 @@ Clients translate names (M1). The **translation key** of a declaration is its na
 | `Cctv.IPAddress` | IP address |
 | `Cctv.Port2` | Port 2 |
 
-What is inside a value has no name of its own, so its key is made from the property that holds it *(not in the kernel yet)*:
+What is inside a value has no name of its own, so its key is made from the property that holds it, however deep in the value it lies:
 
 | What | Translation key | Example |
 |---|---|---|
-| A member of a record | The property's name, a dot, and the member's JSON key | `Cctv.Address.host_name` |
-| A member of an enum | The property's name, a dot, and the member as it is written in JSON | `Cctv.State.online` |
+| A member of a record, also of a record or an array inside it | The property's name, a dot, and the member's JSON key | `Cctv.Address.host_name` |
+| A member of an enum, also inside a record or an array | The property's name, a dot, and the member as it is written in JSON | `Cctv.State.online` |
 
-A key made like this can coincide with a name: W1 allows a property named `Cctv.State.online`. Modules avoid that by starting each part of their names with a capital, as Strom does. *(To decide: whether W1 should require that capital, which would make the coincidence impossible.)*
+So the `city` of a `location` record in `Cctv.Address` has the key `Cctv.Address.city`, and so has the `city` of each record in an array there. Such a key is never a name, as JSON keys start with a small letter and the parts of a name with a capital (W1); only a member that a module gives a JSON name of its own, starting with a capital, can make one coincide with a name. The keys are for what sends declarations to clients, so they are made where the Type descriptions document says; the kernel does not use them.
 
 ### What follows
 
@@ -93,11 +93,11 @@ A key made like this can coincide with a name: W1 allows a property named `Cctv.
 
 Records hold only members that cannot be set after they are made (`init`, or the parameters of a positional record). They may hold records of their own type, but no value is made with a cycle in it.
 
-**W8.** Every value has **one JSON**: the text that Strom writes for it, with the settings below. Two values are equal if this text is equal (as the core says). Lookups (`Where`), `Choices`, `Expect`, and the rule that writing the value a cell already has changes nothing (F2) all compare this text.
+**W8.** Every value has **one JSON**: the text that Strom writes for it, with the settings below. Two values are equal if this text is equal (as the core says). Lookups (`Where`), `Choices`, `Expect`, and the rule that writing the value a cell already has changes nothing (F2) all compare this text. A value that is kept is read as its declared type when the server starts, and from then on counts as the text written for what it reads as; what is on disk changes only when the value does.
 
-**W9.** JSON that comes from outside the server (from a client, a tool or an import) becomes a value only once it has been read as the declared type and written again. JSON that cannot be read as the declared type is refused (`Invalid`). *(Not in the kernel yet: the store gives back only what the server wrote, so the kernel does not read JSON from outside. The Gateway has to.)*
+**W9.** JSON that comes from outside the server (from a client, a tool or an import) becomes a value only once it has been read as the declared type and written again. JSON that cannot be read as the declared type is refused (`Invalid`). *(The kernel reads JSON in this way for every property that holds values, but has no public way in for it yet: that is for the Gateway, which receives it.)*
 
-**W10.** A value whose JSON takes more than **64 KiB** in UTF-8 is refused (`Invalid`), and so is one that cannot be written as JSON, such as a `double` that is not a number.
+**W10.** A value whose JSON takes more than **64 KiB** in UTF-8 is refused (`Invalid`), and so is one that cannot be written as JSON, such as a `double` that is not a number. So is one whose JSON does not read back as a value with the same JSON: Strom reads each value back when it is written. A string in which half of a surrogate pair stands alone is such a value. .NET writes the escape of U+FFFD in place of the half, which reads back as U+FFFD itself, and that is written as it is.
 
 The settings are those of `StromJson.Options`:
 
@@ -111,13 +111,14 @@ The settings are those of `StromJson.Options`:
 - `MaxLength` counts UTF-16 code units for a string and a secret, as .NET and JavaScript do, and elements for an array. JSON Schema counts code points instead, so a client that checks it with a schema validator lets through some texts with emoji that the server refuses.
 - `Min` and `Max` compare as .NET compares the type: numbers by value, a `DateTimeOffset` by the moment it means, whatever its offset.
 - A `Pattern` is a .NET regular expression without lookarounds and backreferences, which is matched against the whole string, culture-invariantly, with `RegexOptions.NonBacktracking`. Most such patterns mean the same in JavaScript, but that is not checked.
-- Keys of a map are strings of 1 to 255 UTF-16 code units. No text is normalized: `é` as one character and as `e` with a combining accent are two keys, and two logins.
+- Keys of a map are strings of 1 to 255 UTF-16 code units in which no half of a surrogate pair stands alone, since such a key could neither be kept as UTF-8 nor sent as JSON. Other keys are refused (`Invalid`). No text is normalized: `é` as one character and as `e` with a combining accent are two keys, and two logins.
 
 ### What follows
 
 - **A value written twice is the same value.** Whoever writes it, and whatever JSON a client sent for it, the cell holds the same text, so a repeated write changes nothing and sends no follower anything.
-- **An older version of a module can read what a newer one wrote,** if the newer one only added members to a record: it ignores them. It also writes them away when it writes that value again.
-- **A record that gains a member changes the JSON of its values.** A value kept from before has no key for the new member, and the same value written now has `null` there. Until it is written again, `Expect` with the value read from it is refused (`Conflict`) once, and a write that changes nothing else makes a commit. *(To decide: whether the start writes such values again, or W8 compares values read as their type.)*
+- **A record that gains a member needs nothing done, if the member has a default.** A value kept from before has no key for the new member, so it reads as holding the default there, which is what the same value written now holds: `Expect` with it holds, and writing it again changes nothing (W8). A member without a default (a parameter of the record's constructor that has none, or a `required` property) is needed, so a value kept from before is unreadable, and reads as if there were none.
+- **An older version of a module can read what a newer one wrote,** if the newer one only added members to a record: it ignores them. It writes them away only from a value that it changes.
+- **A decimal keeps its scale.** .NET writes `1.0` and `1.00` differently, so they are two values: where one is kept, `Expect` with the other is refused.
 - **Numbers above 2^53 lose precision in JavaScript.** Clients there read `long` and `ulong` values as big integers, or modules keep such numbers in strings.
 
 ---
@@ -169,34 +170,39 @@ Only the server makes ranks. A client puts an element at the end of a list, or b
 | Test | Checks |
 |---|---|
 | Random values of every type in W7, nested records and arrays included, are written, read and written again. | The second JSON is the first (W8). Each value is equal to what it was read as. |
-| Random JSON with other spacing, other order of members, other escaping and other forms of numbers is sent in place of a value. | What is kept is the JSON Strom writes for the value (W9), or the write is refused. *(Once W9 is in the kernel.)* |
+| Random JSON with other spacing, other order of members, other escaping, members that the record does not declare, and other forms of numbers is read in place of a value. | What is kept is the JSON Strom writes for the value (W9), or it is refused. |
+| Values are kept in the JSON of an older and of a newer form of their record, and the server starts. | They are what they read as: `Expect` with that holds, writing it again changes nothing, and the disk keeps what it had (W8). |
+| Strings in which half of a surrogate pair stands alone are written in every kind of value that holds text, sent as JSON, and used as keys. | They are refused (W10), while U+FFFD itself and whole pairs are kept. |
 | Random 128-bit numbers are written and read; random 22-character strings, strings of other lengths, characters outside the alphabet and values of 2^128 and more are read. | Writing and reading give the number back (W4). Only the 22-character spelling of a number below 2^128 is read. The order of ids as strings is that of the numbers. |
 | `Uuid` is turned into bytes and a `Guid`, and back, and compared with the RFC's examples. | W5 |
-| Random strings are tried as names. | Exactly those that the expression under W3 accepts are names. |
+| Random strings are tried as names. | The kernel takes exactly those that are made as W1 says, which are those that the expression under W3 accepts. |
+| Handlers refuse with names that are made otherwise, or that start with the name of no loaded module. | Their callers get `Failed`, and the fault is reported (W3). |
 | Elements are put at random places of a list, as in the core's tests. | Every rank ends in something other than `0`, and ranks give the order in which elements were put (W13). |
 
 ---
 
 ## Decisions
 
-All of these are open for confirmation. Most of them only write down what the kernel already does.
+The first three were confirmed before the kernel was changed for them. The others are open for confirmation; most of them only write down what the kernel already does.
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
-| **Values are equal if their JSON is equal** (W8), and what comes from outside is written again first (W9). | One comparison for lookups, `Expect`, `Choices`, and writes that change nothing, which needs no code per type. | A record that gains a member makes old and new JSON of equal values differ (see *What follows* under Values). Comparing values read as their types would avoid this, at the cost of reading each fact for every comparison. |
+| **Every part of a name starts with a capital** (W1). | Translation keys of members, which start with a small letter, are never names, and names look as they do in .NET. | `Cctv.iPhone` and `Cctv.2Way` are no names. Allowing them later breaks nothing; requiring the capital later would. |
+| **Translation keys of record and enum members are made from the property's name** and the member's JSON key, however deep it lies. | Each property can word them for its place, as in Strom 4. A member has one key even in a record that holds records of its own type, where a path would never end. | An enum used by ten properties is translated ten times, and two members with the same JSON key in one property share a translation. |
+| **A kept value is read as its type when the server starts** (W8), and written again only when it changes. | A record that gains a member needs no rewriting, and an older version strips nothing from what it does not change. Writing every value again at the start would strip a newer version's members everywhere. | The start reads every value once. |
+| **Values are equal if their JSON is equal** (W8), and what comes from outside is written again first (W9). | One comparison for lookups, `Expect`, `Choices`, and writes that change nothing, which needs no code per type. | A decimal keeps its scale: `1.0` is not `1.00`. Comparing values read as their types would avoid that, at the cost of reading each fact for every comparison. |
+| **What would not come back as it was is refused** (W10): a value whose JSON reads back as another, and a key in which half of a surrogate pair stands alone. | The JSON in a cell is always that of the value it reads as, whatever .NET writes, so W8 needs no rule per type, and a key is the same after a restart and for every client. A value that would come back as another, or not at all, is refused when it is written, not changed or lost at the next start. | Each write reads its value once more. The cell keeps what was read, so whoever reads the value next does not read it again. |
 | **Reading ignores unknown members.** Strom 4 read what clients send strictly. | An older module reads what a newer one wrote, and the other way round. | A client that misspells a member loses it silently. The Gateway could read what clients send strictly, and still keep W8. |
 | **No text is normalized,** and names, keys, tags and logins tell capitals apart. Strom 4 required logins and tag names in Unicode normalization form C, and compared tags without regard to capitals. | One way to compare text. | A rule can forbid what is not in form C, as the core already does for capitals in logins. |
 | **No ids are derived from names.** | Names are the identifiers (M1). | Nothing outside the server can compute the id of a declaration, because a declaration has none. |
-| **Translation keys of record and enum members are made from the property's name.** | Each property can word them for its place, as in Strom 4. | An enum used by ten properties is translated ten times. |
 | **64-bit integers are JSON numbers.** | It is what .NET writes. | JavaScript clients need big integers for values above 2^53. |
 
 ---
 
 ## Open questions
 
-1. **Normalizing on the way in** (W9): in the Gateway only, or in the kernel for every write that is given as JSON.
-2. **Values kept with an older form of a record:** whether the start writes them again in the current form, so that W8 holds for them too.
-3. **Patterns that JavaScript can check:** whether modules are limited to the patterns that mean the same in .NET and in JavaScript, so that clients can check them before they send.
+1. **The way in for JSON** (W9): the kernel reads it, but how the Gateway hands it over, and whether what clients send is read strictly, is for the Gateway to settle.
+2. **Patterns that JavaScript can check:** whether modules are limited to the patterns that mean the same in .NET and in JavaScript, so that clients can check them before they send.
 
 ---
 
