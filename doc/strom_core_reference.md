@@ -1,3 +1,5 @@
+![image](strom_logo.png)
+
 # Strom 5: core reference
 
 ## What this is
