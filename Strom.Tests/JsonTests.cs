@@ -133,7 +133,12 @@ public sealed class JsonTests
         Assert.AreEqual(Json("😀"), Json($"{High}{Low}"));
         Assert.HasCount(1, new Values().Put(map, $"{High}{Low}", 1).Get(map));
 
-        static void NoValue<T>(Property<T> property, T value) => Assert.AreEqual("Strom.NoValue", Assert.ThrowsExactly<Refused>(() => property.Hold(value)).Name, property.Name);
+        static void NoValue<T>(Property<T> property, T value)
+        {
+            var refused = Assert.ThrowsExactly<Refused>(() => property.Hold(value));
+            Assert.AreEqual("Strom.NoValue", refused.Name, property.Name);
+            StringAssert.Contains(refused.Message, "would change when read back", property.Name);   // says why, unlike a value that cannot be written at all
+        }
     }
 
     [TestMethod]

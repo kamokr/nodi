@@ -83,7 +83,7 @@ public abstract record Valued<T> : Property
         }
         if (json.Length > Bounds.ValueBytes || Encoding.UTF8.GetByteCount(json) > Bounds.ValueBytes)
             throw new Refused(Refusals.TooLong(this));
-        return ReadBack(json) ?? throw new Refused(Refusals.NoValue(this));
+        return ReadBack(json) ?? throw new Refused(Refusals.WouldChange(this));
     }
 
     /// <summary>W9: JSON from outside, read as the declared type and written again, or <see cref="Why.Invalid"/>.</summary>
