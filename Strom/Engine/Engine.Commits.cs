@@ -22,7 +22,7 @@ public sealed partial class Engine
             var judged = Judge(scope);
             if (judged.Problems.Count > 0)
                 throw new Refused(judged.Problems);
-            await HappenAsync(judged.Transition!, judged.Rules, scope.Signals).ConfigureAwait(false);
+            await HappenAsync(judged.Transition!, judged.Rules, scope.Signals, scope).ConfigureAwait(false);
             scope.IsCommitted = true;
             return _world.Sequence;
         }
@@ -35,12 +35,13 @@ public sealed partial class Engine
     internal IReadOnlyList<Problem> ProblemsOf(Scope scope) => Judge(scope).Problems;
 
     /// <summary>On disk first, and then there for everyone at once (S3).</summary>
+    /// <param name="by">The scope that made it. Null: the server itself, without a scope.</param>
     /// <param name="isKept">Null: F4 says it.</param>
-    private async Task HappenAsync(Transition transition, IReadOnlyList<Checked> rules, IReadOnlyList<SentSignal> signals, Func<Cell, bool>? isKept = null)
+    private async Task HappenAsync(Transition transition, IReadOnlyList<Checked> rules, IReadOnlyList<SentSignal> signals, Scope? by = null, Func<Cell, bool>? isKept = null)
     {
         if (transition.Changed.Count == 0 && signals.Count == 0)
             return;
-        await KeepAsync(transition, isKept ?? (c => IsKept(transition.After.Find(c.Node) is null ? transition.Before : transition.After, c))).ConfigureAwait(false);
+        await KeepAsync(transition, isKept ?? (c => IsKept(transition.After.Find(c.Node) is null ? transition.Before : transition.After, c)), by).ConfigureAwait(false);
         lock (_lock)
         {
             foreach (var (id, rule) in transition.Went.SelectMany(id => Schema.Find(transition.Before.Find(id))!.Rules.Select(r => (id, r))))
@@ -61,19 +62,30 @@ public sealed partial class Engine
     /// <summary>F4.</summary>
     private bool IsKept(World world, Cell cell) => Schema.Find(world.Find(cell.Node)) is not { } type || !(type.Type.Memory || type.Find(cell.Property) is { Memory: true });
 
-    private async Task KeepAsync(Transition transition, Func<Cell, bool> isKept)
+    /// <summary>The facts, and with them what the audit log needs to know of the commit: who, when, by which action, and what was before.</summary>
+    private async Task KeepAsync(Transition transition, Func<Cell, bool> isKept, Scope? by)
     {
         if (_store is null)
             return;
-        var (written, takenOut) = (new List<Fact>(), new List<Fact>());
+        var (written, takenOut, before, secrets) = (new List<Fact>(), new List<Fact>(), new List<Fact>(), new HashSet<string>(StringComparer.Ordinal));
         foreach (var cell in transition.Written.Where(isKept))
         {
-            var held = transition.After[cell];
+            var (was, held) = (transition.Before[cell], transition.After[cell]);
             (held is null ? takenOut : written).Add(new Write(cell, held).ToFact());
+            if (was?.ToJson() is not null && !MayBeSecret(cell, was))
+                before.Add(new Write(cell, was).ToFact());
+            if (held is { IsSecret: true } || was is { IsSecret: true })
+                secrets.Add(cell.Property);
         }
         if (written.Count + takenOut.Count > 0)
-            await _store.SaveAsync(new StoredCommit(transition.After.Sequence, written, takenOut)).ConfigureAwait(false);
+        {
+            var commit = new StoredCommit(transition.After.Sequence, Time.GetUtcNow(), by?.Account, by?.AsServer ?? false, by?.Invoked, written, takenOut, before, secrets);
+            await _store.SaveAsync(commit).ConfigureAwait(false);
+        }
     }
+
+    /// <summary>The audit log keeps no secret, so the store is not told what a cell held before if it is one, or if no loaded module declares the property, as then no one can tell.</summary>
+    private bool MayBeSecret(Cell cell, Held held) => held.IsSecret || (Schema.FindProperty(cell.Property) is null && !EveryNode.Names.Contains(cell.Property));
 
     // ---- judging: first whether what the scope read has changed, then what the account may, then the rules ----
 

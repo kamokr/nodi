@@ -8,7 +8,7 @@ public sealed class ActionContext
     internal ActionContext(Engine engine, Uuid caller, Uuid node, NodeAction action, NodeFacts arguments, CancellationToken cancelled)
     {
         (_node, Caller, Cancelled) = (node, caller, cancelled);
-        Scope = new Scope(engine, caller, action.AsServer) { IsOfAction = true };
+        Scope = new Scope(engine, caller, action.AsServer) { IsOfAction = true, Invoked = new ActionCall(action.Name, node) };
         Arguments = new Values(arguments, id => Scope.Find(id));
         Results = new Values(find: id => Scope.Find(id));
     }

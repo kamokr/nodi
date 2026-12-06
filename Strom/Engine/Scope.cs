@@ -130,7 +130,7 @@ public sealed class Scope : Reader
     /// </summary>
     public Scope Renew()
     {
-        var scope = new Scope(_engine, Account, AsServer) { IsOfAction = IsOfAction };
+        var scope = new Scope(_engine, Account, AsServer) { IsOfAction = IsOfAction, Invoked = Invoked };
         scope.Write([.. Writes.Where(w => !Given.Contains(w.Key)).Select(w => new Write(w.Key, w.Value))]);
         foreach (var node in Created)
             scope.GiveInitialValues(node, scope.MembersOf(node)!);
@@ -166,6 +166,9 @@ public sealed class Scope : Reader
     internal IEnumerable<Uuid> Created => Writes.Keys.Where(c => c.Property == EveryNode.Type).Select(c => c.Node);
     internal List<SentSignal> Signals { get; } = [];
     internal bool IsOfAction { get; init; }
+
+    /// <summary>The action whose handler it is for, which the store is told with its commit. Null: it is no action's.</summary>
+    internal ActionCall? Invoked { get; init; }
     internal bool IsCommitted { get; set; }
 
     internal override void Note(Cell cell)

@@ -138,13 +138,13 @@ public sealed class LawTests
         var t = await StartAsync();
         Fact[] Like(string node, string other, params string[] properties)
             => [.. t.Store.Facts.Where(f => f.Node == Id(node) && properties.Contains(f.Property)).Select(f => f with { Node = Id(other) })];
-        await t.Store.SaveAsync(new StoredCommit(t.Engine.Sequence + 1,
+        await t.Store.SaveAsync(new StoredCommit(t.Engine.Sequence + 1, t.Time.Now, null, false, null,
         [
             .. Like("ra", "r2", EveryNode.Type, EveryNode.Parent, Host.Name, Port.Name),       // the host and port of ra
             .. Like("olga", "olga2", EveryNode.Type, EveryNode.Parent, Core.Login.Name),     // the login of olga, and no name
             new(Id("rb"), Port.Name, null, "0"),
             new(Id("b1"), Core.Name.Name, null, null),
-        ], []));
+        ], [], [], new HashSet<string>()));
         var broken = await t.RestartAsync();
         Assert.AreEqual("b1 Strom.Required Strom.Name, olga Strom.OwnLogin, olga2 Strom.OwnLogin, olga2 Strom.Required Strom.Name, r2 Cctv.OwnHost, ra Cctv.OwnHost, rb Strom.Min Cctv.Port",
             string.Join(", ", Broken(broken.Engine).Keys.Order(StringComparer.Ordinal)));

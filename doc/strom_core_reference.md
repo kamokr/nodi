@@ -411,7 +411,19 @@ A server starts in this order: it loads and checks the modules (M3), reads the f
 | `OnFault` | Where the faults of modules go (see [Errors](#errors)) |
 | `StartAsync()` | The engine, with which everything else is done |
 
-What keeps the facts is an `IStore`, with two methods. `LoadAsync` gives every fact that is kept, and returns the number of the last commit, so that numbers go on after a restart. `SaveAsync` keeps a commit as a whole, the facts it writes and those it takes out, and returns when they are on disk (S3).
+What keeps the facts is an `IStore`, with two methods. `LoadAsync` gives every fact that is kept, and returns the number of the last commit, so that numbers go on after a restart. `SaveAsync` keeps a commit as a whole, the facts it writes and those it takes out, and returns when they are on disk (S3). With them it is told what only the kernel knows, for the audit log: when the commit was made, for which account and whether as the server, by the handler of which action on which node, what each of its cells held before, and which properties hold secrets, as the secrets it writes are in clear text in facts. The audit log keeps no secret, so what a cell held before is not given if it is a secret, or if no loaded module declares its property, as the kernel cannot tell whether it is one. So the Persistence document can keep a commit and its record in one transaction, and Audit needs nothing more from the core. A commit that keeps nothing, such as one that writes only `Memory`, is not given to the store.
+
+```csharp
+public sealed record StoredCommit(
+    long Number, DateTimeOffset Time,
+    Uuid? Account, bool AsServer,               // whom it was made for; null: the server itself
+    ActionCall? Action,                         // the action whose handler made it, and the node it was invoked on
+    IReadOnlyList<Fact> Written, IReadOnlyList<Fact> TakenOut,
+    IReadOnlyList<Fact> Before,                 // what those cells held before, where they held something; never what may be a secret
+    IReadOnlySet<string> Secrets);              // the properties among all these facts that hold secrets, or held them
+
+public sealed record ActionCall(string Name, Uuid Node);
+```
 
 ```csharp
 public static class Cctv
@@ -565,6 +577,7 @@ The kernel is tested against the statements themselves, with random commits, bes
 | Cleanup runs at random times. | No view and no rule changes (N6) |
 | Nodes are put at random places of a list. | There is a rank between any two, and the list keeps the order in which they were put (the shape `Refs`) |
 | Eight threads add to one value, while others read, follow, and wait for a slow disk. | Nothing is lost, a reader sees a commit whole or not at all, copies end as the view, and commits are kept in their order (S1 to S3, D1) |
+| Commits are made for accounts, as the server, by actions and by the server itself: of values, secrets, deletes and elements taken out, and of forgetting a module. | The store is told for each when, for whom, by which action, what its cells held before, never what may be a secret, and which hold secrets, and is given no commit that keeps nothing |
 | Statements are taken out of the kernel, one at a time. | At least one test fails for each |
 
 The laws were first tried in this way in a small model, and changed where they failed. The kernel in `Strom` passes the same tests, in `Strom.Tests`. Of 140 statements taken out of it or changed, one at a time, each made at least one test fail but five, which did nothing that anyone could see; they are no longer in the kernel.
@@ -600,6 +613,8 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 | **The type says who writes names and tags.** Strom 4 has `MetaData` for all nodes. | One way for all properties. | Modules that want users to tag what they may not manage say so. |
 | **Limits:** 64 KiB for a value, 10 000 elements, 100 levels, 255 characters for a key. | Every commit, message and walk up the tree is bounded. | All four can be raised. Pictures and the like are kept elsewhere, as in Strom 4. |
 | **The node that holds accounts and roles is an ambit,** the extent of an authority. Strom 4 calls it a site. | Strom is not only for places: an ambit is a region, a site, a customer or a department, and holds ambits. | A word fewer people know. Site and Region suit places only, Section says nothing of accounts. Renaming it later is a migration, as a type's name is kept (M1). |
+| **The store is told who, when and why, and what was before.** Strom 4 writes an audit record in the transaction of each call. | A commit that keeps something is kept with its record in one transaction, so no kept change is without one, and Audit needs nothing more from the core. A follower could not serve, as it skips commits (D1), nor could nodes, as the world is kept in memory as a whole. | Each commit gives the store the old values of what it writes, secrets aside (see the next row). What keeps nothing, such as a `Memory` write, a signal or a PTZ move, has no record of its commit: the Gateway and sign-in record the calls they receive, refused ones included, and what is called inside the server for an account is recorded only by what it keeps. |
+| **The audit log keeps no secret.** It records that one changed, not its value, as in Strom 4. | Whoever may read the log would otherwise read every device password, the old ones too, which a change was meant to retire. No one needs the value: the store is told only of cells that changed. Encrypting it would not help, as it is of use only to whoever can decrypt it. | The store is never given what a secret held before, nor what a cell held whose property no loaded module declares, as that may be a secret. So the record of forgetting a module, or of taking out a property its module dropped, lacks those old values; the records of the commits that wrote them have them. The Gateway and sign-in leave secrets out of the calls they record. Keeping secrets in the log, encrypted, would need a key for the log and readers who may use it. |
 | **Tags and keys tell capitals apart.** In Strom 4 `entrance` and `Entrance` are one tag. | A key is a key. | A rule could forbid two that differ only in that. |
 
 ---
@@ -614,8 +629,8 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 | Sign-in | Passwords, tokens, sessions, limits on attempts |
 | Gateway | Messages for what clients can do, limits for each connection, what the client library offers, answers that wait for the copy |
 | Hosting | Starting and stopping the server, handlers and services with dependency injection, licences |
-| Persistence | Facts and commits in SQLite, backup, secrets on disk |
-| Audit | The log of commits (who, when, which facts from what to what) and of calls, and who may read it |
+| Persistence | Facts and commits in SQLite, with the record of each commit for the audit log in the same transaction, backup, secrets on disk |
+| Audit | The log of commits, from what the store is told with them (who, when, by which action, which facts from what to what), and of the calls that the Gateway and sign-in receive, refused ones included, never with the value of a secret; who may read it, through an operation of its own, as the log is not in the world |
 | Type descriptions | How declarations are sent to clients, and what a generic client does with them |
 | Drivers | As in Strom 4, a matter of the VMS server, which uses the core like any other service |
 
@@ -627,7 +642,6 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 2. **Queries** beyond exact values: text, ranges, several conditions, pages.
 3. **Coming back after a lost connection:** whether a follower can go on from the number of a commit, or begins anew.
 4. **Many followers of the same thing:** whether they share the work when their accounts may do the same.
-5. **Reading the audit log:** as nodes, or through an operation of its own.
 
 ---
 
@@ -665,4 +679,5 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 | `RemoveSite`, cascades, the order of `Deleted` events | One write (N4), one entry (D1) |
 | Retrying a creation safely | N1 |
 | State flags (an open question there) | `Memory` properties that `Anyone` reads |
+| Audit records written in the transaction of their call, without `[Sensitive]` values | What the store is told with each commit (`StoredCommit`), never what a secret held before; calls are recorded by the Gateway and sign-in, without secrets |
 | Users and sign-in, persistence, client transport, type descriptions, audit | [The next documents](#not-in-the-core) |

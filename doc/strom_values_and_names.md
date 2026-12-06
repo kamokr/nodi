@@ -161,7 +161,7 @@ Only the server makes ranks. A client puts an element at the end of a list, or b
 ### What follows
 
 - **Facts without JSON mean two things,** depending on where they stand. In a commit that is kept (`StoredCommit.Written`), it is a cell to which "nothing" was written, which is not the same as never written (F3). In what a follower is sent, the fact is gone for that reader. A reader cannot tell the two apart anyway, so followers do not distinguish them.
-- **A secret is in clear text in a fact** that the server keeps or that a follower for the server is sent. The Persistence document has to say how it is encrypted on disk. A follower for an account is sent `true`.
+- **A secret is in clear text in a fact** that the server keeps or that a follower for the server is sent. The store is told which properties of a commit hold secrets (`StoredCommit.Secrets`, in the core's [Modules](strom_core_reference.md#modules)), so that it can encrypt them on disk, as the Persistence document will say, and the audit log can leave them out: it records that a secret changed, never its value. What a secret held before is not given to the store at all. A follower for an account is sent `true`.
 - **A client needs no arithmetic for ranks.** It sorts by them, as strings, and never makes one.
 
 ---
@@ -220,5 +220,5 @@ The first three, and the one about what would not come back as it was, are confi
 | `TimeSpan` as whole seconds for `expires_in` and `retry_after` | A matter of the Sign-in and Gateway documents |
 | Strict reading of what clients send | Ignored members (W7), and W9 for what comes from outside |
 | `NodeRefList` order kept in the properties | Ranks (W13) |
-| `[Sensitive]` values never sent; encrypted on disk | `Secret`: `true` for accounts (W7); encryption is for Persistence |
+| `[Sensitive]` values never sent, nor written to audit records; encrypted on disk | `Secret`: `true` for accounts (W7), and never in the audit log (under Facts); encryption is for Persistence |
 | Size limits: 1 MiB of properties per node | 64 KiB per value (W10); 10 000 elements per property (core) |

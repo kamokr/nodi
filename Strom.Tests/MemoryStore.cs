@@ -36,6 +36,9 @@ internal sealed class MemoryStore : IStore
             await saving(commit);
         Assert.IsGreaterThan(_number, commit.Number);
         Assert.IsGreaterThan(0, commit.Written.Count + commit.TakenOut.Count);
+        var cells = commit.Written.Concat(commit.TakenOut).Select(f => (f.Node, f.Property, f.Key)).ToHashSet();
+        Assert.IsTrue(commit.Before.All(f => f.Json is not null && cells.Contains((f.Node, f.Property, f.Key)) && _facts.ContainsKey((f.Node, f.Property, f.Key))), "what was before is of cells that the commit writes, and was kept");
+        Assert.IsFalse(commit.Before.Any(f => commit.Secrets.Contains(f.Property)), "no secret is given as what was before");
         Assert.IsTrue(commit.TakenOut.All(f => f.Json is null && _facts.Remove((f.Node, f.Property, f.Key))), "what was not there was taken out");
         _number = commit.Number;
         foreach (var fact in commit.Written)

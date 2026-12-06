@@ -19,7 +19,7 @@ public sealed partial class Engine
     private async Task TakeOutMemoryAsync()
     {
         var transition = new Transition(Schema, _world, [.. _world.Nodes.SelectMany(n => n.Value.All.Select(f => Cell.Fact(n.Key, f.Property, f.Key))).Where(c => !IsKept(_world, c)).Select(c => new Write(c, null))]);
-        await HappenAsync(transition, [], [], _ => true).ConfigureAwait(false);
+        await HappenAsync(transition, [], [], isKept: _ => true).ConfigureAwait(false);
     }
 
     /// <summary>F3: also of what does not exist, as it may again. Each formula reads everything, the values of those before it included.</summary>
