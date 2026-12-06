@@ -100,8 +100,13 @@ public sealed partial class Engine
         if (scope.Created.Where(id => world.Find(id) is not null).Select(Refusals.IsTaken).ToList() is { Count: > 0 } taken)
             return new(taken);
 
+        // what a delete takes out is what there is when it commits (N4). The root stays, which WhatCannotBe says, so nothing is taken out for it.
         var writer = new WorldReader(Schema, world, scope.AsServer ? null : access);
-        var transition = new Transition(Schema, world, [.. scope.Writes.Select(w => new Write(w.Key, w.Value)).Where(w => !TakesOutWhatIsNotThere(writer, w))]);
+        var transition = new Transition(Schema, world,
+        [
+            .. scope.Writes.Where(w => w.Key != Cell.Fact(Core.RootId, EveryNode.Type)).Select(w => new Write(w.Key, w.Value)).Where(w => !TakesOutWhatIsNotThere(writer, w)),
+            .. TakingOut(world, scope.Deleted.Where(id => id != Core.RootId)).Writes,
+        ]);
         if (Authorize(scope, transition, access) is { Count: > 0 } notAllowed)
             return new(notAllowed);
 
@@ -140,16 +145,8 @@ public sealed partial class Engine
         var problems = new List<Problem>();
         var (was, becomes) = (new WorldReader(Schema, transition.Was), new WorldReader(Schema, transition.Is));
         var (before, after) = scope.Access is null ? (was, becomes) : (new WorldReader(Schema, transition.Was, access), new WorldReader(Schema, transition.Is, access));
-        Access? ever = null;
         foreach (var writes in scope.Writes.GroupBy(w => w.Key.Node))
-        {
             AuthorizeNode(scope, writes.Key, [.. writes], before, after, problems);
-
-            // whoever writes a role or an account decides what it can do, so it must be able to do nothing that they cannot
-            if (scope.Account is { } account && (was.MembersOf(writes.Key) ?? becomes.MembersOf(writes.Key))?.Type is { } type && (type == Core.Role || type == Core.Account)
-                && (ever ??= new Access(was, account, ever: true)) is var all && !(all.HoldsAllOf(was, writes.Key) && all.HoldsAllOf(becomes, writes.Key)))
-                problems.Add(Refusals.DoesMore(new[] { transition.Was, transition.Is }.Any(e => new WorldReader(Schema, e, access).Contains(writes.Key)) ? writes.Key : null));
-        }
         foreach (var (id, signal, values) in scope.Signals)
         {
             if (after.Find(id) is not { } node)
@@ -159,10 +156,33 @@ public sealed partial class Engine
             else
                 problems.AddRange(Checks.OfValues(signal.Name, signal.Payload, values, after, null));
         }
+        if (problems.Count == 0 && scope.Account is { } account)
+            problems.AddRange(DoMore(account, scope, transition, access));
         return problems;
     }
 
-    /// <summary>Each node is judged as it was, or, if the commit creates it or brings it back, as it becomes.</summary>
+    /// <summary>
+    /// A3: whoever writes a role or an account decides what it can do, and so does whoever takes one out with what it cannot
+    /// exist without. It must be able to do nothing that they cannot. The account is told which, where it sees them (R3).
+    /// </summary>
+    private IEnumerable<Problem> DoMore(Uuid account, Scope scope, Transition transition, Access? access)
+    {
+        var (was, becomes) = (new WorldReader(Schema, transition.Was), new WorldReader(Schema, transition.Is));
+        var (ever, hidden) = (new Access(was, account, ever: true), false);
+        foreach (var id in scope.Writes.Keys.Select(c => c.Node).Concat(transition.Went).Distinct())
+        {
+            if ((was.MembersOf(id) ?? becomes.MembersOf(id))?.Type is not { } type || (type != Core.Role && type != Core.Account) || (ever.HoldsAllOf(was, id) && ever.HoldsAllOf(becomes, id)))
+                continue;
+            if (new[] { transition.Was, transition.Is }.Any(e => new WorldReader(Schema, e, access).Contains(id)))
+                yield return Refusals.DoesMore(id);
+            else
+                hidden = true;
+        }
+        if (hidden)
+            yield return Refusals.InTheWay();
+    }
+
+    /// <summary>Each node is judged as it was, or, if the commit creates it, as it becomes.</summary>
     private static void AuthorizeNode(Scope scope, Uuid id, IReadOnlyList<KeyValuePair<Cell, Held?>> writes, Reader before, Reader after, List<Problem> problems)
     {
         var isNew = before.World.Find(id) is null;
@@ -175,7 +195,7 @@ public sealed partial class Engine
         }
         if (writes.Any(w => EveryNode.Names.Contains(w.Key.Property)) && !judged.Holds(id, type.Type.Manage))
         {
-            problems.Add(Refusals.MayNot(id, $"{(isNew ? "Creating" : writes.Any(w => w.Value is null) ? "Restoring" : "Deleting")} a {type.Type}", type.Type.Manage));
+            problems.Add(Refusals.MayNot(id, $"{(isNew ? "Creating" : "Deleting")} a {type.Type}", type.Type.Manage));
             return;
         }
         foreach (var (cell, held) in writes.Where(w => !EveryNode.Names.Contains(w.Key.Property) && !scope.Given.Contains(w.Key)))
@@ -195,9 +215,9 @@ public sealed partial class Engine
         var after = transition.After;
         foreach (var (cell, held) in scope.Writes)
         {
-            if (cell == Cell.Fact(Core.RootId, EveryNode.Deleted) && held is not null)
+            if (cell == Cell.Fact(Core.RootId, EveryNode.Type) && held is null)
                 yield return Refusals.IsRoot();
-            else if (cell.Property == EveryNode.Type && !transition.Is.Of(cell.Node))
+            else if (cell.Property == EveryNode.Type && held is not null && !transition.Is.Of(cell.Node))
                 yield return WhyNotThere(cell.Node);
             else if (Schema.Find(after.Find(cell.Node))?.Find(cell.Property) is Ref { Essential: true } essential && after[cell]?.Target is var target && !(target is { IsEmpty: false } needed && transition.Is.Of(needed)))
                 yield return Refusals.IsEssential(cell.Node, essential);

@@ -56,7 +56,7 @@ public sealed class RuleTests
         await t.Do(null, s => s.Create(Recorder, Id("sub"), v => v.Set(Host, "h")));   // another parent
         await t.Do(null, s => s.Delete(Id("r2")));
         await t.Do(null, s => s.Set(Id("ra"), Port, 1));
-        await t.Fails(Why.Invalid, null, s => s.Restore(Id("r2")));
+        await t.Fails(Why.Invalid, null, s => s.Create(Recorder, Id("A"), v => v.Set(Host, "h").Set(Port, 1), Id("r2")));
     }
 
     [TestMethod]

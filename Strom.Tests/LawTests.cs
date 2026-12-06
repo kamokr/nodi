@@ -15,9 +15,9 @@ public sealed class LawTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
-    public async Task A_copy_is_always_the_view_however_seldom_it_is_sent_the_difference_and_a_cleanup_changes_no_view_and_no_rule()
+    public async Task A_copy_is_always_the_view_however_seldom_it_is_sent_the_difference()
     {
-        var (accepted, compared, cleaned) = (0, 0, 0);
+        var (accepted, compared) = (0, 0);
         for (var seed = 0; seed < 40; seed++)
         {
             var random = new Random(seed);
@@ -31,20 +31,11 @@ public sealed class LawTests
                 .Select(c => (Account: c.Account is null ? (Uuid?)null : Id(c.Account), c.What))
                 .Select(c => (c.Account, Follower: t.Engine.Follow(c.Account, c.What), Copy: new Copy(t.Engine.Schema)))
                 .ToList();
-            HashSet<string>[] Seen() => [.. clients.Select(c => Fresh(t.Engine, c.Account, c.Follower.What))];
 
             for (var i = 0; i < 400; i++)
             {
                 t.Time.Now += TimeSpan.FromHours(random.Next(48));
                 accepted += await Try(t.Engine, null, s => Writes(random, t.Engine.Read(), s)) ? 1 : 0;
-                if (random.Next(25) == 0)
-                {
-                    var (seen, broken) = (Seen(), Broken(t.Engine));
-                    cleaned += await t.Engine.CleanUpAsync();
-                    foreach (var (now, then) in Seen().Zip(seen))
-                        Assert.IsTrue(now.SetEquals(then), $"seed {seed}, commit {i}: a cleanup changed a view. {Difference(now, then)}");
-                    Assert.IsTrue(Same(broken, Broken(t.Engine)), $"seed {seed}, commit {i}: a cleanup changed what is broken");
-                }
                 foreach (var (account, follower, copy) in clients.Where(_ => random.Next(6) == 0))
                 {
                     if (random.Next(8) == 0)
@@ -60,9 +51,8 @@ public sealed class LawTests
                 }
             }
         }
-        TestContext.WriteLine($"{accepted} commits accepted, {compared} copies compared, {cleaned} nodes taken out by cleanups");
+        TestContext.WriteLine($"{accepted} commits accepted, {compared} copies compared");
         Assert.IsGreaterThan(4000, accepted);
-        Assert.IsGreaterThan(100, cleaned);
 
         static List<Uuid> Tops(Reader server, Random random) => [.. server.World.Having(EveryNode.Parent, Id(Pick(random, Places))), Id("A"), Core.RootId];
     }
@@ -169,8 +159,6 @@ public sealed class LawTests
             List<Uuid> controlled = [start];
             for (var i = 0; i < 150; i++)
             {
-                if (random.Next(10) == 0)
-                    await Try(t.Engine, null, s => s.Restore(Pick(random, Deleted(t.Engine.Read()))));   // an administrator undoes a delete
                 var actor = Pick(random, controlled);
                 if (random.Next(4) == 0)
                 {
@@ -307,7 +295,7 @@ public sealed class LawTests
     [TestMethod]
     public async Task Nothing_an_account_tries_tells_apart_two_worlds_that_differ_only_in_what_it_does_not_see()
     {
-        var (pairs, differing, searches, tries, accepted, byRule, byRestore) = (0, 0, 0, 0, 0, 0, 0);
+        var (pairs, differing, searches, tries, accepted, byRule) = (0, 0, 0, 0, 0, 0);
         for (var seed = 0; seed < 150; seed++)
         {
             var random = new Random(4000 + seed);
@@ -341,14 +329,9 @@ public sealed class LawTests
             for (var i = 0; i < 60; i++)
             {
                 tries++;
-                var (choice, from, restores) = (random.Next(), (random.Next(2) == 0 ? one : other).Engine.Read(), false);
+                var (choice, from) = (random.Next(), (random.Next(2) == 0 ? one : other).Engine.Read());
                 var (a, b) = (await Outcome(one), await Outcome(other));
                 var same = Seen(one).SetEquals(Seen(other));
-                if (restores && (a != b || !same))
-                {
-                    byRestore++;   // what was deleted is not seen, so what a restore brings back may differ
-                    break;
-                }
                 if (a != b)
                 {
                     // rules, and whether one can do more, look at everything: their authors decide what a refusal tells
@@ -369,7 +352,6 @@ public sealed class LawTests
                         {
                             var s = server.Engine.Begin(account);
                             Writes(r, from, s);
-                            restores |= s.Writes.Any(w => w.Key.Property == EveryNode.Deleted && w.Value is null && server.Engine.Read().World.Find(w.Key.Node) is { IsDeleted: true });
                             await s.CommitAsync();
                             return "done";
                         }
@@ -385,7 +367,7 @@ public sealed class LawTests
                 }
             }
         }
-        TestContext.WriteLine($"{pairs} pairs of worlds, {differing} of which differ; {searches} searches, {tries} tries ({accepted} accepted); {byRule} told apart by a rule or A3, {byRestore} by what a restore brought back");
+        TestContext.WriteLine($"{pairs} pairs of worlds, {differing} of which differ; {searches} searches, {tries} tries ({accepted} accepted); {byRule} told apart by a rule or A3");
         Assert.IsGreaterThan(50, differing);
         Assert.IsGreaterThan(500, accepted);
     }

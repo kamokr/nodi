@@ -22,7 +22,7 @@ internal static class Randomly
 
     // ---- writing ----
 
-    /// <summary>One to three writes of any kind, to nodes of the world that <paramref name="from"/> reads: deleted ones, hidden ones, and of other types too.</summary>
+    /// <summary>One to three writes of any kind, to nodes of the world that <paramref name="from"/> reads: hidden ones, and of other types too.</summary>
     public static void Writes(Random random, Reader from, Scope s)
     {
         for (var n = random.Next(1, 4); n > 0; n--)
@@ -109,17 +109,16 @@ internal static class Randomly
                 break;
             }
             case 26 or 27: s.Delete(Pick(random, Nodes(from))); break;
-            default: s.Restore(Pick(random, Deleted(from))); break;
+            case 28: s.Create(Recorder, Any(Core.Ambit), v => v.Set(Host, host), id); break;
+            default: s.Create(Core.Ambit, Any(Core.Ambit, Core.Root), v => v.Set(Core.Name, name), id); break;
         }
     }
 
-    /// <summary>All nodes, deleted ones too.</summary>
+    /// <summary>All nodes, hidden ones too.</summary>
     public static List<Uuid> Nodes(Reader server) => [.. server.Schema.Types.SelectMany(m => server.World.Having(EveryNode.Type, m.TypeJson)).Order()];
 
-    /// <summary>Deleted ones too.</summary>
+    /// <summary>Disabled ones too.</summary>
     public static List<Uuid> Accounts(Reader server) => [.. server.World.Having(EveryNode.Type, server.Schema.Find(Core.Account)!.TypeJson)];
-
-    public static List<Uuid> Deleted(Reader server) => [.. server.World.Nodes.Where(n => n.Value.IsDeleted).Select(n => n.Key).Order()];
 
     /// <returns>Null: it is committed.</returns>
     public static async Task<Refused?> Commit(Engine engine, Uuid? account, Action<Scope> work)
@@ -158,9 +157,6 @@ internal static class Randomly
     /// <summary>All that is broken now, and how badly, by node, rule or limit, and property.</summary>
     public static Dictionary<string, int> Broken(Engine engine)
         => engine.Broken().ToDictionary(b => $"{(b.Problem.Node is { } node ? NameOf(node) : "")} {b.Problem.Name} {b.Problem.Property}".TrimEnd(), b => b.Broken);
-
-    public static bool Same(IReadOnlyDictionary<string, int> one, IReadOnlyDictionary<string, int> other)
-        => one.Count == other.Count && one.All(b => other.TryGetValue(b.Key, out var broken) && broken == b.Value);
 
     /// <summary>Every value that a world can be searched by, as its index has it.</summary>
     public static IEnumerable<(string Property, Key Key)> Searches(World world)

@@ -1,9 +1,9 @@
 namespace Strom;
 
 /// <summary>
-/// N2 in one world. A node exists if it is fit to: it is not deleted, its type is loaded, and its parent is of a type it may be
-/// under. And if all it needs exists too: its parent, and what its essential references name. Nodes that need only each other
-/// hold each other up.
+/// N2 in one world. A node exists if it is fit to: it has a type that is loaded, and its parent is of a type it may be under.
+/// And if all it needs exists too: its parent, and what its essential references name. Nodes that need only each other hold
+/// each other up.
 /// </summary>
 internal sealed class Existence(Schema schema, World world)
 {
@@ -29,7 +29,7 @@ internal sealed class Existence(Schema schema, World world)
     private bool IsFit(NodeFacts node, out Members type)
     {
         type = schema.Find(node)!;
-        return type is not null && !node.IsDeleted && schema.Find(world.Find(node.Parent)) is { } above && type.MayBeUnder(above.Type);
+        return type is not null && schema.Find(world.Find(node.Parent)) is { } above && type.MayBeUnder(above.Type);
     }
 
     /// <summary>Looks at each node once, however long the way is, and remembers what it has learned about them.</summary>

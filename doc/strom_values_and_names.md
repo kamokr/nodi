@@ -24,7 +24,7 @@ As in the core: the numbered statements (W1, W2, ...) are the laws, and the text
 \A[A-Z][A-Za-z0-9]*(\.[A-Z][A-Za-z0-9]*)*\z
 ```
 
-Besides what modules declare, there are facts with four names of Strom's own (see [Facts](#facts)): `Strom.Type`, `Strom.Parent`, `Strom.Deleted` and `Strom.May`. No module can declare these names.
+Besides what modules declare, there are facts with three names of Strom's own (see [Facts](#facts)): `Strom.Type`, `Strom.Parent` and `Strom.May`. No module can declare these names.
 
 ### Display names and translations
 
@@ -131,7 +131,7 @@ The settings are those of `StromJson.Options`:
 | Part | Holds |
 |---|---|
 | `Node` | The node's id |
-| `Property` | The property's name, or one of Strom's four (below) |
+| `Property` | The property's name, or one of Strom's three (below) |
 | `Key` | For an element: the key in a `Map`, or the 22 characters of the node that a `Refs` or `Refs<T>` names. Otherwise none. |
 | `Json` | What the cell holds, as the shape says (below). None: nothing. |
 
@@ -147,7 +147,6 @@ The settings are those of `StromJson.Options`:
 |---|---|---|
 | `Strom.Type` | Every node | The name of its type, as a JSON string |
 | `Strom.Parent` | Every node but the root | The parent's id, as a JSON string |
-| `Strom.Deleted` | Deleted nodes | When it was deleted, as a `DateTimeOffset` |
 | `Strom.May` | Only what an account's follower is sent | One element for each permission the account holds on the node: the permission's name as `Key`, and `true` |
 
 A fact whose name no loaded module declares is kept as it is, and given back as it is (as the core says under [Values](strom_core_reference.md#values)).

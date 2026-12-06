@@ -102,21 +102,21 @@ public static readonly Refs             Channels = new("Cctv.Channels") { To = (
 
 ## Nodes
 
-**N1.** A node has an **id**, a **type** and a **parent** from the moment it is created, and they never change. The id is a random `Uuid`, which whoever creates the node may choose; one that is taken, if only by a deleted node, is refused (`Conflict`). Only the **root** has no parent, and its id is the same on every server. No node is more than 100 levels below it.
+**N1.** A node has an **id**, a **type** and a **parent** from the moment it is created, and they never change. The id is a random `Uuid`, which whoever creates the node may choose; one that is taken, if only by a node that is not there, is refused (`Conflict`). Only the **root** has no parent, and its id is the same on every server. No node is more than 100 levels below it.
 
-**N2.** A node **exists** as long as it is not deleted and what it cannot be without exists: its type (that is, its module is loaded), a parent of a type it may be under, and the nodes its `Essential` references name. Nodes that need only each other hold each other up. The root always exists.
+**N2.** A node **exists** as long as what it cannot be without exists: its type (that is, its module is loaded), a parent of a type it may be under, and the nodes its `Essential` references name. Nodes that need only each other hold each other up. The root always exists.
 
 **N3.** What does not exist is **not there**, not even for the server: no one reads it, finds it, writes it, names it or sends a signal on it, and no rule is checked on it. Its facts stay: once it exists again, it is as it was.
 
-**N4.** Deleting a node writes one fact, `Strom.Deleted` (when it was deleted). Restoring the node takes the fact away. What a commit creates or restores exists after the commit. An essential reference cannot be cleared, and changes only to a node that exists. The root cannot be deleted.
+**N4.** **Deleting** a node takes out for good, in the same commit, the node, what cannot exist without it, and the references to all of it. What a commit creates exists after the commit. An essential reference cannot be cleared, and changes only to a node that exists. The root cannot be deleted.
 
 **N5.** Whoever writes a reference names a node that is there for them, of a type in `To`, on which they hold `Needs`. A reference to a node that is not there for someone, or is not of a type in `To`, is not there for them either: they do not read it, and by taking it out they change nothing. It is back when the node is. Writing another node into a `Ref` replaces what it held, seen or not.
 
-**N6.** **Cleanup** takes out for good what was deleted more than 30 days ago, what cannot exist without it, and the references to all of it. An administrator can have the same done to what a module that is not loaded has left: its nodes, and its properties of other nodes. Neither changes what anyone sees.
+**N6.** An administrator can have what a module that is not loaded has left taken out for good: its nodes, as a delete takes them out, and its properties of other nodes. That changes nothing anyone sees.
 
-Besides their types' properties, all nodes have `Strom.Type`, `Strom.Parent` and, if they are deleted, `Strom.Deleted`. Whoever sees a node reads its type and parent.
+Besides their types' properties, all nodes have `Strom.Type` and `Strom.Parent`. Whoever sees a node reads them.
 
-Cleanup is `engine.CleanUpAsync()`, which the program that runs the server calls now and then; how long a delete can be undone is a setting of the server (`KeepDeleted`). `engine.ForgetAsync(module)` takes out what a module has left, and is refused while the module is loaded.
+`engine.ForgetAsync(module)` takes out what a module has left, and is refused while the module is loaded.
 
 ```
 root
@@ -153,15 +153,14 @@ IEnumerable<Node> recorders = reader.OfType(Recorder);
 
   | Declared as | The target is deleted | In Strom 4 |
   |---|---|---|
-  | `Ref`, `Refs` | It leaves the reference, and is back in its old place when it is restored. | `SetEmpty` |
+  | `Ref`, `Refs` | It leaves the reference. | `SetEmpty` |
   | The same, `Required` | Refused, if that leaves the reference empty and the node that refers does not go with it: the rule is worse than before. | `Restrict` |
-  | `Ref`, `Essential` | The node that refers goes with it, and comes back with it. | `Cascade` |
+  | `Ref`, `Essential` | The node that refers goes with it. | `Cascade` |
 
-- **Deleting an ambit is one write,** whatever it holds, and one entry in what its followers are sent. Restoring it brings everything back, what roles elsewhere grant in it included.
+- **Deleting an ambit is one write,** whatever it holds, and one entry in what its followers are sent. The store is told what each cell it takes out held, secrets aside, as with any change, so the audit log tells what was deleted.
 - **A module that is not loaded needs no rules of its own.** Its nodes are not there, everything else goes on, and they are back when it is loaded again. They protect nothing either: an ambit can be deleted, and what the module has in it goes with it.
 - **The order of the writes in a commit does not matter.** A recorder is created before or after its channels, and a tile is deleted before or after the channel it needs.
-- **What comes back is judged like what is new.** If another recorder has its host by now, the restore is refused until one of the two gets another one, which the same commit can do.
-- **A creation can be repeated** by a client that does not know whether it succeeded: it uses the same id again, and gets a `Conflict` that names the id if it did.
+- **A creation can be repeated** by a client that does not know whether it succeeded: it uses the same id again, and gets a `Conflict` that names the id if it did. A node that has been deleted since is created again, as a delete leaves nothing of it, its id included.
 
 ---
 
@@ -231,9 +230,9 @@ public static readonly Rule OwnHost = new("Cctv.OwnHost", "has a host and port o
 
 **S3.** Commits happen one after another, each as a whole or not at all. What a commit keeps is on disk before anyone sees it.
 
-**S4.** A scope acts for the server, or for an account. For an account it reads the account's view, and every write needs a permission on the node: the property's `Write`, or the type's `Manage` to create, delete or restore it. The initial values of a new node are not its creator's writes. A scope may also act for an account **as the server**: it then sees everything and needs no permission.
+**S4.** A scope acts for the server, or for an account. For an account it reads the account's view, and every write needs a permission on the node: the property's `Write`, or the type's `Manage` to create or delete it. The initial values of a new node are not its creator's writes, and what a delete takes out besides the node is not its deleter's. A scope may also act for an account **as the server**: it then sees everything and needs no permission.
 
-**S5.** A commit is judged with what the account may do at that moment. Each node is judged as it was before the commit, or, if the commit creates or restores it, as it becomes.
+**S5.** A commit is judged with what the account may do at that moment. Each node is judged as it was before the commit, or, if the commit creates it, as it becomes.
 
 | A scope offers | |
 |---|---|
@@ -241,7 +240,7 @@ public static readonly Rule OwnHost = new("Cctv.OwnHost", "has a host and port o
 | `Create(type, parent, values, id)` | A new node, with initial values for what `values` leaves out, computed in the order of the type's properties |
 | `Set`, `Clear` | One value |
 | `Put`, `Remove` | One element of a map or a list. In a list: at the end, or `before:` or `after:` another one that is in it, else `Conflict` |
-| `Delete`, `Restore` | |
+| `Delete` | A node, with what goes with it (N4) |
 | `Send(node, signal, values)` | A signal, sent if the commit succeeds (see [Actions and signals](#actions-and-signals)) |
 | `Expect(node, property, seen)`, `ExpectNothing(node, property)` | `Conflict` unless the property, or one element of it, holds this, or nothing: what a person saw when they decided |
 | `Problems()` | What a commit would be refused for now |
@@ -288,7 +287,7 @@ await foreach (var change in follower.ReadAllAsync(cancelled))   // waits until 
 ### What follows
 
 - **Reading is following once:** the first message is everything there is to see.
-- **There is one kind of message,** for edits, deletes, restores, and permissions given and taken. A user who gets a role is sent the nodes they see now, one who loses it loses them, and the copy of a disabled account empties. Nothing has to be loaded again.
+- **There is one kind of message,** for edits, deletes, and permissions given and taken. A user who gets a role is sent the nodes they see now, one who loses it loses them, and the copy of a disabled account empties. Nothing has to be loaded again.
 - **No one is sent, or can notice, what they may not read.** A commit that changes nothing in a view makes no message.
 - **No queue overflows.** A client that is slow, or wants fewer messages, gets fewer and larger ones, and skips what was in between. What no one may miss is therefore a fact, such as a counter or a time.
 - **A deleted node is one entry,** without what was under it. References to it elsewhere are gone in the same message.
@@ -305,7 +304,7 @@ await foreach (var change in follower.ReadAllAsync(cancelled))   // waits until 
 
 **A2.** Neither a role nor an account reaches beyond the node it is under. A grant on a node above that one counts as a grant on that one, and a grant anywhere else outside it counts for nothing.
 
-**A3.** No one writes a role or an account that can do more than they can: none of its properties, and they do not create, delete or restore it either. What counts is all it could **ever** do, as it was before the commit and as it is after it, against all that they could ever do before the commit. *Ever* includes what has no effect now: deleted roles, and permissions and nodes of modules that are not loaded. Actions that act as the server are bound by this too; only what acts for no account is not.
+**A3.** No one writes a role or an account that can do more than they can: none of its properties, and they do not create it, nor delete it or what it cannot exist without. What counts is all it could **ever** do, as it was before the commit and as it is after it, against all that they could ever do before the commit. *Ever* includes what has no effect now: the roles of a disabled account, and permissions and nodes of modules that are not loaded. Actions that act as the server are bound by this too; only what acts for no account is not. A refusal names each such role and account that the account sees; of the others it says only that data the account cannot see are in the way, as in R3.
 
 **A4.** The root has a rule: someone can always sign in as its administrator. That is an account directly under the root which is enabled, has a password, and has a role that grants `*` on the root.
 
@@ -322,12 +321,12 @@ All four have `Strom.Name` (required, at most 255 characters) and `Strom.Tags` (
 
 ### What follows
 
-- **No one can give what they do not have,** or take away from someone who has more: not with a role, a login, a password, a new account, a delete or a restore. An attacker who takes over every account they can never gets more than they began with.
+- **No one can give what they do not have,** or take away from someone who has more: not with a role, a login, a password, a new account or a delete. An attacker who takes over every account they can never gets more than they began with.
 - **A role of an ambit can be given to the accounts of an ambit under it,** and grants them the same in that ambit only: a region's role, to a site's accounts. Roles need not be copied from ambit to ambit.
 - **There is no superadmin type.** An administrator of the server is an account under the root with a role that grants `*` there, and one of an ambit is the same under the ambit.
 - **Who manages accounts needs all that these accounts can do.** Their own role therefore grants what the roles they manage grant, and `ManageAccounts`.
 - **An auditor** has `SeeAccess`: they see roles and accounts, and change nothing.
-- **Deleting an ambit deletes its accounts,** whatever they can do, as it writes none of them. `ManageAmbits` is a permission for few.
+- **Who deletes an ambit needs all that its roles and accounts can do,** as they go with it. A technician who manages ambits but cannot do everything cannot delete one that has an administrator of its own. As technicians do not see accounts, they are told only that data they cannot see are in the way.
 - **The first administrator** is created by the program that sets up the server. Until then the rule of the root is broken, which is accepted, as the server has started like that.
 
 ---
@@ -380,7 +379,6 @@ A client gets the answer to a commit or an action once its copy has reached that
 | Writes | A list of writes and expectations, done in one scope for its account, with `DoAsync` |
 | Shows a form | The same without the commit (`Problems()`), or an action's arguments without the call (`engine.FormOf`). The answer holds the initial values and all problems. |
 | Invokes an action | C1 to C3, with `engine.InvokeAsync(account, node, action, arguments)`. The answer has the results, and the number of the commit, or of the last one if the handler wrote nothing. |
-| Undoes a delete | A write. `engine.Restorable(account, parent)` lists what was deleted under a node and the account would see and may manage if it were back, each with when it was deleted. |
 
 ---
 
@@ -399,14 +397,14 @@ A client gets the answer to a commit or an action once its copy has reached that
 - a `Required` property of an extension without an initial value: whoever creates the node need not know the module
 - an action without a handler, or whose `When` is about a property that its type does not have
 
-A server starts in this order: it loads and checks the modules (M3), reads the facts that are kept (F4), writes the initial values that are missing (F3), also of nodes that are deleted, checks every rule and accepts what is broken (R2), starts the services, and lets clients in.
+A server starts in this order: it loads and checks the modules (M3), reads the facts that are kept (F4), writes the initial values that are missing (F3), also of nodes that are not there, checks every rule and accepts what is broken (R2), starts the services, and lets clients in.
 
 | `Server` | |
 |---|---|
 | `new Server(store)` | With what keeps the facts on disk. Without it, nothing is kept. |
 | `Load(module)`, `Handle(action, handler)` | The modules, and the handlers of their actions |
 | `NotLoaded` | What does not fit, and why (M3) |
-| `Time`, `KeepDeleted` | The clock, and how long a delete can be undone: 30 days (N6) |
+| `Time` | The clock |
 | `LogLength` | How many commits a follower may be behind and still get every signal, and a message made from the nodes those commits touched: 100 000 |
 | `OnFault` | Where the faults of modules go (see [Errors](#errors)) |
 | `StartAsync()` | The engine, with which everything else is done |
@@ -486,7 +484,7 @@ A refusal has a reason, a name for translation, an English text, and what it is 
 | `NotFound` | A node is not there for whoever asks, be it the one asked about, a parent, or the target of a reference or argument. |
 | `Forbidden` | They see the node, but do not hold the permission, or would change what can do more than they can (A3). An account that is disabled or deleted gets this for whatever it asks. |
 | `Invalid` | It does not fit the declarations, or makes a rule worse on a node they see. All such rules are named. |
-| `Conflict` | Something it was based on has changed (S2, `Expect`), an id is taken (N1), or data they cannot see are in the way (R3). |
+| `Conflict` | Something it was based on has changed (S2, `Expect`), an id is taken (N1), or data they cannot see are in the way (R3, A3). |
 | `NotNow` | The action's `When` does not hold, or its handler says that it is not possible now: a device does not answer. |
 
 They are looked for in this order: first whether what the scope read has changed, then what the account may, then the rules. Reasons of the transport, such as a cancelled call, belong to its document.
@@ -571,10 +569,11 @@ The kernel is tested against the statements themselves, with random commits, bes
 |---|---|
 | Followers of all kinds (of everything, of parts, for the server, far behind) are sent messages at random times, and what they follow changes. | The copy is the view read anew (D1), and is read the same way |
 | After every commit, all rules are computed anew. | The kernel checked every rule that the commit affects, and none is worse (R2) |
-| Someone takes over every account they can, writes at random through all of them, and deletes and restores. | None of these accounts can ever do more than the first could (A3) |
+| Someone takes over every account they can, and writes and deletes at random through all of them. | None of these accounts can ever do more than the first could (A3) |
 | Scopes that read and write the same nodes overlap at random. | The result is that of the same work done one after another (S1 to S3) |
-| An account tries the same in two worlds that differ only in what it does not see: searches, commits, actions. | It gets the same (V1), but for refusals by rules and by A3, and for what a restore brings back |
-| Cleanup runs at random times. | No view and no rule changes (N6) |
+| An account tries the same in two worlds that differ only in what it does not see: searches, commits, actions. | It gets the same (V1), but for refusals by rules and by A3 |
+| Nodes are deleted with what is under them, what needs them and what names them. | Nothing of them is left, in the world or in the store, and their ids can be used again (N4) |
+| What a module that is not loaded has left is taken out. | No view changes (N6) |
 | Nodes are put at random places of a list. | There is a rank between any two, and the list keeps the order in which they were put (the shape `Refs`) |
 | Eight threads add to one value, while others read, follow, and wait for a slow disk. | Nothing is lost, a reader sees a commit whole or not at all, copies end as the view, and commits are kept in their order (S1 to S3, D1) |
 | Commits are made for accounts, as the server, by actions and by the server itself: of values, secrets, deletes and elements taken out, and of forgetting a module. | The store is told for each when, for whom, by which action, what its cells held before, never what may be a secret, and which hold secrets, and is given no commit that keeps nothing |
@@ -595,10 +594,10 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 | **Followers get states, not histories.** | No queues that overflow, no order of events, nothing to load again. | A door that opens and closes between two messages was never open for that client. What must not be missed is a fact, such as a counter. A signal reaches everyone but those too far behind. A full history would be an eighth part. |
 | **A world is kept in memory** as a whole. | Scopes and followers read worlds that no one changes under them, and reading is an ordinary call. | Memory grows with the number of facts: in the kernel, 1 000 recorders with 20 channels each (88 000 facts) take 21 MB, with rules and indexes. Loading parts on demand would change the API: reading would be asynchronous everywhere. |
 | **A handler reads one world,** and calls `Renew` after it has waited for a device. | What it read is either still so, or its commit is refused. | A handler that forgets `Renew` often gets a `Conflict`, which tests show. |
-| **Who writes a role or account can do all it can** (A3). Strom 4 compares only what an edit adds or takes away. | One statement instead of the delegation rule, the rules about credentials and those about what has no effect. | A manager cannot even rename, disable or delete an account that can do more than they can. An exception for taking away would need a list of what takes away. |
-| **A delete can be undone for 30 days,** by whoever may manage what comes back. | A delete is one fact, whatever it takes along. | Data stay on the disk for 30 days (configurable). What must be gone at once is cleared before. |
+| **Who writes a role or account can do all it can** (A3). Strom 4 compares only what an edit adds or takes away. | One statement instead of the delegation rule, the rules about credentials and those about what has no effect. | A manager cannot even rename, disable or delete an account that can do more than they can, nor delete an ambit that holds one, which Strom 4's `RemoveSite` does without asking. An exception for taking away would need a list of what takes away. |
+| **Deletes are final,** as in Strom 4. A delete takes out the node, what cannot exist without it and the references to all of it, in its own commit. | Nothing stays on the disk that no one sees, and nothing has to be cleaned up later. The record of the delete holds what it took out, secrets aside, as the record of every commit holds what was before. | A delete cannot be undone, but by hand, from the audit log or a backup. A large delete is a large commit, which the store keeps in one transaction. Undoing would need what was deleted to be kept, as an earlier draft did for 30 days, with a cleanup, a setting, and restores judged like creations. |
 | **There is no `Visible` permission.** A node is seen by whoever can do something there. | One way to be seen, and roles and accounts need no rules of their own to stay hidden. | A role that only shows needs a permission that only reads, which modules have anyway (`LiveView`, `DeviceInfo`). |
-| **What is not loaded protects nothing.** In Strom 4, a delete fails if it would take along nodes of a module that is not loaded. | Nothing can block a delete that no one can see, and no tool is needed to unblock it. | While a module is missing, what it has in an ambit can be deleted with the ambit, and is gone after 30 days. Refusing that would be a statement more. |
+| **What is not loaded protects nothing.** In Strom 4, a delete fails if it would take along nodes of a module that is not loaded. | Nothing can block a delete that no one can see, and no tool is needed to unblock it. | While a module is missing, what it has in an ambit is deleted with the ambit, for good, and the record of the delete lacks what that held, as no loaded module declares it (see the row on secrets). Refusing that would be a statement more. |
 | **The server writes only what is there** (N3). | No stray facts, and the same statement for everyone. | A service that reports on a node deleted a moment ago is refused, and asks first or ignores it. |
 | **A node under a parent it may no longer be under is not there.** | Whoever sees a node can then always see the way to it. | Who takes a type out of `Under` hides the nodes under it, until it is back. |
 | **Names are ids.** Strom 4 derives UUIDs from names. | One identifier less. A name could not change there either. | Names are chosen once. `DisplayName` and translations can change. |
@@ -614,7 +613,7 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 | **Limits:** 64 KiB for a value, 10 000 elements, 100 levels, 255 characters for a key. | Every commit, message and walk up the tree is bounded. | All four can be raised. Pictures and the like are kept elsewhere, as in Strom 4. |
 | **The node that holds accounts and roles is an ambit,** the extent of an authority. Strom 4 calls it a site. | Strom is not only for places: an ambit is a region, a site, a customer or a department, and holds ambits. | A word fewer people know. Site and Region suit places only, Section says nothing of accounts. Renaming it later is a migration, as a type's name is kept (M1). |
 | **The store is told who, when and why, and what was before.** Strom 4 writes an audit record in the transaction of each call. | A commit that keeps something is kept with its record in one transaction, so no kept change is without one, and Audit needs nothing more from the core. A follower could not serve, as it skips commits (D1), nor could nodes, as the world is kept in memory as a whole. | Each commit gives the store the old values of what it writes, secrets aside (see the next row). What keeps nothing, such as a `Memory` write, a signal or a PTZ move, has no record of its commit: the Gateway and sign-in record the calls they receive, refused ones included, and what is called inside the server for an account is recorded only by what it keeps. |
-| **The audit log keeps no secret.** It records that one changed, not its value, as in Strom 4. | Whoever may read the log would otherwise read every device password, the old ones too, which a change was meant to retire. No one needs the value: the store is told only of cells that changed. Encrypting it would not help, as it is of use only to whoever can decrypt it. | The store is never given what a secret held before, nor what a cell held whose property no loaded module declares, as that may be a secret. So the record of forgetting a module, or of taking out a property its module dropped, lacks those old values; the records of the commits that wrote them have them. The Gateway and sign-in leave secrets out of the calls they record. Keeping secrets in the log, encrypted, would need a key for the log and readers who may use it. |
+| **The audit log keeps no secret.** It records that one changed, not its value, as in Strom 4. | Whoever may read the log would otherwise read every device password, the old ones too, which a change was meant to retire. No one needs the value: the store is told only of cells that changed. Encrypting it would not help, as it is of use only to whoever can decrypt it. | The store is never given what a secret held before, nor what a cell held whose property no loaded module declares, as that may be a secret. So the record of forgetting a module, and of a delete that takes out what no loaded module declares, lacks those old values; the records of the commits that wrote them have them. The Gateway and sign-in leave secrets out of the calls they record. Keeping secrets in the log, encrypted, would need a key for the log and readers who may use it. |
 | **Tags and keys tell capitals apart.** In Strom 4 `entrance` and `Entrance` are one tag. | A key is a key. | A rule could forbid two that differ only in that. |
 
 ---
@@ -634,7 +633,7 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 | Type descriptions | How declarations are sent to clients, and what a generic client does with them |
 | Drivers | As in Strom 4, a matter of the VMS server, which uses the core like any other service |
 
-**Not in Strom 5 either,** as in Strom 4: rules that deny access, nodes that move to another parent, a history of nodes besides the audit log, translations, and bulk or binary data such as video.
+**Not in Strom 5 either,** as in Strom 4: rules that deny access, nodes that move to another parent, undoing a delete, a history of nodes besides the audit log, translations, and bulk or binary data such as video.
 
 **Open questions:**
 

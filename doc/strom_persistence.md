@@ -74,7 +74,7 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 ### What follows
 
 - **The log shows that a secret was set, changed or cleared,** never its value, as the core decides. The store knows from its own row whether one was set before.
-- **A record has no old value where the store was not told one:** of a property that no loaded module declares, such as those that forgetting a module takes out.
+- **A record has no old value where the store was not told one:** of a property that no loaded module declares, such as those that a delete or forgetting a module takes out.
 - **A record outlives what it names.** No foreign key ties it to a node or an account, so the log tells of nodes long taken out.
 - **The log is the larger part of the file** until old records are deleted (Audit). A fact takes about 50 bytes, and a change in the log about 110: the example world took 3.3 MB, and 10.5 MB with the record of its creation.
 
@@ -112,10 +112,10 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 
 ### What follows
 
-- **What is taken out stays in older backups and in the log,** until they are deleted: in the records of the commits that wrote it, and in that of the commit that took it out (see open question 1). The write-ahead log may hold older pages until SQLite uses it again after a checkpoint, so a copy of the file made other than by `BackupAsync` may hold them. What the file system or the disk keeps of overwritten blocks is beyond the store.
+- **What is taken out stays in older backups and in the log,** until they are deleted: in the records of the commits that wrote it, and in that of the commit that took it out (P4). The write-ahead log may hold older pages until SQLite uses it again after a checkpoint, so a copy of the file made other than by `BackupAsync` may hold them. What the file system or the disk keeps of overwritten blocks is beyond the store.
 - **A backup stops nothing.** The 33 MB of the larger world without its records were copied in 0.3 s.
 - **Restoring a backup takes back the numbers of commits,** so clients begin anew, whatever the answer to the core's open question 3, **and the log,** whose records since the backup are gone. Tokens revoked since the backup would be valid again, which is for the Sign-in document: Strom 4 replaced the signing key.
-- **The cleanup and forgetting a module are commits like any other.** What they take out is deleted, and their records name its cells.
+- **Deletes and forgetting a module are commits like any other.** What they take out is deleted, and their records name its cells.
 
 ---
 
@@ -133,7 +133,7 @@ When the store is built, it is tested against the statements, like the kernel:
 | The server starts with a new key and the old one, then with the new one alone, then with another one. | The first start seals everything again with the new key, the second starts, and the third does not, before any fact is given (P6) |
 | A file of each older layout is opened, and one of a newer layout. | The older ones are brought up, with their facts as they were; the newer one is refused (P2) |
 | A backup is made while commits go on, and restored. | It holds exactly the commits up to one number, each whole, and no free pages (P8) |
-| Nodes are deleted, the cleanup runs, the write-ahead log is checkpointed, and the file is searched byte by byte. | What was taken out is in no page but those of records (P7, open question 1) |
+| Nodes are deleted, the write-ahead log is checkpointed, and the file is searched byte by byte. | What was taken out is in no page but those of records (P7) |
 | A second server opens the file. | It does not start (P1) |
 | The example world and the larger one are kept, and the server starts. | The times of a start and of a commit, as this document states them |
 
@@ -159,9 +159,8 @@ None is confirmed yet. Those that keep what Strom 4 decided say so.
 
 ## Open questions
 
-1. **What is taken out for good stays in the log.** The cleanup gives the store the old values of everything it takes out, secrets aside, as every commit does. So the record of a cleanup holds what was deleted 30 days before, for as long as the log keeps records, which may be long after the records of the commits that wrote it are gone: "for good" (N6) would hold for the facts, but not for the log. The kernel could give no old values for what it takes out for good, in the cleanup and in `ForgetAsync`. That changes the core, and its test of the cleanup.
-2. **Numbers that never go back.** Strom 4 took commit numbers in blocks, and recorded the end of each block before using it, so that numbers never went back over a restart. Strom 5 gives the numbers of commits that kept nothing again after a restart. Whether that should change is part of the core's open question 3; blocks would need the kernel to tell the store before it uses a number.
-3. **The records of calls,** which the Gateway and Sign-in make: whether they are kept in this file, in a table of their own, and whether they are written in batches, as in Strom 4, so that a crash may lose the last ones. This is for the Audit document.
+1. **Numbers that never go back.** Strom 4 took commit numbers in blocks, and recorded the end of each block before using it, so that numbers never went back over a restart. Strom 5 gives the numbers of commits that kept nothing again after a restart. Whether that should change is part of the core's open question 3; blocks would need the kernel to tell the store before it uses a number.
+2. **The records of calls,** which the Gateway and Sign-in make: whether they are kept in this file, in a table of their own, and whether they are written in batches, as in Strom 4, so that a crash may lose the last ones. This is for the Audit document.
 
 ---
 
@@ -187,7 +186,7 @@ None is confirmed yet. Those that keep what Strom 4 decided say so.
 | `Audit`, a record for each call | `Commits` and `Changes`, the record of each commit (P4); records of calls are for Audit |
 | The `Strom` table: `SchemaVersion`, the blocks of the commit sequence, check values of keys | `PRAGMA user_version` (P2); `Store`: the last commit kept and check values (P6) |
 | `foreign_keys`, `journal_mode = WAL`, `synchronous = FULL`, `secure_delete` | The same, without foreign keys |
-| Deletes that cascade through foreign keys, and referrers loaded for `OnDelete` | None: a delete is one fact (N4), and the cleanup takes out cells like any commit |
+| Deletes that cascade through foreign keys, and referrers loaded for `OnDelete` | None: the kernel finds what a delete takes out (N4), and the store takes out its cells like those of any commit |
 | `[Sensitive]` values as `{ "$secret": "<key id>.<base64>" }` in the properties, AES-256-GCM, bound to the node and the key | Sealed in a column of their own, bound to the node, the property and the key (P5) |
 | Several secrets keys, check values, sealing again at the start, clearing what a lost key sealed | The same (P6) |
 | Upgrading Strom's schema step by step, and refusing a newer one | The same, for the store's own tables only (P2) |

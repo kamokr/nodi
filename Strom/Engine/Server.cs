@@ -11,9 +11,6 @@ public sealed class Server(IStore? store = null)
 
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
-    /// <summary>How long a delete can be undone (N6).</summary>
-    public TimeSpan KeepDeleted { get; init; } = TimeSpan.FromDays(30);
-
     /// <summary>For how many commits followers are told only what these have changed, and all signals. One that is further behind compares everything, and has missed signals (D2).</summary>
     public int LogLength
     {

@@ -9,7 +9,7 @@ public sealed class NodeType(string name)
     /// <summary>The types of its nodes' parents. A function, as types may name each other.</summary>
     public required Func<NodeType[]> Under { get; init; }
 
-    /// <summary>The permission that creates, deletes and restores its nodes, and writes the properties that name no other one.</summary>
+    /// <summary>The permission that creates and deletes its nodes, and writes the properties that name no other one.</summary>
     public required Permission Manage { get; init; }
 
     /// <summary>The permission that reads the properties that name no other one.</summary>

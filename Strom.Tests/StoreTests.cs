@@ -51,14 +51,15 @@ public sealed class StoreTests
         Assert.IsEmpty(saved[^1].Before);
         CollectionAssert.AreEquivalent(new[] { Password.Name }, saved[^1].Secrets.ToList());
 
-        // an element taken out, and a delete, which is one fact
+        // an element taken out, and a delete, which takes out every cell of the node
         await t.Do("ada", s => s.Remove(Id("ga"), Channels, Id("a1")));
         Assert.AreEqual("ga Cctv.Channels[a1] = nothing", Show(saved[^1].TakenOut));
         Assert.HasCount(1, saved[^1].Before);
         Assert.AreEqual(Id("a1").ToString(), saved[^1].Before[0].Key);
         await t.Do("tom", s => s.Delete(Id("b1")));
-        Assert.AreEqual($"b1 Strom.Deleted = \"2026-12-06T09:30:00+00:00\"", Show(saved[^1].Written));
-        Assert.IsEmpty(saved[^1].Before);
+        Assert.IsEmpty(saved[^1].Written);
+        Assert.AreEqual("b1 Strom.Name = nothing, b1 Strom.Parent = nothing, b1 Strom.Type = nothing", Show(saved[^1].TakenOut));
+        Assert.AreEqual($"b1 Strom.Name = \"Channel 1\", b1 Strom.Parent = \"{Id("rb")}\", b1 Strom.Type = \"Cctv.Channel\"", Show(saved[^1].Before));
 
         // the server itself
         await t.Do(null, s => s.Set(Id("ra"), Port, 8002));
@@ -89,26 +90,42 @@ public sealed class StoreTests
     }
 
     [TestMethod]
-    public async Task What_the_cleanup_takes_out_is_told_with_what_it_held_and_for_the_server()
+    public async Task What_a_delete_takes_out_is_told_with_what_it_held_but_for_secrets()
     {
         var t = await StartAsync();
-        await t.Do("tom", s => s.Delete(Id("rb")));
         var saved = new List<StoredCommit>();
         t.Store.Saving = commit =>
         {
             saved.Add(commit);
             return Task.CompletedTask;
         };
-        t.Time.Now += TimeSpan.FromDays(31);
-        Assert.AreEqual(3, await t.Engine.CleanUpAsync());   // rb and its channels
+        await t.Do("tom", s => s.Delete(Id("rb")));
         var commit = saved.Single();
-        Assert.IsNull(commit.Account);
-        Assert.IsNull(commit.Action);
+        Assert.AreEqual(Id("tom"), commit.Account);
         Assert.IsTrue(commit.TakenOut.Any(f => f.Node == Id("rb") && f.Property == Host.Name));
         Assert.IsTrue(commit.Before.Any(f => f.Node == Id("rb") && f.Property == Host.Name && f.Json == "\"10.0.0.B\""));
+        Assert.IsTrue(commit.Before.Any(f => f.Node == Id("b2") && f.Property == Core.Name.Name && f.Json == "\"Channel 2\""));   // what went with it
         Assert.IsTrue(commit.TakenOut.Any(f => f.Node == Id("rb") && f.Property == Password.Name));
         Assert.IsFalse(commit.Before.Any(f => f.Property == Password.Name));
         CollectionAssert.AreEquivalent(new[] { Password.Name }, commit.Secrets.ToList());
+    }
+
+    [TestMethod]
+    public async Task What_a_delete_takes_out_of_a_module_that_is_not_loaded_is_gone_and_what_it_held_is_not_told()
+    {
+        var t = await (await StartAsync()).RestartAsync(_ => { });
+        var saved = new List<StoredCommit>();
+        t.Store.Saving = commit =>
+        {
+            saved.Add(commit);
+            return Task.CompletedTask;
+        };
+        await t.Do(null, s => s.Delete(Id("A")));
+        var commit = saved.Single();
+        Assert.IsTrue(commit.TakenOut.Any(f => f.Node == Id("ra") && f.Property == Host.Name));
+        Assert.IsFalse(commit.Before.Any(f => f.Property.StartsWith("Cctv.", StringComparison.Ordinal)), "no one can tell which of these are secrets");
+        Assert.IsTrue(commit.Before.Any(f => f.Node == Id("ra") && f.Property == "Strom.Type" && f.Json == "\"Cctv.Recorder\""));
+        Assert.IsFalse(t.Store.Facts.Any(f => f.Node == Id("ra") || f.Node == Id("a1") || f.Node == Id("ga") || f.Key == Id("a1").ToString()));
     }
 
     [TestMethod]

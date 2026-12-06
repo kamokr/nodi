@@ -51,7 +51,7 @@ internal static class Refusals
 
     public static Problem Disabled() => new(Why.Forbidden, "Strom.Disabled", "The account is disabled or deleted.");
     public static Problem MayNot(Uuid id, string what, Permission needed, Property? property = null) => new(Why.Forbidden, "Strom.Forbidden", $"{what} needs {needed} on {id}.", id, property?.Name);
-    public static Problem DoesMore(Uuid? id) => new(Why.Forbidden, "Strom.DoesMore", $"{(id is null ? "It changes an account or a role that" : id)} can do more than you.", id);
+    public static Problem DoesMore(Uuid id) => new(Why.Forbidden, "Strom.DoesMore", $"{id} can do more than you.", id);
 
     // ---- what does not fit the declarations ----
 

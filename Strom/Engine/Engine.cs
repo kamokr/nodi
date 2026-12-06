@@ -14,14 +14,13 @@ public sealed partial class Engine
 
     private readonly IStore? _store;
     private readonly IReadOnlyDictionary<string, Func<ActionContext, Task>> _handlers;
-    private readonly TimeSpan _keepDeleted;
     private readonly Action<string, Exception> _onFault;
     private TaskCompletionSource _next = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private Engine(Server server, Schema schema, IStore? store, IReadOnlyDictionary<string, Func<ActionContext, Task>> handlers, World world)
     {
         (Schema, Time, _store, _handlers, _world) = (schema, server.Time, store, handlers, world);
-        (_keepDeleted, _onFault, _log) = (server.KeepDeleted, server.OnFault, new Logged?[server.LogLength]);
+        (_onFault, _log) = (server.OnFault, new Logged?[server.LogLength]);
     }
 
     /// <summary>What the loaded modules declare.</summary>
@@ -89,21 +88,6 @@ public sealed partial class Engine
             {
             }
         }
-    }
-
-    /// <summary>What was deleted under a node, and the account would see and may manage if it were back: as it would be, and when it was deleted.</summary>
-    public IReadOnlyList<(Node Node, DateTimeOffset Deleted)> Restorable(Uuid account, Uuid parent)
-    {
-        var (world, access) = Look(account);
-        List<(Node, DateTimeOffset)> all = [];
-        foreach (var id in world.Having(EveryNode.Parent, parent).Where(id => world.Find(id)!.IsDeleted))
-        {
-            var scope = new Scope(this, account, asServer: false);
-            scope.Restore(id);
-            if (Authorize(scope, new Transition(Schema, world, [.. scope.Writes.Select(w => new Write(w.Key, w.Value))]), access).Count == 0 && scope.Find(id) is { } node)
-                all.Add((node, world[Cell.Fact(id, EveryNode.Deleted)]!.TryRead<DateTimeOffset>(out var at) ? at : default));
-        }
-        return all;
     }
 
     // ---- following ----

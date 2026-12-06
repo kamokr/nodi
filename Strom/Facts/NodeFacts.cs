@@ -5,12 +5,12 @@ namespace Strom;
 /// <summary>The names of the facts that nodes have besides the properties of their types.</summary>
 internal static class EveryNode
 {
-    public const string Type = "Strom.Type", Parent = "Strom.Parent", Deleted = "Strom.Deleted";
+    public const string Type = "Strom.Type", Parent = "Strom.Parent";
 
     /// <summary>Only in what an account's followers are sent: an element for each permission it holds on the node.</summary>
     public const string May = "Strom.May";
 
-    public static readonly IReadOnlyList<string> Names = [Type, Parent, Deleted, May];
+    public static readonly IReadOnlyList<string> Names = [Type, Parent, May];
 }
 
 /// <summary>The facts of one node. They never change: a write makes others.</summary>
@@ -26,7 +26,7 @@ internal sealed class NodeFacts
     private NodeFacts(string[] names, object[] slots)
     {
         (_names, _slots) = (names, slots);
-        (TypeJson, Parent, IsDeleted) = (this[EveryNode.Type]?.Json, this[EveryNode.Parent]?.Target ?? default, this[EveryNode.Deleted] is not null);
+        (TypeJson, Parent) = (this[EveryNode.Type]?.Json, this[EveryNode.Parent]?.Target ?? default);
     }
 
     // what every step up the tree asks
@@ -36,8 +36,6 @@ internal sealed class NodeFacts
 
     /// <summary>Empty for the root.</summary>
     public Uuid Parent { get; }
-
-    public bool IsDeleted { get; }
 
     public bool IsEmpty => _names.Length == 0;
 

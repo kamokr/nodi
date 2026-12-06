@@ -74,12 +74,18 @@ public sealed class RoleTests
     }
 
     [TestMethod]
-    public async Task A_role_that_is_deleted_or_of_a_module_that_is_not_loaded_still_counts_as_it_may_come_back()
+    public async Task A_deleted_role_is_gone_with_what_it_granted()
     {
         var t = await StartAsync();
-        await t.Do(null, s => s.Delete(Id("admin")));
         await t.Fails(Why.Forbidden, "max", s => s.Set(Id("ada"), Core.Password, new Secret("mine")));
+        await t.Do(null, s => s.Delete(Id("admin")));
+        Assert.IsEmpty(t.Read().Get(Id("ada")).Get(Core.Roles));
+        await t.Do("max", s => s.Set(Id("ada"), Core.Password, new Secret("mine")));
+    }
 
+    [TestMethod]
+    public async Task A_role_of_a_module_that_is_not_loaded_still_counts_as_it_may_come_back()
+    {
         var with = await StartAsync();
         await with.Do(null, s => { AddRole(s, "A", "ptz", ["ra"], Ptz.Name); s.Put(Id("olga"), Core.Roles, Id("ptz")); });
         var without = await with.RestartAsync(_ => { });
@@ -98,9 +104,8 @@ public sealed class RoleTests
         await t.Fails(Why.Forbidden, "olga", s => s.Set(Id("olga"), Core.Name, "x"));
         Assert.AreEqual("mine", t.Read().Get(Id("olga")).Get(Core.Password)!.Value);
 
-        // with a role that is deleted, as it may come back
-        await t.Do(null, s => { AddRole(s, "A", "extra", ["ra"], Management.Name); s.Put(Id("olga"), Core.Roles, Id("extra")); });
-        await t.Do(null, s => s.Delete(Id("extra")));
+        // with a role whose permission has no effect now, as its module may come
+        await t.Do(null, s => { AddRole(s, "A", "extra", ["ra"], "Other.Permission"); s.Put(Id("olga"), Core.Roles, Id("extra")); });
         await ChangePassword("olga", "olga", "mine", "two");
         await t.Fails(Why.Forbidden, "max", s => s.Set(Id("olga"), Core.Password, new Secret("three")));
 
@@ -119,8 +124,8 @@ public sealed class RoleTests
                 c.Scope.Put(Id("max"), Core.Roles, Id("admin"));
                 return Task.CompletedTask;
             }));
-        await Fails(Why.Forbidden, () => t.Invoke("max", "A", open));
-        await Fails(Why.Forbidden, () => t.Invoke("olga", "A", open));
+        Assert.AreEqual("Strom.DoesMore", (await Fails(Why.Forbidden, () => t.Invoke("max", "A", open))).Name);
+        Assert.AreEqual("Strom.InTheWay", (await Fails(Why.Conflict, () => t.Invoke("olga", "A", open))).Name);   // olga does not see max
         await t.Invoke("ada", "A", open);
         Assert.AreEqual("manager admin", Names(t.Read().Get(Id("max")).Get(Core.Roles)));
     }
@@ -172,10 +177,22 @@ public sealed class RoleTests
     }
 
     [TestMethod]
-    public async Task Deleting_an_ambit_takes_its_accounts_along_whatever_they_can_do()
+    public async Task Who_deletes_an_ambit_needs_all_that_its_roles_and_accounts_can_do_and_is_told_only_of_those_they_see()
     {
         var t = await StartAsync();
-        await t.Do("tom", s => s.Delete(Id("A")));
+        var hidden = await t.Fails(Why.Conflict, "tom", s => s.Delete(Id("A")));   // max and ada can do more than tom, who does not see accounts
+        Assert.IsTrue(hidden is { Name: "Strom.InTheWay", Problems: [{ Node: null }] }, hidden.Message);
+        Assert.IsTrue(t.Exists("ada"));
+
+        await t.Do(null, s => { AddRole(s, "north", "lead", ["north"], Core.SeeAccess.Name); s.Put(Id("tom"), Core.Roles, Id("lead")); });
+        var seen = await t.Fails(Why.Forbidden, "tom", s => s.Delete(Id("A")));
+        Assert.AreEqual("ada admin manager max", Sorted(seen.Problems.Select(p => p.Node!.Value)));
+
+        await t.Do(null, s => AddAccount(s, "B", "viewer", "vic", ["B"], LiveView.Name));
+        await t.Do("tom", s => s.Delete(Id("B")));   // tom can do all that vic can
+        Assert.IsFalse(t.Exists("vic") || t.Exists("viewer"));
+
+        await t.Do("boss", s => s.Delete(Id("A")));
         Assert.IsFalse(t.Exists("ada"));
         Assert.AreEqual("Strom.Disabled", Assert.ThrowsExactly<Refused>(() => t.Read("ada")).Name);
     }

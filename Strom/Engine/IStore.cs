@@ -15,7 +15,7 @@ public interface IStore
 /// <summary>A commit as the store keeps it: the facts, and for the audit log what only the kernel knows of it, so that both can be kept in one transaction.</summary>
 /// <param name="Number">Greater than that of the last one. Commits of which nothing is kept have numbers too.</param>
 /// <param name="Time">When it was made, by the server's clock.</param>
-/// <param name="Account">Whom it was made for. Null: the server itself, such as a service, the start or the cleanup.</param>
+/// <param name="Account">Whom it was made for. Null: the server itself, such as a service, the start or forgetting a module.</param>
 /// <param name="AsServer">It was made for the account as the server: seeing everything, and needing no permission (S4).</param>
 /// <param name="Action">The action whose handler made it. Null: it is no action's.</param>
 /// <param name="Written">Each takes the place of what there was in its cell. Those without JSON are kept too: that there is nothing is a fact.</param>

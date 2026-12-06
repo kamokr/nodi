@@ -31,7 +31,7 @@ internal sealed class Access : IEquatable<Access>
     private readonly Dictionary<Uuid, HeldPermissions> _held = [];           // for the same nodes, with what is granted above them
     private readonly HashSet<Uuid> _way = [];                                // above what the account sees, so that it can be shown the way there
 
-    /// <param name="ever">With what has no effect now, but may have one again: deleted roles (A3).</param>
+    /// <param name="ever">With what has no effect now, but may have one again: roles that are not there (A3).</param>
     public Access(Reader server, Uuid account, bool ever = false)
     {
         var grants = GrantsOf(server, account, ever).Append(new Grant(account, Permission.Self.Closure)).ToList();

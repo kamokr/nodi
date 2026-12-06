@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Strom;
 
 /// <summary>
@@ -76,10 +74,17 @@ public sealed class Scope : Reader
     public void Put<T>(Uuid node, Refs<T> list, Uuid target, T value) => Write(node, list, target, list.Hold(value));
     public void Remove<T>(Uuid node, Refs<T> list, Uuid target) => Write(node, list, target, null);
 
-    /// <summary>With it goes all that cannot be without it. It can be restored.</summary>
-    public void Delete(Uuid node) => Write([new(Cell.Fact(node, EveryNode.Deleted), new Held(JsonSerializer.Serialize(_engine.Time.GetUtcNow(), StromJson.Options)))]);
-
-    public void Restore(Uuid node) => Write([new(Cell.Fact(node, EveryNode.Deleted), null)]);
+    /// <summary>
+    /// Takes the node out for good when the scope commits, with what cannot exist without it and the references to all of it,
+    /// as they are then (N4). For the scope it has no type from now on, and so is not there, with all that cannot be without it.
+    /// </summary>
+    public void Delete(Uuid node)
+    {
+        var type = Cell.Fact(node, EveryNode.Type);
+        if (Writes.TryGetValue(type, out var created) && created is not null)
+            throw new Refused(Refusals.WouldNotExist(node));   // what a commit creates exists after it
+        Write([new(type, null)]);
+    }
 
     /// <summary>Tells those who follow the node, if the commit succeeds.</summary>
     public void Send(Uuid node, Signal signal, Action<Values>? values = null)
@@ -163,7 +168,8 @@ public sealed class Scope : Reader
     /// <summary>The cells that hold initial values, which are not the creator's writes.</summary>
     internal HashSet<Cell> Given { get; } = [];
 
-    internal IEnumerable<Uuid> Created => Writes.Keys.Where(c => c.Property == EveryNode.Type).Select(c => c.Node);
+    internal IEnumerable<Uuid> Created => Writes.Where(w => w.Key.Property == EveryNode.Type && w.Value is not null).Select(w => w.Key.Node);
+    internal IEnumerable<Uuid> Deleted => Writes.Where(w => w.Key.Property == EveryNode.Type && w.Value is null).Select(w => w.Key.Node);
     internal List<SentSignal> Signals { get; } = [];
     internal bool IsOfAction { get; init; }
 
@@ -206,7 +212,7 @@ public sealed class Scope : Reader
         _existence = new Existence(Schema, World.Write(writes));
     }
 
-    /// <summary>The facts that every node has are not properties: creating, deleting and restoring write them.</summary>
+    /// <summary>The facts that every node has are not properties: creating and deleting write them.</summary>
     private static Cell Declared(Uuid node, string property, Key key)
         => EveryNode.Names.Contains(property) ? throw new Refused(Refusals.NoProperty(node, "A node", property)) : Cell.Fact(node, property, key);
 

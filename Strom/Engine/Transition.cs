@@ -40,7 +40,7 @@ internal sealed class Transition
     /// <summary>It begins with the nodes of which something was written that they cannot be without, and goes on with those that cannot be without these.</summary>
     private void FindWhoCameAndWent()
     {
-        var next = new Queue<Uuid>(Written.Where(c => c.Property is EveryNode.Type or EveryNode.Parent or EveryNode.Deleted || _schema.Essentials.Contains(c.Property)).Select(c => c.Node));
+        var next = new Queue<Uuid>(Written.Where(c => c.Property is EveryNode.Type or EveryNode.Parent || _schema.Essentials.Contains(c.Property)).Select(c => c.Node));
         var asked = new HashSet<Uuid>();
         while (next.TryDequeue(out var id))
         {

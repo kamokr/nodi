@@ -357,7 +357,7 @@ public sealed class ScopeTests
     }
 
     [TestMethod]
-    public async Task The_facts_that_every_node_has_are_written_by_creating_deleting_and_restoring_only()
+    public async Task The_facts_that_every_node_has_are_written_by_creating_and_deleting_only()
     {
         var t = await StartAsync();
         var refused = await t.Fails(Why.Invalid, null, s => s.Create(Core.Ambit, Id("A"), v => v.Set(new Property<string>("Strom.Type"), "Cctv.Recorder")));

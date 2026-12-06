@@ -119,12 +119,8 @@ public sealed class ViewTests
         Assert.AreEqual("a2", Names(t.Read().Get(Id("ga")).Get(Channels)));
         await t.Fails(Why.Forbidden, "olga", s => s.Remove(Id("ga"), Channels, Id("a2")));
         await t.Do(null, s => s.Delete(Id("a2")));
-        await t.Do("tom", s => s.Remove(Id("ga"), Channels, Id("a2")));       // not there: nothing changes
-        await t.Do(null, s => s.Restore(Id("a2")));
-        Assert.AreEqual("a2", Names(t.Read().Get(Id("ga")).Get(Channels)));
-        await t.Do("tom", s => { s.Remove(Id("ga"), Channels, Id("a2")); s.Delete(Id("a2")); });
-        await t.Do(null, s => s.Restore(Id("a2")));
         Assert.AreEqual("", Names(t.Read().Get(Id("ga")).Get(Channels)));
+        await t.Do("tom", s => s.Remove(Id("ga"), Channels, Id("a2")));       // gone: nothing changes
     }
 
     [TestMethod]
@@ -147,12 +143,13 @@ public sealed class ViewTests
     {
         var t = await StartAsync();
         await t.Do(null, s => { AddRole(s, "north", "editor", ["ga"], Management.Name); s.Put(Id("gus"), Core.Roles, Id("editor")); });
-        foreach (var target in new[] { "b1", "nothing" })
+        foreach (var target in new[] { "b1", "ada", "nothing" })   // ada can do more than gus
         {
             var refusals = new[]
             {
                 await t.Fails(Why.NotFound, "gus", s => s.Put(Id("ga"), Channels, Id(target))),
                 await t.Fails(Why.NotFound, "gus", s => s.Set(Id(target), Core.Name, "x")),
+                await t.Fails(Why.NotFound, "gus", s => s.Delete(Id(target))),
                 await Fails(Why.NotFound, () => t.Invoke("gus", target, Move)),
                 await Fails(Why.NotFound, () => Task.FromResult(t.Read("gus").Get(Id(target)))),
             };

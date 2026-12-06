@@ -88,12 +88,15 @@ public sealed class FactTests
         Assert.AreEqual(0, t.Read().Get(Id("t1")).Get(siblings));
         Assert.AreEqual(2, t.Read().Get(Id("t2")).Get(siblings));
 
+        // also what is not there, as it may be again
         var old = await StartAsync(With([p, q], later, hidden));
         await old.Do(null, s => { s.Create(hidden, Id("A"), id: Id("h1")); s.Create(later, Id("A"), id: Id("t1")); });
-        await old.Do(null, s => s.Delete(Id("t1")));
-        var started = await old.RestartAsync(s => { LoadInto(s); With([p, q], type, hidden)(s); });
-        await started.Do(null, s => s.Restore(Id("t1")));
-        Assert.AreEqual(1, started.Read().Get(Id("t1")).Get(siblings));   // the deleted one got its value at the start too
+        var elsewhere = new NodeType("X.T") { Under = () => [Core.Root], Manage = p, Properties = [siblings] };
+        var started = await old.RestartAsync(s => { LoadInto(s); With([p, q], elsewhere, hidden)(s); });
+        Assert.IsFalse(started.Exists("t1"));
+        await started.Do(null, s => s.Create(hidden, Id("A"), id: Id("h2")));
+        var again = await started.RestartAsync(s => { LoadInto(s); With([p, q], type, hidden)(s); });
+        Assert.AreEqual(1, again.Read().Get(Id("t1")).Get(siblings));   // from the start when it was not there
     }
 
     [TestMethod]
@@ -145,11 +148,10 @@ public sealed class FactTests
     public async Task A_restart_keeps_the_numbers_of_commits_going_up_also_after_commits_that_only_took_something_out()
     {
         var t = await StartAsync();
-        await t.Do(null, s => s.Delete(Id("rb")));
-        var restored = await t.Do(null, s => s.Restore(Id("rb")));   // takes a fact out, and writes none
+        var deleted = await t.Do(null, s => s.Delete(Id("rb")));   // takes facts out, and writes none
         var again = await t.RestartAsync();
-        Assert.IsGreaterThanOrEqualTo(restored, again.Engine.Sequence);
-        Assert.IsGreaterThan(restored, await again.Do(null, s => s.Set(Id("rb"), Port, 1)));
+        Assert.IsGreaterThanOrEqualTo(deleted, again.Engine.Sequence);
+        Assert.IsGreaterThan(deleted, await again.Do(null, s => s.Set(Id("ra"), Port, 1)));
     }
 
     [TestMethod]
