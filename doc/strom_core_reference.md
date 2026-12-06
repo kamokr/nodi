@@ -4,7 +4,7 @@
 
 ## What this is
 
-**Strom** ("tree" in Czech) is a .NET framework for systems modelled as a tree of typed nodes: an ambit, such as a site, holds recorders, a recorder holds channels. This document specifies the **core** of version 5: what is kept, who sees it, how it changes, and how changes reach those who follow them. Sign-in, the network, the database and the audit log get documents of their own, which add to the core and change nothing in it (see [Not in the core](#not-in-the-core)).
+**Strom** ("tree" in Czech) is a .NET framework for systems modelled as a tree of typed nodes: an ambit, such as a site, holds recorders, a recorder holds channels. This document specifies the **core** of version 5: what is kept, who sees it, how it changes, and how changes reach those who follow them. How names, ids and values are written down, sign-in, the network, the database and the audit log get documents of their own, which add to the core and change nothing in it (see [Not in the core](#not-in-the-core)).
 
 Version 5 is meant to do what Strom 4 does with far fewer rules. The core has seven parts, each with one behaviour, and most of what Strom 4 had rules for follows from them:
 
@@ -610,6 +610,7 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 
 | Document | Settles |
 |---|---|
+| [Values and names](strom_values_and_names.md) (written) | How names are made, ids and values as text, and facts as they are kept and sent. The others use it. |
 | Sign-in | Passwords, tokens, sessions, limits on attempts |
 | Gateway | Messages for what clients can do, limits for each connection, what the client library offers, answers that wait for the copy |
 | Hosting | Starting and stopping the server, handlers and services with dependency injection, licences |

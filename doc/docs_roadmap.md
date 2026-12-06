@@ -7,7 +7,7 @@ The [core reference](strom_core_reference.md#not-in-the-core) lists the document
 | Document | State |
 |---|---|
 | [Core](strom_core_reference.md) | Written, and implemented in the kernel. Its laws are checked by the tests in `Strom.Tests`. |
-| [Values and names](strom_values_and_names.md) | Written, and implemented. It was not in the core's list, which should name it. Four of its nine decisions are confirmed: capitals in names, flat translation keys, kept values read as their type at start, and refusing what would not come back as it was (W10). The other five are open. |
+| [Values and names](strom_values_and_names.md) | Written, and implemented. Four of its nine decisions are confirmed: capitals in names, flat translation keys, kept values read as their type at start, and refusing what would not come back as it was (W10). The other five are open. |
 | Persistence, Sign-in, Gateway, Type descriptions, Hosting, Audit | Not started |
 
 ## Decide these first
