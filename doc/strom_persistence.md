@@ -6,7 +6,7 @@ The [core](strom_core_reference.md) keeps the world in memory, and gives each co
 
 It is written for those who build the store and the documents that use it, Hosting and Audit, and for those who run servers: who back them up, restore them, and keep their keys.
 
-Its decisions are confirmed, and the store is built, with the tests of [Testing the laws](#testing-the-laws) in `Strom.Sqlite.Tests`. The measurements come from a prototype of this store under the kernel, on an NVMe SSD (Samsung 980) under Windows 11. **The example world** is the core's: 1 000 recorders with 20 channels each, 88 000 facts, of which 67 000 are kept. **The larger world** has ten times as many of each.
+Its decisions are confirmed, and the store is built, with the tests of [Testing the laws](#testing-the-laws) in `Strom.Sqlite.Tests`. The measurements come from the store under the kernel, built for release, on an NVMe SSD (Samsung 980) under Windows 11 that other programs used meanwhile; times are medians of several runs. **The example world** is the core's: 1 000 recorders with 20 channels each, 88 000 facts, of which 67 000 are kept. **The larger world** has ten times as many of each.
 
 ### How to read it
 
@@ -58,13 +58,13 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 
 ### What follows
 
-- **A commit costs one write to the disk,** whatever it holds. A commit that sets one port took 0.9 ms in the example world, against 0.3 ms with `synchronous = NORMAL`, and 2.3 ms in the larger world, against 0.8 ms. The commit lock is held meanwhile (S3), so a server keeps at most about 1 100 commits a second, and 450 in the larger world.
+- **A commit costs one write to the disk,** whatever it holds. A commit that sets one port took 2.5 ms in the example world and 3 ms in the larger one, against 0.35 ms in either with `synchronous = NORMAL`. Most of it is waiting for the disk to sync, which depends on what else writes to the disk: batches of such commits took from 0.9 to 4.2 ms a commit. The commit lock is held meanwhile (S3), so a server keeps at most about 400 commits a second, and 330 in the larger world.
 - **What keeps nothing costs no disk.** `Memory` writes, signals and actions that write nothing are never given to the store, so drivers that report states every second wait for no disk.
 - **A commit that the disk failed to confirm holds up those after it.** If the disk fails while a transaction ends, the store throws, and for everyone the commit has not happened (S3), but it may be on disk all the same. Then the next commit gets the same number and is refused, and so is every one after it, until the server starts again and reads the commit with the rest. If it is not on disk, the next commit is kept as if nothing had happened. So no commit is kept on top of a world that lacks one the disk has.
 - **A caller whose commit was not kept gets the store's exception.** The commit has not happened. The Gateway answers as it answers any fault of the server, and the program that runs the server restarts it if commits keep failing (Hosting).
 - **The store needs no lock of its own for commits,** as the kernel gives it one at a time, in the order of their numbers. Whatever else writes the file, such as the deletion of old records (Audit), shares its connection, behind a lock of the store's.
 - **The last number survives the log.** It is kept apart from the records, so deleting old records never takes numbers back.
-- **A start is mostly the kernel's.** The example world started in 0.5 s, of which reading the file took 0.1 s, and the larger world in 7 s, of which 0.7 s. The rest is the kernel's own start (M3): building the world from the facts, writing initial values, among them those of `Memory` properties, and checking every rule.
+- **A start is mostly the kernel's.** The example world started in 0.5 s, of which reading the file took 0.07 s, and the larger world in 6.6 s, of which 0.7 s. The rest is the kernel's own start (M3): building the world from the facts, writing initial values, among them those of `Memory` properties, and checking every rule.
 
 ---
 
@@ -140,7 +140,7 @@ The store is tested against the statements, like the kernel, in `Strom.Sqlite.Te
 | A backup is made while commits go on, and restored. | It holds exactly the commits up to one number, each whole, and no free pages (P8) |
 | Nodes are deleted, the write-ahead log is checkpointed, and the file is searched byte by byte. | What was taken out is in no page but those of records (P7) |
 | A second server opens the file. | It does not start (P1) |
-| The example world and the larger one are kept, and the server starts. | A start and a commit take at most four times what this document states, and a fact and a change in the log within 15 % of the room it states |
+| The example world and the larger one are kept, and the server starts. | A start and a commit take at most three times what this document states, and a fact and a change in the log within 15 % of the room it states |
 | Statements are taken out of the store, one at a time. | At least one test fails for each, but for those that guard against what no test here brings about |
 
 Of 83 statements taken out of the store or changed, one at a time, each made at least one test fail but eight. Three did nothing that anyone could see, and are no longer in the store. Five guard against what no test here brings about: another build of SQLite, whose default may not be `synchronous = FULL`; a power failure just after `BackupAsync` returns, which is why it flushes the copy to the disk; and keys left in memory until the garbage collector frees them.
@@ -155,7 +155,7 @@ All are confirmed. Those that keep what Strom 4 decided say so.
 |---|---|---|
 | **SQLite, one file for each server,** as in Strom 4. | No database server to install, run or update. A transaction is on disk when it ends, readers do not wait for the writer, and a backup is a file. | One writer at a time, which the commit lock makes so anyway. A server on several machines would need another `IStore`, which the core allows. |
 | **A row for each cell.** Strom 4 keeps a node's properties as one JSON document. | A commit writes the cells it changes and nothing more, whatever the size of the node, and facts are kept as they are written and sent (W11). | About 50 bytes a fact, and a node is many rows. |
-| **`synchronous = FULL`,** as in Strom 4. | What a client was told is kept is on disk (S3). With `NORMAL`, a power failure can take back the last commits, which clients have seen. | 0.5 to 1.5 ms more a commit, under the commit lock. `NORMAL` is a setting away. |
+| **`synchronous = FULL`,** as in Strom 4. | What a client was told is kept is on disk (S3). With `NORMAL`, a power failure can take back the last commits, which clients have seen. | 2 to 3 ms more a commit, under the commit lock, which is most of what a commit costs. `NORMAL` is a setting away. |
 | **The record of a commit is in two tables,** with an index on time and one on nodes. | The log is searched by time, account and node, as in Strom 4, and a record is as long as its commit. | Each change is written twice, as a fact and in the log, and each index costs every commit a little. |
 | **The log is in the same file.** | A commit and its record in one transaction (core). SQLite's transactions over two files are not atomic in WAL mode. | A restored backup takes the log back with it. |
 | **A secret is sealed in its cell,** with AES-256-GCM, as in Strom 4. | A copy of the file, a backup included, holds no secret without the keys, and a sealed value moved to another cell does not open. | The keys live outside the file, and are backed up apart. A lost key loses the secrets, which are entered again. |

@@ -13,8 +13,8 @@ public sealed class TimingTests
     /// <param name="commit">Of a commit that sets one port, in milliseconds.</param>
     /// <param name="start">Of a start, in seconds.</param>
     [TestMethod, DoNotParallelize]
-    [DataRow(1_000, 0.9, 0.5, DisplayName = "the example world")]
-    [DataRow(10_000, 2.3, 7.0, DisplayName = "the larger world")]
+    [DataRow(1_000, 2.5, 0.5, DisplayName = "the example world")]
+    [DataRow(10_000, 3.0, 6.6, DisplayName = "the larger world")]
     public async Task A_commit_a_start_a_fact_and_a_change_take_the_time_and_room_that_the_document_states(int recorders, double commit, double start)
     {
         if (recorders > 1_000 && Environment.GetEnvironmentVariable("STROM_LARGER_WORLD") is null)
@@ -53,8 +53,8 @@ public sealed class TimingTests
         }
         var (perFact, perChange) = Room(path);
         TestContext.WriteLine($"{recorders} recorders: a commit {perCommit:F2} ms (the document: {commit} ms), a start {started.TotalSeconds:F2} s (the document: {start} s), a fact {perFact:F0} bytes and a change {perChange:F0} (the document: 50 and 110)");
-        Assert.IsLessThan(commit * 4, perCommit);   // a disk's time to sync varies by more than twice from hour to hour
-        Assert.IsLessThan(start * 4, started.TotalSeconds);
+        Assert.IsLessThan(commit * 3, perCommit);   // a disk takes longer to sync while other programs write to it, and tests run in Debug
+        Assert.IsLessThan(start * 3, started.TotalSeconds);
         Assert.IsInRange(50 * 0.85, 50 * 1.15, perFact);   // about: within 15 percent
         Assert.IsInRange(110 * 0.85, 110 * 1.15, perChange);
     }
