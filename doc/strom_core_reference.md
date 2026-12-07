@@ -317,7 +317,7 @@ await foreach (var change in follower.ReadAllAsync(cancelled))   // waits until 
 
 An **ambit** is the extent of an authority: a part of the tree with accounts and roles of its own, such as a region, a site, a customer or a department. Ambits may hold ambits.
 
-All four have `Strom.Name` (required, at most 255 characters) and `Strom.Tags` (a `Map<Tag>`: a value and a description by name), which `Anyone` reads. `ManageRoles` and `ManageAccounts` imply `SeeAccess`, and `ManageAccess` implies both. An account needs a login, without capitals (sign-in ignores them), that no other one on the server has: three rules. `Strom.Password` holds a hash of the password, which no account writes: those who manage an account set it with the action `Strom.SetPassword`, and every account changes its own with `Strom.ChangePassword` (`Self`), which asks for the current one ([Sign-in](strom_sign_in.md)).
+All four have `Strom.Name` (required, at most 255 characters) and `Strom.Tags` (a `Map<Tag>`: a value and a description by name), which `Anyone` reads. `ManageRoles` and `ManageAccounts` imply `SeeAccess`, and `ManageAccess` implies both. An account needs a login, without capitals (sign-in ignores them), that no other account on the server has, as only accounts sign in: three rules. `Strom.Password` holds a hash of the password, which no account writes: those who manage an account set it with the action `Strom.SetPassword`, and every account changes its own with `Strom.ChangePassword` (`Self`), which asks for the current one ([Sign-in](strom_sign_in.md)).
 
 ### What follows
 

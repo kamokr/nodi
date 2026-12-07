@@ -7,7 +7,10 @@ namespace Strom;
 public sealed class Server(IStore? store = null)
 {
     private readonly List<Module> _modules = [];
-    private readonly Dictionary<string, Func<ActionContext, Task>> _handlers = new() { [Core.ChangePassword.Name] = Core.ChangePasswordAsync };
+    private readonly Dictionary<string, Func<ActionContext, Task>> _handlers = new()
+    {
+        [Core.SetPassword.Name] = c => c.Engine.SignIns.SetAsync(c), [Core.ChangePassword.Name] = c => c.Engine.SignIns.ChangeAsync(c),
+    };
 
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
@@ -21,6 +24,9 @@ public sealed class Server(IStore? store = null)
             field = value;
         }
     } = 100_000;
+
+    /// <summary>Tokens, and limits on attempts to sign in.</summary>
+    public SignInSettings SignIn { get; init; } = new();
 
     /// <summary>Told of the faults of modules: where, and what was thrown. They stop nothing else.</summary>
     public Action<string, Exception> OnFault { get; init; } = (where, e) => Trace.TraceError($"A fault in {where}: {e}");

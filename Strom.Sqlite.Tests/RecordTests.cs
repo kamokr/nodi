@@ -15,7 +15,7 @@ public sealed class RecordTests
         using var folder = new Folder();
         var (path, time) = (folder.File("strom.db"), new TestTime { Now = new(2026, 12, 4, 14, 30, 0, TimeSpan.FromHours(1)) });
         await using var server = await StartAsync(path, [NewKey()], fill: true, time: time);
-        var changed = await server.Engine.InvokeAsync(Id("ada"), Id("ada"), Core.ChangePassword, v => v.Set(Core.CurrentPassword, new Secret("x")).Set(Core.NewPassword, new Secret("y")));
+        var changed = await server.Engine.InvokeAsync(Id("ada"), Id("ada"), Core.ChangePassword, v => v.Set(Core.CurrentPassword, new Secret(Passphrase)).Set(Core.NewPassword, new Secret("another horse battery staple")));
         time.Now = time.Now.AddSeconds(1.5);
         var set = await server.Engine.DoAsync(s => s.Set(Id("rb"), Cctv.Port, 8001), Id("tom"));
         var cleared = await server.Engine.DoAsync(s => s.Clear(Id("rb"), Cctv.Password));

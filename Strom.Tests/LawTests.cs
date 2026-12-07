@@ -163,7 +163,7 @@ public sealed class LawTests
                 if (random.Next(4) == 0)
                 {
                     var victim = Pick(random, Accounts(t.Engine.Read()));
-                    if (await Try(t.Engine, actor, s => s.Set(victim, Core.Password, new Secret($"{i}"))) && !controlled.Contains(victim))
+                    if (await SetsPassword(t.Engine, actor, victim, $"the password number {i}") && !controlled.Contains(victim))
                     {
                         controlled.Add(victim);
                         taken++;
@@ -182,6 +182,19 @@ public sealed class LawTests
         TestContext.WriteLine($"{attackers} attackers, {taken} accounts taken over, {accepted} other commits of attackers accepted");
         Assert.IsGreaterThan(20, taken);
         Assert.IsGreaterThan(1000, accepted);
+
+        static async Task<bool> SetsPassword(Engine engine, Uuid actor, Uuid victim, string password)
+        {
+            try
+            {
+                await engine.InvokeAsync(actor, victim, Core.SetPassword, v => v.Set(Core.NewPassword, new Secret(password)));
+                return true;
+            }
+            catch (Refused)
+            {
+                return false;
+            }
+        }
     }
 
     [TestMethod]

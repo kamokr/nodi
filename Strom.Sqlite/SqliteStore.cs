@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
@@ -21,6 +22,8 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         INSERT INTO Store VALUES ('Last', 0);
         """,
     ];
+
+    private const string TokensName = "Tokens";
 
     private readonly string _path;
     private readonly FileStream _taken;
@@ -48,13 +51,17 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
     /// The program that starts the server reports them.</summary>
     public IReadOnlyList<Fact> Lost => _lost;
 
+    /// <summary>The key that signs tokens (Sign-in's L4), for the server's settings.</summary>
+    public byte[] TokenKey { get; private set; } = [];
+
     /// <summary>For tests: a disk that may fail before each step of a transaction, its end included, and once after the end, which it is told.</summary>
     internal Action<bool>? Disk { get; set; }
 
-    /// <summary>Takes the file (P1), creates it or brings its layout up (P2), and checks the keys (P6).</summary>
+    /// <summary>Takes the file (P1), creates it or brings its layout up (P2), checks the keys (P6), and makes a token key where there is none (Sign-in's L4).</summary>
     /// <param name="keys">The server's keys of 256 bits, the newest first.</param>
     /// <param name="forgetLost">Turn into nothing what a key that is not among <paramref name="keys"/> sealed, rather than not start.</param>
-    public static Task<SqliteStore> OpenAsync(string path, IReadOnlyList<byte[]> keys, bool forgetLost = false) => Now(() =>
+    /// <param name="endSessions">Make a new token key, so that no token made before is valid.</param>
+    public static Task<SqliteStore> OpenAsync(string path, IReadOnlyList<byte[]> keys, bool forgetLost = false, bool endSessions = false) => Now(() =>
     {
         var sealing = new Sealing(keys);
         FileStream? taken = null;
@@ -66,7 +73,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
             Run(db, null, "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;");
             var store = new SqliteStore(path, taken, db, sealing);
             store.BringUp();
-            store.CheckKeys(forgetLost);
+            store.CheckKeys(forgetLost, endSessions);
             return store;
         }
         catch
@@ -116,11 +123,13 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         Disk?.Invoke(true);
     });
 
-    /// <summary>P8: a copy of the file as it was after one commit, made while commits go on, without free pages. It returns when the copy is on disk.</summary>
+    /// <summary>P8: a copy of the file as it was after one commit, made while commits go on, without free pages, and without the token key. It returns when the copy is on disk.</summary>
     public Task BackupAsync(string path) => Now(() =>
     {
         using (var db = Connect(_path, SqliteOpenMode.ReadOnly))
             Run(db, null, "VACUUM INTO $path", path);
+        using (var db = Connect(path, SqliteOpenMode.ReadWrite))   // its journal in memory, and what is deleted overwritten, so that the key is on the disk nowhere
+            Run(db, null, "PRAGMA journal_mode = MEMORY; PRAGMA secure_delete = ON; DELETE FROM Store WHERE Name = 'Tokens'");
         using var copy = new FileStream(path, FileMode.Open, FileAccess.ReadWrite);
         copy.Flush(flushToDisk: true);   // SQLite does not sync what VACUUM INTO writes
     });
@@ -149,8 +158,8 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         }
     }
 
-    /// <summary>P6: each key that has sealed something is among the server's, or is forgotten; what an older one sealed is sealed again with the newest.</summary>
-    private void CheckKeys(bool forgetLost)
+    /// <summary>P6: each key that has sealed something is among the server's, or is forgotten; what an older one sealed is sealed again with the newest, the token key included.</summary>
+    private void CheckKeys(bool forgetLost, bool endSessions)
     {
         List<(string Name, byte[] Value)> checks = [];
         using (var read = Command(_db, null, "SELECT Name, Value FROM Store WHERE Name LIKE 'Key.%'"))
@@ -169,7 +178,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         foreach (var name in missing)   // which is no commit, and has no record
         {
             _lost.AddRange(SealedWith(transaction, name).Select(s => Fact(new Uuid(s.Node), s.Property, s.Key, null)));
-            Run(_db, transaction, "UPDATE Facts SET Json = NULL, Sealed = NULL WHERE substr(Sealed, 1, 4) = $id; DELETE FROM Store WHERE Name = $name", Sealing.IdOf(name), name);
+            Run(_db, transaction, "UPDATE Facts SET Json = NULL, Sealed = NULL WHERE substr(Sealed, 1, 4) = $id; DELETE FROM Store WHERE Name = $name OR Name = 'Tokens' AND substr(Value, 1, 4) = $id", Sealing.IdOf(name), name);
         }
         foreach (var name in present.Where(name => name != _sealing.Newest))
         {
@@ -185,7 +194,24 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
             }
             Run(_db, transaction, "DELETE FROM Store WHERE Name = $name", name);
         }
+        KeepTokenKey(transaction, endSessions);
         transaction.Commit();
+    }
+
+    /// <summary>Sign-in's L4: the token key, sealed with the newest key; a new one where there is none, where it does not open, as the key that sealed it is forgotten, or to end every session.</summary>
+    private void KeepTokenKey(SqliteTransaction transaction, bool endSessions)
+    {
+        var boundTo = Encoding.UTF8.GetBytes(TokensName);
+        using (var read = Command(_db, transaction, "SELECT Value FROM Store WHERE Name = $name", TokensName))
+        {
+            TokenKey = !endSessions && read.ExecuteScalar() is byte[] sealedKey && _sealing.Open(sealedKey, boundTo) is { } text
+                ? Convert.FromBase64String(text)
+                : RandomNumberGenerator.GetBytes(32);
+        }
+        Run(_db, transaction, "INSERT INTO Store VALUES ($name, $value) ON CONFLICT DO UPDATE SET Value = excluded.Value", TokensName, _sealing.Seal(Convert.ToBase64String(TokenKey), boundTo));
+        if (!_checked)
+            Execute(_check, transaction, _sealing.Newest, _sealing.Check());
+        _checked = true;
     }
 
     private List<(byte[] Node, string Property, string Key, byte[] Sealed)> SealedWith(SqliteTransaction transaction, string name)

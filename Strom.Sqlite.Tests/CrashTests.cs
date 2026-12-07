@@ -85,7 +85,7 @@ public sealed class CrashTests
         using var folder = new Folder();
         var (path, keys, random) = (folder.File("strom.db"), new[] { RandomNumberGenerator.GetBytes(32) }, new Random(1));
         await using (var store = await SqliteStore.OpenAsync(path, keys))
-            await (await new Server(store).Load(Committer.Module).StartAsync()).DoAsync(Create);
+            await (await new Server(store) { SignIn = TestServer.Quick }.Load(Committer.Module).StartAsync()).DoAsync(Create);
 
         // the disk fails before a step of the transaction, its end included, or after the end: while a transaction ends, the disk may have it or not
         int[] failures = [0, 0, 0];   // it did not fail, the disk did not have it, the disk had it
@@ -94,7 +94,7 @@ public sealed class CrashTests
             var (number, hadIt) = (0L, (bool?)null);
             await using (var store = await SqliteStore.OpenAsync(path, keys))
             {
-                var engine = await new Server(store).Load(Committer.Module).StartAsync();
+                var engine = await new Server(store) { SignIn = TestServer.Quick }.Load(Committer.Module).StartAsync();
                 number = engine.Sequence + 1;
                 var (afterTheEnd, steps, failAt) = (random.Next(3) == 0, 0, random.Next(1, 30));
                 store.Disk = ended =>
@@ -131,7 +131,7 @@ public sealed class CrashTests
 
             await using (var store = await SqliteStore.OpenAsync(path, keys))
             {
-                var engine = await new Server(store).Load(Committer.Module).StartAsync();
+                var engine = await new Server(store) { SignIn = TestServer.Quick }.Load(Committer.Module).StartAsync();
                 Assert.AreEqual(number, engine.Sequence);
                 Assert.AreEqual($"{(hadIt == true ? "first" : "next")} {count + 1}", engine.Read().Get(Counters[0]).Get(Hidden)!.Value);
                 Assert.AreEqual(count + 1, engine.Read().Get(Counters[^1]).Get(Count));

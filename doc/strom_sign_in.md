@@ -6,7 +6,7 @@ The [core](strom_core_reference.md) acts for accounts, but does not say how anyo
 
 It is written for those who build sign-in and the Gateway, which signs clients in through it, and for those who run servers: who set up the first administrator, restore backups, and read the audit log.
 
-Its decisions are confirmed, and nothing of it is built yet. The times were measured with .NET 10 on an AMD Ryzen 5 5500, a processor of six cores.
+Its decisions are confirmed, and it is built: in the kernel, `Strom`, and the token key in the store, `Strom.Sqlite`, with the tests of [Testing the laws](#testing-the-laws). The times were measured with .NET 10 on an AMD Ryzen 5 5500, a processor of six cores.
 
 ### How to read it
 
@@ -39,6 +39,7 @@ The program that sets up the server gives the first administrator a hash made wi
 - **A hash keeps the iterations it was made with,** as they are in its text. A server that makes more still checks the older hashes, and each account gets the new number with its next password.
 - **A password is compared as it was typed.** No text is normalized ([values and names](strom_values_and_names.md)): `é` as one character and as `e` with a combining accent make two passwords, as in Strom 4.
 - **An account made without a password cannot sign in** until one is set, and does not count for A4.
+- **A value of `Strom.Password` that is not a hash of this form signs nobody in,** and `Strom.ChangePassword` refuses every current password for it. Only the server could have written it, such as a program that wrote a password in place of its hash; those who manage the account set a new one. A4 counts it as a password, as it counts the hash of a random one that nobody was told: that someone knows the password is for the program that sets it, and no law can check that.
 - **A hash takes about 70 ms of a processor:** 68 ms here. Setting a password costs one, and changing it two, in the handler, outside the commit lock.
 
 ---
@@ -52,6 +53,7 @@ The login is made small as `ToLowerInvariant` makes it, which is how `Strom.Logi
 ### What follows
 
 - **Neither the answer nor its time tells** whether a login exists, whether its account is enabled, or whether it has a password. A disabled account given its right password is refused like a wrong one.
+- **A server's start makes one hash,** of a random password, against which attempts are checked where there is no hash, so that the first of them takes as long as the others.
 - **A sign-in makes no commit.** It writes nothing and waits for no disk: it costs a hash.
 - **A login that two accounts have signs in neither.** `Strom.OwnLogin` keeps a login from being given twice, but what is broken when the server starts is accepted as it is (R2).
 - **White space around a login is part of it,** as nothing but capitals is changed. Clients may take it away before they send a login.
@@ -95,7 +97,7 @@ Sign-in is part of the kernel, as the actions of L1 hash and count too:
 - **A copy of the file made otherwise than by `BackupAsync`,** such as a snapshot of the disk, holds the key, and restoring it brings back the sessions that ended since. Its store is opened to end every session.
 - **The server keeps no list of sessions.** A token carries what is checked, so nothing is written at a sign-in and nothing is cleaned up. Who is connected is for the Gateway to say.
 - **Only the server reads a token.** Clients keep it as they get it, with the time at which it expires. Whoever holds it can read the account's id and the times in it, which help no one to make another.
-- **A token is checked in about a microsecond,** with no hash and no disk: the HMAC took 0.5 µs here.
+- **A token is checked in about 2 µs,** with no hash and no disk: 2.0 µs here, of which 0.5 for the HMAC and 0.9 for reading the account.
 
 ---
 
@@ -122,7 +124,7 @@ An IPv6 address counts by its first 64 bits, and an IPv4 address mapped to IPv6 
 - **A success does not take back the failures of an address,** so an attacker cannot undo them by signing in to an account of their own between guesses.
 - **Someone holding a stolen session can keep its owner from changing their password,** by failing on it, but not from signing in, which is counted apart. An administrator who sets the password ends that session.
 - **A restart forgets every count and every known address.**
-- **The server checks 20 to 30 passwords a second,** two at a time: 20 to 29 here. A sign-in waits for its turn at most about 4 seconds, behind 100 others.
+- **The server checks 20 to 30 passwords a second,** two at a time: 20 to 29 here. A sign-in waits for its turn at most about 4 seconds, behind 100 others, and one refused as too many wait is told to try again after about that long, reckoned from the hash that the start made (L2).
 - **Hashing holds up nothing else:** it is outside the commit lock, and the other cores are free.
 
 ---
@@ -143,22 +145,25 @@ An IPv6 address counts by its first 64 bits, and an IPv4 address mapped to IPv6 
 
 ## Testing the laws
 
-Sign-in is to be tested against the statements, like the kernel, in `Strom.Tests`, and the token key with the store, in `Strom.Sqlite.Tests`:
+Sign-in is tested against the statements, like the kernel, in `Strom.Tests`, and the token key with the store, in `Strom.Sqlite.Tests`:
 
 | Test | Checks |
 |---|---|
 | Passwords are set with both actions and by the server, the same one twice, and the world, the file and the log are searched. | `Strom.Password` holds a hash of the form above and never the password, with a new salt each time, and the log has `true` where it changed (L1) |
 | An account writes `Strom.Password`, one sets the password of an account that can do more, and an owner gives a wrong current password. | Each is refused, and the wrong password is counted (L1) |
 | New passwords of 14, 15, 1024 and 1025 characters, of characters outside the Basic Multilingual Plane too. | Those of 14 and of 1025 code points are refused (L1) |
-| Sign-ins with the right password, with capitals in the login, with a wrong password, with a login that no account has, to a disabled account, and to one without a password. | The first two get tokens, and the others the same refusal (L2) |
+| Sign-ins with the right password, with capitals in the login, with a wrong password, with a login that no account has, to a disabled account, to one without a password, with a login that two accounts have, and with white space around the login. | The first two get tokens, and the others the same refusal, after a hash each (L2) |
+| Values of `Strom.Password` that are not hashes of the form: a password, and hashes of 0 and -1 iterations, of text that is not base64, and of another method. | None signs in (L1) |
 | The same attempts, 20 times each, timed. | The medians of the kinds are within 10 % of each other (L2) |
 | Tokens are checked as they are, after 8 hours, after renewals for 7 days, after a password is set, changed, and changed to the same one, after a delete, a disable and enabling again, after a restart, a restored backup, a lost key and a store opened to end every session, and with one byte changed. | Each is valid or not as L3 and L4 say |
-| Failures under each count, with a clock that the test moves. | Refusals begin, double, stop and begin anew as the table of L5 says; addresses known for a login are refused only for the login and the address; a refused attempt is answered at once, without a hash, and is not counted |
+| Failures under each count, from IPv6 addresses too, with a clock that the test moves, and more counts and known addresses than are kept. | Refusals begin, double, stop and begin anew as the table of L5 says; addresses known for a login are refused only for the login and the address; a refused attempt is answered at once, without a hash, and is not counted; an IPv6 address counts by its first 64 bits, and a mapped IPv4 address as IPv4; what was unused for longest is forgotten first |
 | Wrong current passwords are given to `Strom.ChangePassword` again and again. | Its count refuses them, and sign-in goes on (L5) |
 | 300 sign-ins at once, from known and unknown addresses. | At most two are hashed at a time, known addresses first, and while 100 wait the next is refused at once (L6) |
 | Attempts of every kind, and a count that refuses many. | A record for each that is hashed and for the first refused in each period, with a login only where an account has it, and no password in any (L7) |
 | A hash, a sign-in and a check of a token are timed. | They take at most three times what this document states |
 | Statements are taken out of sign-in, one at a time. | At least one test fails for each, but for those that guard against what no test here brings about |
+
+Of 104 statements taken out of sign-in or changed, one at a time, the store's for the token key among them, each made at least one test fail but three, which guard against what no test here brings about: a comparison of hashes whose time would tell how much of one matched; the token key in a journal that SQLite would write on the disk while it deletes the key from a backup; and another value sealed without a binding, which could then open as the token key.
 
 ---
 

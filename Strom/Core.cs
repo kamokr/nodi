@@ -32,7 +32,8 @@ public static class Core
     public static readonly Map<bool> Permissions = new("Strom.Permissions") { Choices = [true] };
 
     public static readonly Property<string> Login = new("Strom.Login") { Required = true };
-    public static readonly Property<Secret> Password = new("Strom.Password");
+    /// <summary>A hash of the account's password (sign-in's L1), which the server writes, and actions as the server.</summary>
+    public static readonly Property<Secret> Password = new("Strom.Password") { Write = Permission.Nobody };
     public static readonly Property<bool> Enabled = new("Strom.Enabled") { Initial = true };
     public static readonly Refs Roles = new("Strom.Roles") { To = () => [Role!] };
 
@@ -41,7 +42,10 @@ public static class Core
     public static readonly Property<Secret> CurrentPassword = new("Strom.CurrentPassword") { Required = true };
     public static readonly Property<Secret> NewPassword = new("Strom.NewPassword") { Required = true };
 
-    /// <summary>Everyone's own. As the server, since an account does not write its properties.</summary>
+    /// <summary>As the server, since no account writes <see cref="Password"/>. A3 binds it.</summary>
+    public static readonly NodeAction SetPassword = new("Strom.SetPassword", ManageAccounts) { Arguments = [NewPassword], AsServer = true };
+
+    /// <summary>Everyone's own, given the current password.</summary>
     public static readonly NodeAction ChangePassword = new("Strom.ChangePassword", Permission.Self) { Arguments = [CurrentPassword, NewPassword], AsServer = true };
 
     // ---- rules ----
@@ -51,7 +55,7 @@ public static class Core
         n => n.Get(Login) is { } login && login != login.ToLowerInvariant() ? 1 : 0);
 
     public static readonly Rule OwnLogin = new("Strom.OwnLogin", "has a login that no other account has",
-        n => n.Where(Login, n.Get(Login)).Count(a => a != n));
+        n => n.Where(Login, n.Get(Login)).Count(a => a != n && a.Type == Account));
 
     /// <summary>A4.</summary>
     public static readonly Rule HasAdministrator = new("Strom.HasAdministrator", "has an administrator who can sign in",
@@ -74,7 +78,7 @@ public static class Core
     public static readonly NodeType Account = new("Strom.Account")
     {
         Under = () => [Root, Ambit], Read = SeeAccess, Manage = ManageAccounts, Properties = [Name, Tags, Login, Password, Enabled, Roles],
-        Rules = [LoginWithoutCapitals, OwnLogin], Actions = [ChangePassword],
+        Rules = [LoginWithoutCapitals, OwnLogin], Actions = [SetPassword, ChangePassword],
     };
 
     public static readonly Module Module = new("Strom")
@@ -84,12 +88,4 @@ public static class Core
 
     private static bool IsAdministrator(Node n) => n.Type == Account && n.Get(Enabled) && n.Has(Password)
         && Access.GrantsOf(n.Reader, n.Id).Any(g => g.Node == RootId && g.Permissions.Contains(Permission.All));
-
-    internal static Task ChangePasswordAsync(ActionContext c)
-    {
-        if (c.Node.Get(Password) != c.Arguments.Get(CurrentPassword))
-            throw new Refused(Why.Forbidden, "Strom.WrongPassword", "That is not the current password.", c.Node.Id);
-        c.Scope.Set(c.Node.Id, Password, c.Arguments.Get(NewPassword));
-        return Task.CompletedTask;
-    }
 }

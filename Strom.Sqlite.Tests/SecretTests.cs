@@ -38,8 +38,9 @@ public sealed class SecretTests
         }
         await server.Store.BackupAsync(folder.File("backup.db"));
 
+        secrets.Add(Convert.ToBase64String(server.Store.TokenKey));   // as it is sealed, in its text
         foreach (var file in new[] { path, path + "-wal", folder.File("backup.db") })
-            Assert.IsFalse(secrets.Any(s => Contains(Read(file), s)), file);
+            Assert.IsFalse(secrets.Any(s => Contains(Read(file), s)) || Read(file).AsSpan().IndexOf(server.Store.TokenKey) >= 0, file);
         Assert.IsTrue(Contains(Read(path + "-wal"), "host-299") && Contains(Read(folder.File("backup.db")), "host-299"));
     }
 
@@ -66,7 +67,7 @@ public sealed class SecretTests
         Assert.IsNull(server.Engine.Read().Get(Id("ra")).Get(Cctv.Password));
         Assert.IsNull(server.Engine.Read().Get(Id("max")).Get(Core.Password));
         Assert.AreEqual("device", server.Engine.Read().Get(Id("rb")).Get(Cctv.Password)!.Value);   // the others open
-        Assert.AreEqual("x", server.Engine.Read().Get(Id("olga")).Get(Core.Password)!.Value);
+        Assert.AreEqual(Hashed, server.Engine.Read().Get(Id("olga")).Get(Core.Password));
     }
 
     [TestMethod]
@@ -100,7 +101,7 @@ public sealed class SecretTests
             Assert.AreEqual($"Key.{Convert.ToHexStringLower(SHA256.HashData(@new)[..4])}", Scalar(db, "SELECT group_concat(Name) FROM Store WHERE Name LIKE 'Key.%'"), "and the old one's check value is dropped");
 
         await using (var server = await StartAsync(path, [@new]))
-            Assert.AreEqual("x", server.Engine.Read().Get(Id("ada")).Get(Core.Password)!.Value);
+            Assert.AreEqual(Hashed, server.Engine.Read().Get(Id("ada")).Get(Core.Password));
         await Assert.ThrowsExactlyAsync<CryptographicException>(() => SqliteStore.OpenAsync(path, [other]));   // before any fact is given
         await Assert.ThrowsExactlyAsync<CryptographicException>(() => SqliteStore.OpenAsync(path, [old]));
     }
@@ -114,22 +115,6 @@ public sealed class SecretTests
         await using (await StartAsync(folder.File("strom.db"), [NewKey()]))   // and nothing stays taken
         {
         }
-    }
-
-    [TestMethod]
-    public async Task A_file_in_which_nothing_was_sealed_holds_no_check_value_and_starts_with_any_key()
-    {
-        using var folder = new Folder();
-        var path = folder.File("strom.db");
-        await using (var server = await StartAsync(path, [NewKey()], setup: s => s.Load(Committer.Module)))
-        {
-            await server.Engine.DoAsync(Committer.Create);
-            await server.Engine.DoAsync(s => s.Set(Committer.Counters[0], Committer.Count, 1));
-        }
-        using (var db = Open(path))
-            Assert.AreEqual(0L, Scalar(db, "SELECT count(*) FROM Store WHERE Name LIKE 'Key.%'"));
-        await using (var server = await StartAsync(path, [NewKey()], setup: s => s.Load(Committer.Module)))
-            Assert.AreEqual(1, server.Engine.Read().Get(Committer.Counters[0]).Get(Committer.Count));
     }
 
     [TestMethod]
@@ -151,14 +136,15 @@ public sealed class SecretTests
             Assert.AreEqual(last, Scalar(db, "SELECT Value FROM Store WHERE Name = 'Last'"), "forgetting is no commit");
             Assert.AreEqual(last, Scalar(db, "SELECT max(Number) FROM Commits"), "and has no record");
             Assert.AreEqual(0L, Scalar(db, "SELECT count(*) FROM Facts WHERE Sealed IS NOT NULL"));
-            Assert.AreEqual(0L, Scalar(db, "SELECT count(*) FROM Store WHERE Name LIKE 'Key.%'"), "the lost key's check value is dropped");
+            Assert.AreEqual($"Key.{Convert.ToHexStringLower(SHA256.HashData(other)[..4])}", Scalar(db, "SELECT group_concat(Name) FROM Store WHERE Name LIKE 'Key.%'"),
+                "the lost key's check value is dropped, and the other key has one, as it sealed a new token key");
         }
 
         await using (var server = await StartAsync(path, [other]))   // then the secrets are entered again
-            await server.Engine.DoAsync(s => s.Set(Id("ada"), Core.Password, new Secret("y")));
+            await server.Engine.DoAsync(s => s.Set(Id("ra"), Cctv.Password, new Secret("device")));
         await Assert.ThrowsExactlyAsync<CryptographicException>(() => SqliteStore.OpenAsync(path, [lost]));
         await using (var server = await StartAsync(path, [other]))
-            Assert.AreEqual("y", server.Engine.Read().Get(Id("ada")).Get(Core.Password)!.Value);
+            Assert.AreEqual("device", server.Engine.Read().Get(Id("ra")).Get(Cctv.Password)!.Value);
     }
 
     [TestMethod]
@@ -166,9 +152,9 @@ public sealed class SecretTests
     {
         using var folder = new Folder();
         var (path, key, other) = (folder.File("strom.db"), NewKey(), NewKey());
-        await using (await StartAsync(path, [key], fill: true))
-        {
-        }
+        byte[] tokenKey;
+        await using (var server = await StartAsync(path, [key], fill: true))
+            tokenKey = server.Store.TokenKey;
         using (var db = Open(path))
             Scalar(db, "UPDATE Store SET Value = zeroblob(length(Value)) WHERE Name LIKE 'Key.%'");
         await Assert.ThrowsExactlyAsync<CryptographicException>(() => SqliteStore.OpenAsync(path, [key]));
@@ -176,6 +162,7 @@ public sealed class SecretTests
         await using (var server = await StartAsync(path, [key], forgetLost: true))
         {
             Assert.HasCount(Passwords.Length, server.Store.Lost);
+            CollectionAssert.AreNotEqual(tokenKey, server.Store.TokenKey, "the token key too, though the key would open it");
             await server.Engine.DoAsync(s => s.Set(Id("ada"), Core.Password, new Secret("y")));
         }
         await Assert.ThrowsExactlyAsync<CryptographicException>(() => SqliteStore.OpenAsync(path, [other]));   // as the key has a check value again

@@ -53,8 +53,8 @@ public sealed class RoleTests
     public async Task Whoever_sets_a_password_or_a_login_or_enables_an_account_can_do_all_it_can_do()
     {
         var t = await StartAsync();
-        await t.Do("max", s => s.Set(Id("olga"), Core.Password, new Secret("new")));
-        await t.Fails(Why.Forbidden, "max", s => s.Set(Id("ada"), Core.Password, new Secret("new")));
+        await t.SetPassword("max", "olga");
+        Assert.AreEqual("Strom.DoesMore", (await Fails(Why.Forbidden, () => t.SetPassword("max", "ada"))).Name);
         await t.Fails(Why.Forbidden, "max", s => s.Set(Id("ada"), Core.Login, "gone"));
         await t.Do("ada", s => s.Set(Id("max"), Core.Enabled, false));
         await t.Fails(Why.Forbidden, "max", s => s.Set(Id("olga"), Core.Name, "x"));                                      // disabled
@@ -66,7 +66,7 @@ public sealed class RoleTests
     {
         var t = await StartAsync();
         await t.Fails(Why.Forbidden, "max", s => s.Remove(Id("ada"), Core.Roles, Id("admin")));
-        await t.Fails(Why.Forbidden, "max", s => { s.Remove(Id("ada"), Core.Roles, Id("admin")); s.Set(Id("ada"), Core.Password, new Secret("mine")); });
+        await t.Fails(Why.Forbidden, "max", s => { s.Remove(Id("ada"), Core.Roles, Id("admin")); s.Set(Id("ada"), Core.Login, "mine"); });
         await t.Fails(Why.Forbidden, "max", s => s.Remove(Id("admin"), Core.Nodes, Id("A")));
         await t.Fails(Why.Forbidden, "max", s => s.Delete(Id("ada")));
         await t.Fails(Why.Forbidden, "max", s => s.Delete(Id("admin")));
@@ -77,10 +77,10 @@ public sealed class RoleTests
     public async Task A_deleted_role_is_gone_with_what_it_granted()
     {
         var t = await StartAsync();
-        await t.Fails(Why.Forbidden, "max", s => s.Set(Id("ada"), Core.Password, new Secret("mine")));
+        await Fails(Why.Forbidden, () => t.SetPassword("max", "ada"));
         await t.Do(null, s => s.Delete(Id("admin")));
         Assert.IsEmpty(t.Read().Get(Id("ada")).Get(Core.Roles));
-        await t.Do("max", s => s.Set(Id("ada"), Core.Password, new Secret("mine")));
+        await t.SetPassword("max", "ada");
     }
 
     [TestMethod]
@@ -89,28 +89,26 @@ public sealed class RoleTests
         var with = await StartAsync();
         await with.Do(null, s => { AddRole(s, "A", "ptz", ["ra"], Ptz.Name); s.Put(Id("olga"), Core.Roles, Id("ptz")); });
         var without = await with.RestartAsync(_ => { });
-        await without.Fails(Why.Forbidden, "max", s => s.Set(Id("olga"), Core.Password, new Secret("mine")));
+        Assert.AreEqual("Strom.DoesMore", (await Fails(Why.Forbidden, () => without.SetPassword("max", "olga"))).Name);
     }
 
     [TestMethod]
     public async Task Everyone_changes_their_own_password_and_nothing_else_of_themselves()
     {
         var t = await StartAsync();
-        await ChangePassword("olga", "olga", "x", "mine");
-        Assert.AreEqual("Strom.WrongPassword", (await Fails(Why.Forbidden, () => ChangePassword("olga", "olga", "x", "y"))).Name);
-        await t.Fails(Why.Forbidden, "olga", s => s.Set(Id("olga"), Core.Password, new Secret("mine")));
-        await Fails(Why.Forbidden, () => ChangePassword("max", "olga", "mine", "y"));
+        const string mine = "my own horse battery staple";
+        await t.ChangePassword("olga", "olga", Passphrase, mine);
+        Assert.AreEqual("Strom.WrongPassword", (await Fails(Why.Forbidden, () => t.ChangePassword("olga", "olga", Passphrase, "another horse battery staple"))).Name);
+        Assert.AreEqual("Strom.Forbidden", (await t.Fails(Why.Forbidden, "olga", s => s.Set(Id("olga"), Core.Password, Passwords.Hash(mine, 1)))).Name);
+        await Fails(Why.Forbidden, () => t.ChangePassword("max", "olga", mine, "another horse battery staple"));
         await t.Fails(Why.Forbidden, "olga", s => s.Put(Id("olga"), Core.Roles, Id("operator")));
         await t.Fails(Why.Forbidden, "olga", s => s.Set(Id("olga"), Core.Name, "x"));
-        Assert.AreEqual("mine", t.Read().Get(Id("olga")).Get(Core.Password)!.Value);
+        Assert.IsTrue(t.HasPassword("olga", mine));
 
         // with a role whose permission has no effect now, as its module may come
         await t.Do(null, s => { AddRole(s, "A", "extra", ["ra"], "Other.Permission"); s.Put(Id("olga"), Core.Roles, Id("extra")); });
-        await ChangePassword("olga", "olga", "mine", "two");
-        await t.Fails(Why.Forbidden, "max", s => s.Set(Id("olga"), Core.Password, new Secret("three")));
-
-        Task<Answer> ChangePassword(string account, string of, string current, string next)
-            => t.Invoke(account, of, Core.ChangePassword, v => v.Set(Core.CurrentPassword, new Secret(current)).Set(Core.NewPassword, new Secret(next)));
+        await t.ChangePassword("olga", "olga", mine, "my second horse battery staple");
+        Assert.AreEqual("Strom.DoesMore", (await Fails(Why.Forbidden, () => t.SetPassword("max", "olga"))).Name);
     }
 
     [TestMethod]
@@ -146,14 +144,17 @@ public sealed class RoleTests
 
         await t.Do("boss", s => s.Create(Core.Account, Core.RootId, v => v.Set(Core.Name, "second").Set(Core.Login, "second").Put(Core.Roles, Id("super")), Id("second")));
         await t.Fails(Why.Invalid, "boss", s => s.Delete(Id("boss")));   // the second has no password
-        await t.Do("boss", s => s.Set(Id("second"), Core.Password, new Secret("y")));
+        await t.SetPassword("boss", "second");
         await t.Do("boss", s => s.Delete(Id("boss")));
     }
 
     [TestMethod]
-    public async Task A_login_is_one_of_its_kind_on_the_whole_server_without_capitals_and_the_refusal_does_not_say_whose_it_is()
+    public async Task A_login_is_one_of_its_kind_among_the_accounts_of_the_whole_server_without_capitals_and_the_refusal_does_not_say_whose_it_is()
     {
-        var t = await StartAsync();
+        var door = new NodeType("X.Door") { Under = () => [Core.Ambit], Manage = Core.ManageAmbits, Properties = [Core.Name, Core.Login] };
+        var t = await StartAsync(s => s.Load(new Module("X") { Types = [door] }));
+        await t.Do(null, s => s.Create(door, Id("A"), v => v.Set(Core.Name, "door").Set(Core.Login, "door")));
+        await t.Do("ada", s => s.Create(Core.Account, Id("A"), v => v.Set(Core.Name, "keeper").Set(Core.Login, "door")));   // only accounts sign in
         var taken = await t.Fails(Why.Invalid, "ada", s => s.Create(Core.Account, Id("A"), v => v.Set(Core.Name, "new").Set(Core.Login, "boss"), Id("new")));
         Assert.IsTrue(taken is { Name: "Strom.OwnLogin", Problems: [{ Node: var node }, { Name: "Strom.InTheWay", Node: null }] } && node == Id("new"), taken.Message);   // boss is not named
         Assert.AreEqual("Strom.LoginWithoutCapitals", (await t.Fails(Why.Invalid, "ada", s => s.Create(Core.Account, Id("A"), v => v.Set(Core.Name, "new").Set(Core.Login, "Boss")))).Name);

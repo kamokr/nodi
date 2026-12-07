@@ -14,12 +14,12 @@ internal sealed class FileServer : IAsyncDisposable
 
     /// <param name="fill">Give it the sample tree, as a new file has none.</param>
     /// <param name="setup">What it loads. Null: the sample module.</param>
-    public static async Task<FileServer> StartAsync(string path, IReadOnlyList<byte[]> keys, bool fill = false, Action<Server>? setup = null, bool forgetLost = false, TimeProvider? time = null)
+    public static async Task<FileServer> StartAsync(string path, IReadOnlyList<byte[]> keys, bool fill = false, Action<Server>? setup = null, bool forgetLost = false, TimeProvider? time = null, bool endSessions = false)
     {
-        var store = await SqliteStore.OpenAsync(path, keys, forgetLost);
+        var store = await SqliteStore.OpenAsync(path, keys, forgetLost, endSessions);
         try
         {
-            var server = new Server(store) { Time = time ?? TimeProvider.System };
+            var server = new Server(store) { Time = time ?? TimeProvider.System, SignIn = TestServer.Quick with { TokenKey = store.TokenKey } };
             (setup ?? (s => Cctv.LoadInto(s)))(server);
             var engine = await server.StartAsync();
             if (fill)

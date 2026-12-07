@@ -14,7 +14,7 @@ internal static class Committer
     public static async Task<int> RunAsync(string path, byte[] key)
     {
         await using var store = await SqliteStore.OpenAsync(path, [key]);
-        var engine = await new Server(store).Load(Module).StartAsync();
+        var engine = await new Server(store) { SignIn = TestServer.Quick }.Load(Module).StartAsync();
         if (engine.Read().Find(Counters[0]) is null)
             await engine.DoAsync(Create);
         var count = engine.Read().Get(Counters[0]).Get(Count);

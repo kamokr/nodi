@@ -6,7 +6,7 @@ The [core](strom_core_reference.md) keeps the world in memory, and gives each co
 
 It is written for those who build the store and the documents that use it, Hosting and Audit, and for those who run servers: who back them up, restore them, and keep their keys.
 
-Its decisions are confirmed, and the store is built, with the tests of [Testing the laws](#testing-the-laws) in `Strom.Sqlite.Tests`, but for the token key that [Sign-in](strom_sign_in.md) has since added (its L4). The measurements come from the store under the kernel, built for release, on an NVMe SSD (Samsung 980) under Windows 11 that other programs used meanwhile; times are medians of several runs. **The example world** is the core's: 1 000 recorders with 20 channels each, 88 000 facts, of which 67 000 are kept. **The larger world** has ten times as many of each.
+Its decisions are confirmed, and the store is built, with the tests of [Testing the laws](#testing-the-laws) in `Strom.Sqlite.Tests`, the token key that [Sign-in](strom_sign_in.md) added (its L4) among them. The measurements come from the store under the kernel, built for release, on an NVMe SSD (Samsung 980) under Windows 11 that other programs used meanwhile; times are medians of several runs. **The example world** is the core's: 1 000 recorders with 20 channels each, 88 000 facts, of which 67 000 are kept. **The larger world** has ten times as many of each.
 
 ### How to read it
 
@@ -103,7 +103,7 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 - **A key is replaced with one restart:** the server starts with the new key and the old one, which seals everything again, and from then on with the new one alone. A backup made before still needs the old one.
 - **A secret of a module that is not loaded stays sealed on disk.** It is given open at the start, and the kernel keeps it as a fact that no declaration speaks of (W12).
 - **Forgetting what a lost key sealed is no commit,** and has no record: the program that starts the server reports it.
-- **The token key is sealed like a secret,** and sealed again with the rest. Where a missing key sealed it, `forgetLost` makes a new one, and every session ends (Sign-in's L4).
+- **The token key is sealed like a secret,** and sealed again with the rest. So every file has a check value, and a server starts only with a key that sealed something in its file, even where the file holds no secret. Where a missing key sealed the token key, `forgetLost` makes a new one, and every session ends (Sign-in's L4).
 
 ---
 
@@ -137,7 +137,7 @@ The store is tested against the statements, like the kernel, in `Strom.Sqlite.Te
 | A server starts without the module of a secret, commits, and starts again with it. | The secret is given open, stays sealed on disk as it was, and opens again (P5) |
 | The server starts with a new key and the old one, then with the new one alone, then with another one. | The first start seals everything again with the new key, the second starts, and the third does not, before any fact is given, nor does one without a key of 256 bits (P6) |
 | The server starts with `forgetLost`, without the key that sealed its secrets. | What that key sealed is given as nothing and reported, with no commit and no record, and the next start does not need the key (P6) |
-| A key's check value is changed in the file. | The key is as missing: the start fails, and with `forgetLost` what it sealed is nothing, and its next secret gives it a check value again (P6) |
+| A key's check value is changed in the file. | The key is as missing: the start fails, and with `forgetLost` what it sealed is nothing, the token key included, and the key has a check value again, as it seals the new token key (P6) |
 | A file is created, one of a newer layout is opened, and, once there are older layouts, a file of each. | The new file has the layout, the newer one is refused, and the older ones are brought up, with their facts as they were (P2) |
 | A backup is made while commits go on, and restored. | It holds exactly the commits up to one number, each whole, no free pages, and no token key (P8) |
 | Nodes are deleted, the write-ahead log is checkpointed, and the file is searched byte by byte. | What was taken out is in no page but those of records (P7) |
@@ -145,7 +145,7 @@ The store is tested against the statements, like the kernel, in `Strom.Sqlite.Te
 | The example world and the larger one are kept, and the server starts. | A start and a commit take at most three times what this document states, and a fact and a change in the log within 15 % of the room it states |
 | Statements are taken out of the store, one at a time. | At least one test fails for each, but for those that guard against what no test here brings about |
 
-Of 83 statements taken out of the store or changed, one at a time, each made at least one test fail but eight. Three did nothing that anyone could see, and are no longer in the store. Five guard against what no test here brings about: another build of SQLite, whose default may not be `synchronous = FULL`; a power failure just after `BackupAsync` returns, which is why it flushes the copy to the disk; and keys left in memory until the garbage collector frees them.
+Of 83 statements taken out of the store or changed, one at a time, each made at least one test fail but eight. Three did nothing that anyone could see, and are no longer in the store. Five guard against what no test here brings about: another build of SQLite, whose default may not be `synchronous = FULL`; a power failure just after `BackupAsync` returns, which is why it flushes the copy to the disk; and keys left in memory until the garbage collector frees them. Sign-in's document counts those that it added to the store for the token key.
 
 ---
 

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -21,9 +22,19 @@ internal sealed class TestServer
 
     private readonly Action<Server> _setup;
 
-    private TestServer(Action<Server> setup, MemoryStore store) => (_setup, Store) = (setup, store);
+    private TestServer(Action<Server> setup, MemoryStore store, SignInSettings signIn) => (_setup, Store, SignIn) = (setup, store, signIn);
+
+    /// <summary>Of every account that <see cref="Fill"/> makes.</summary>
+    public const string Passphrase = "correct horse battery staple";
+
+    /// <summary>Of <see cref="Passphrase"/>, the same in every test, so that two trees are alike.</summary>
+    public static readonly Secret Hashed = Passwords.Hash(Passphrase, 1);
+
+    /// <summary>Hashes of one iteration, as tests set many passwords and sign in many times.</summary>
+    public static SignInSettings Quick => new() { Iterations = 1 };
 
     public MemoryStore Store { get; }
+    public SignInSettings SignIn { get; }
     public TestTime Time { get; private init; } = new();
     public int LogLength { get; private init; } = 100_000;
     public Engine Engine { get; private set; } = null!;
@@ -31,26 +42,31 @@ internal sealed class TestServer
     /// <summary>The faults of modules, by where they were.</summary>
     public ConcurrentQueue<string> Faults { get; } = [];
 
+    /// <summary>Of attempts to sign in, in their order.</summary>
+    public ConcurrentQueue<SignInRecord> Records { get; } = [];
+
     /// <param name="setup">What to load besides.</param>
-    public static async Task<TestServer> StartAsync(Action<Server>? setup = null, int logLength = 100_000)
+    /// <param name="signIn">Null: <see cref="Quick"/>.</param>
+    public static async Task<TestServer> StartAsync(Action<Server>? setup = null, int logLength = 100_000, SignInSettings? signIn = null)
     {
-        var test = await StartEmptyAsync(s => { Cctv.LoadInto(s); setup?.Invoke(s); }, logLength: logLength);
+        var test = await StartEmptyAsync(s => { Cctv.LoadInto(s); setup?.Invoke(s); }, logLength: logLength, signIn: signIn);
         await test.Do(null, Fill);
         return test;
     }
 
     /// <summary>Only with what the store holds and <paramref name="setup"/> loads.</summary>
-    public static Task<TestServer> StartEmptyAsync(Action<Server>? setup = null, MemoryStore? store = null, int logLength = 100_000)
-        => new TestServer(setup ?? (_ => { }), store ?? new()) { LogLength = logLength }.StartEngineAsync();
+    public static Task<TestServer> StartEmptyAsync(Action<Server>? setup = null, MemoryStore? store = null, int logLength = 100_000, SignInSettings? signIn = null)
+        => new TestServer(setup ?? (_ => { }), store ?? new(), signIn ?? Quick) { LogLength = logLength }.StartEngineAsync();
 
     /// <summary>Another one, with the same facts and time.</summary>
     /// <param name="setup">What it loads. Null: the same.</param>
-    public Task<TestServer> RestartAsync(Action<Server>? setup = null, int? logLength = null)
-        => new TestServer(setup ?? _setup, Store.Copy()) { Time = Time, LogLength = logLength ?? LogLength }.StartEngineAsync();
+    /// <param name="signIn">Null: the same, and so the same token key only where one was given.</param>
+    public Task<TestServer> RestartAsync(Action<Server>? setup = null, int? logLength = null, SignInSettings? signIn = null)
+        => new TestServer(setup ?? _setup, Store.Copy(), signIn ?? SignIn) { Time = Time, LogLength = logLength ?? LogLength }.StartEngineAsync();
 
     private async Task<TestServer> StartEngineAsync()
     {
-        var server = new Server(Store) { Time = Time, LogLength = LogLength, OnFault = (where, _) => Faults.Enqueue(where) };
+        var server = new Server(Store) { Time = Time, LogLength = LogLength, OnFault = (where, _) => Faults.Enqueue(where), SignIn = SignIn with { Recorded = Records.Enqueue } };
         _setup(server);
         Assert.IsEmpty(server.NotLoaded, string.Join("\n", server.NotLoaded.SelectMany(n => n.Problems)));
         Engine = await server.StartAsync();
@@ -102,6 +118,17 @@ internal sealed class TestServer
 
     public Task<Answer> Invoke(string account, string node, NodeAction action, Action<Values>? arguments = null) => Engine.InvokeAsync(Id(account), Id(node), action, arguments);
 
+    public Task<SignedIn> SignInAsync(string login, string password = Passphrase, string address = "192.0.2.1") => Engine.SignInAsync(login, password, IPAddress.Parse(address));
+
+    public Task<Answer> SetPassword(string account, string of, string password = "a new horse battery staple")
+        => Invoke(account, of, Core.SetPassword, v => v.Set(Core.NewPassword, new Secret(password)));
+
+    public Task<Answer> ChangePassword(string account, string of, string current, string next)
+        => Invoke(account, of, Core.ChangePassword, v => v.Set(Core.CurrentPassword, new Secret(current)).Set(Core.NewPassword, new Secret(next)));
+
+    /// <summary>Whether the account's hash is of the password.</summary>
+    public bool HasPassword(string account, string password) => Passwords.Matches(Read().Get(Id(account)).Get(Core.Password)!.Value, password);
+
     public static async Task<Refused> Fails(Why why, Func<Task> work)
     {
         var refused = await Assert.ThrowsExactlyAsync<Refused>(work);
@@ -132,11 +159,11 @@ internal sealed class TestServer
         AddAccount(s, "north", "technician", "tom", ["north"], Cctv.Management.Name, Core.ManageAmbits.Name);
     }
 
-    /// <summary>An account, and a role for it. The password is <c>x</c>.</summary>
+    /// <summary>An account, and a role for it, with <see cref="Passphrase"/>.</summary>
     public static void AddAccount(Scope s, string place, string role, string account, string[] nodes, params string[] permissions)
     {
         AddRole(s, place, role, nodes, permissions);
-        s.Create(Core.Account, Id(place), v => v.Set(Core.Name, account).Set(Core.Login, account).Set(Core.Password, new Secret("x")).Put(Core.Roles, Id(role)), Id(account));
+        s.Create(Core.Account, Id(place), v => v.Set(Core.Name, account).Set(Core.Login, account).Set(Core.Password, Hashed).Put(Core.Roles, Id(role)), Id(account));
     }
 
     public static void AddRole(Scope s, string place, string role, string[] nodes, params string[] permissions) => s.Create(Core.Role, Id(place), v =>

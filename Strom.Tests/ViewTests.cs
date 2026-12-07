@@ -245,7 +245,7 @@ public sealed class ViewTests
         await t.Do("ada", s => s.Set(Id("olga"), Core.Enabled, false));
         Assert.AreEqual("Strom.Disabled", Assert.ThrowsExactly<Refused>(() => t.Read("olga")).Name);
         await t.Fails(Why.Forbidden, "olga", s => s.Put(Id("a1"), Core.Tags, "x", new Tag("y")));
-        await Fails(Why.Forbidden, () => t.Invoke("olga", "olga", Core.ChangePassword, v => v.Set(Core.CurrentPassword, new Secret("x")).Set(Core.NewPassword, new Secret("y"))));
+        Assert.AreEqual("Strom.Disabled", (await Fails(Why.Forbidden, () => t.ChangePassword("olga", "olga", Passphrase, "another horse battery staple"))).Name);
         await t.Do("ada", s => s.Set(Id("olga"), Core.Enabled, true));
         Assert.IsTrue(t.Sees("olga", "a1"));
         await t.Do("ada", s => s.Delete(Id("olga")));

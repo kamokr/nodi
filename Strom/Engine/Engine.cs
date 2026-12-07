@@ -21,6 +21,7 @@ public sealed partial class Engine
     {
         (Schema, Time, _store, _handlers, _world) = (schema, server.Time, store, handlers, world);
         (_onFault, _log) = (server.OnFault, new Logged?[server.LogLength]);
+        SignIns = new SignIns(this, server.SignIn);
     }
 
     /// <summary>What the loaded modules declare.</summary>

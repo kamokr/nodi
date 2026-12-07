@@ -32,11 +32,16 @@ public sealed class Refused : Exception
 
     internal Refused(params IReadOnlyList<Problem> problems) : base(string.Join(' ', problems.Select(p => p.Text))) => Problems = problems;
 
+    internal Refused(Problem problem, TimeSpan retryAfter) : this(problem) => RetryAfter = retryAfter;
+
     /// <summary>All that is wrong, as far as the caller may know it. At least one.</summary>
     public IReadOnlyList<Problem> Problems { get; }
 
     public Why Why => Problems[0].Why;
     public string Name => Problems[0].Name;
+
+    /// <summary>When to try again, where attempts to sign in are refused for a while. Null: trying again changes nothing by itself.</summary>
+    public TimeSpan? RetryAfter { get; }
 }
 
 /// <summary>Thrown to whoever called a handler that failed. What was wrong is only logged.</summary>
