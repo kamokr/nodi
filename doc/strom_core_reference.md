@@ -409,7 +409,7 @@ A server starts in this order: it loads and checks the modules (M3), reads the f
 | `OnFault` | Where the faults of modules go (see [Errors](#errors)) |
 | `StartAsync()` | The engine, with which everything else is done |
 
-What keeps the facts is an `IStore`, with two methods. `LoadAsync` gives every fact that is kept, and returns the number of the last commit, so that numbers go on after a restart. `SaveAsync` keeps a commit as a whole, the facts it writes and those it takes out, and returns when they are on disk (S3). With them it is told what only the kernel knows, for the audit log: when the commit was made, for which account and whether as the server, by the handler of which action on which node, what each of its cells held before, and which properties hold secrets, as the secrets it writes are in clear text in facts. The audit log keeps no secret, so what a cell held before is not given if it is a secret, or if no loaded module declares its property, as the kernel cannot tell whether it is one. So the Persistence document can keep a commit and its record in one transaction, and Audit needs nothing more from the core. A commit that keeps nothing, such as one that writes only `Memory`, is not given to the store.
+What keeps the facts is an `IStore`, with two methods. `LoadAsync` gives every fact that is kept, and returns the number of the last commit, so that numbers go on after a restart. `SaveAsync` keeps a commit as a whole, the facts it writes and those it takes out, and returns when they are on disk (S3). With them it is told what only the kernel knows, for the audit log: when the commit was made, for which account and whether as the server, by the handler of which action on which node, what each of its cells held before, and which properties hold secrets, as the secrets it writes are in clear text in facts. The audit log keeps no secret, so what a cell held before is not given if it is a secret, or if no loaded module declares its property, as the kernel cannot tell whether it is one. So [Persistence](strom_persistence.md) can keep a commit and its record in one transaction, and Audit needs nothing more from the core. A commit that keeps nothing, such as one that writes only `Memory`, is not given to the store.
 
 ```csharp
 public sealed record StoredCommit(
@@ -628,7 +628,7 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 | Sign-in | Passwords, tokens, sessions, limits on attempts |
 | Gateway | Messages for what clients can do, limits for each connection, what the client library offers, answers that wait for the copy |
 | Hosting | Starting and stopping the server, handlers and services with dependency injection, licences |
-| Persistence | Facts and commits in SQLite, with the record of each commit for the audit log in the same transaction, backup, secrets on disk |
+| [Persistence](strom_persistence.md) (written) | Facts and commits in SQLite, with the record of each commit for the audit log in the same transaction, backup, secrets on disk |
 | Audit | The log of commits, from what the store is told with them (who, when, by which action, which facts from what to what), and of the calls that the Gateway and sign-in receive, refused ones included, never with the value of a secret; who may read it, through an operation of its own, as the log is not in the world |
 | Type descriptions | How declarations are sent to clients, and what a generic client does with them |
 | Drivers | As in Strom 4, a matter of the VMS server, which uses the core like any other service |
