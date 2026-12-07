@@ -317,7 +317,7 @@ await foreach (var change in follower.ReadAllAsync(cancelled))   // waits until 
 
 An **ambit** is the extent of an authority: a part of the tree with accounts and roles of its own, such as a region, a site, a customer or a department. Ambits may hold ambits.
 
-All four have `Strom.Name` (required, at most 255 characters) and `Strom.Tags` (a `Map<Tag>`: a value and a description by name), which `Anyone` reads. `ManageRoles` and `ManageAccounts` imply `SeeAccess`, and `ManageAccess` implies both. An account needs a login, without capitals (sign-in ignores them), that no other one on the server has: three rules. Every account can change its own password with the action `Strom.ChangePassword` (`Self`), which asks for the current one.
+All four have `Strom.Name` (required, at most 255 characters) and `Strom.Tags` (a `Map<Tag>`: a value and a description by name), which `Anyone` reads. `ManageRoles` and `ManageAccounts` imply `SeeAccess`, and `ManageAccess` implies both. An account needs a login, without capitals (sign-in ignores them), that no other one on the server has: three rules. `Strom.Password` holds a hash of the password, which no account writes: those who manage an account set it with the action `Strom.SetPassword`, and every account changes its own with `Strom.ChangePassword` (`Self`), which asks for the current one ([Sign-in](strom_sign_in.md)).
 
 ### What follows
 
@@ -625,7 +625,7 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 | Document | Settles |
 |---|---|
 | [Values and names](strom_values_and_names.md) (written) | How names are made, ids and values as text, and facts as they are kept and sent. The others use it. |
-| Sign-in | Passwords, tokens, sessions, limits on attempts |
+| [Sign-in](strom_sign_in.md) (written) | Passwords, tokens, sessions, limits on attempts |
 | Gateway | Messages for what clients can do, limits for each connection, what the client library offers, answers that wait for the copy |
 | Hosting | Starting and stopping the server, handlers and services with dependency injection, licences |
 | [Persistence](strom_persistence.md) (written) | Facts and commits in SQLite, with the record of each commit for the audit log in the same transaction, backup, secrets on disk |

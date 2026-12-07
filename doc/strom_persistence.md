@@ -6,7 +6,7 @@ The [core](strom_core_reference.md) keeps the world in memory, and gives each co
 
 It is written for those who build the store and the documents that use it, Hosting and Audit, and for those who run servers: who back them up, restore them, and keep their keys.
 
-Its decisions are confirmed, and the store is built, with the tests of [Testing the laws](#testing-the-laws) in `Strom.Sqlite.Tests`. The measurements come from the store under the kernel, built for release, on an NVMe SSD (Samsung 980) under Windows 11 that other programs used meanwhile; times are medians of several runs. **The example world** is the core's: 1 000 recorders with 20 channels each, 88 000 facts, of which 67 000 are kept. **The larger world** has ten times as many of each.
+Its decisions are confirmed, and the store is built, with the tests of [Testing the laws](#testing-the-laws) in `Strom.Sqlite.Tests`, but for the token key that [Sign-in](strom_sign_in.md) has since added (its L4). The measurements come from the store under the kernel, built for release, on an NVMe SSD (Samsung 980) under Windows 11 that other programs used meanwhile; times are medians of several runs. **The example world** is the core's: 1 000 recorders with 20 channels each, 88 000 facts, of which 67 000 are kept. **The larger world** has ten times as many of each.
 
 ### How to read it
 
@@ -25,7 +25,7 @@ As in the core: the numbered statements (P1, P2, ...) are the laws, and the text
 | `Facts` | Each cell that holds a fact | `Node`, the node's id as 16 bytes (W5); `Property`, the name; `Key`, the key, or `''` where there is none, which no key can be; `Json`, or `NULL` for nothing; `Sealed`, a sealed secret (P5). Keyed by `(Node, Property, Key)`, without a rowid. |
 | `Commits` | Each commit kept | `Number`; `Time`, as W7 writes a `DateTimeOffset`, in UTC, so that times sort as text; `Account`, or `NULL` for the server itself; `AsServer`; `Action` and `ActionNode`, the action whose handler made it and the node it was invoked on. Keyed by `Number`, with an index on `Time`. |
 | `Changes` | Each cell that a kept commit wrote or took out | `Number`, `Node`, `Property` and `Key` as in `Facts`; `Before` and `After`, what the cell held, as JSON (P4). Keyed by `(Number, Node, Property, Key)`, without a rowid, and with an index on `Node`. |
-| `Store` | Each value of the store's own | The number of the last commit kept, and a check value for each key (P6). Keyed by `Name`. |
+| `Store` | Each value of the store's own | The number of the last commit kept, a check value for each key (P6), and the token key, sealed (Sign-in's L4). Keyed by `Name`. |
 
 The layout's version is in `PRAGMA user_version`. Every connection sets:
 
@@ -39,9 +39,10 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 
 | `SqliteStore` | |
 |---|---|
-| `OpenAsync(path, keys, forgetLost)` | Takes the file (P1), creates it or brings its layout up (P2), and checks the keys (P6). The program that starts the server then gives it to `new Server(store)`. |
+| `OpenAsync(path, keys, forgetLost, endSessions)` | Takes the file (P1), creates it or brings its layout up (P2), checks the keys (P6), and makes a token key where there is none, or a new one with `endSessions` (Sign-in's L4). The program that starts the server then gives it to `new Server(store)`, with its token key. |
 | `LoadAsync`, `SaveAsync` | The core's `IStore` (P3) |
 | `Lost` | The facts given as nothing since the store was opened, as their secrets are lost (P5, P6). The program that starts the server reports them. |
+| `TokenKey` | The key that signs tokens (Sign-in's L4) |
 | `BackupAsync(path)` | A copy (P8), which the program that runs the server makes now and then |
 | `DisposeAsync()` | Lets the file go |
 
@@ -102,6 +103,7 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 - **A key is replaced with one restart:** the server starts with the new key and the old one, which seals everything again, and from then on with the new one alone. A backup made before still needs the old one.
 - **A secret of a module that is not loaded stays sealed on disk.** It is given open at the start, and the kernel keeps it as a fact that no declaration speaks of (W12).
 - **Forgetting what a lost key sealed is no commit,** and has no record: the program that starts the server reports it.
+- **The token key is sealed like a secret,** and sealed again with the rest. Where a missing key sealed it, `forgetLost` makes a new one, and every session ends (Sign-in's L4).
 
 ---
 
@@ -109,13 +111,13 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 
 **P7.** What a commit **replaces or takes out** is overwritten in the file (`secure_delete`): it does not stay in free pages, where a copy of the file could find it.
 
-**P8.** A **backup** is a copy of the file as it was after one commit. `BackupAsync` makes it with `VACUUM INTO` while commits go on, and returns when the copy is on disk. It has no free pages. A backup is **restored** while the server is stopped: the copy takes the place of the file, and the file's `-wal` and `-shm` files are deleted, as they belong to the file that was there.
+**P8.** A **backup** is a copy of the file as it was after one commit, but without the token key (Sign-in's L4). `BackupAsync` makes it with `VACUUM INTO` while commits go on, and returns when the copy is on disk. It has no free pages. A backup is **restored** while the server is stopped: the copy takes the place of the file, and the file's `-wal` and `-shm` files are deleted, as they belong to the file that was there.
 
 ### What follows
 
 - **What is taken out stays in older backups and in the log,** until they are deleted: in the records of the commits that wrote it, and in that of the commit that took it out (P4). The write-ahead log may hold older pages until SQLite uses it again after a checkpoint, so a copy of the file made other than by `BackupAsync` may hold them. What the file system or the disk keeps of overwritten blocks is beyond the store.
 - **A backup stops nothing.** The 33 MB of the larger world without its records were copied in 0.3 s.
-- **Restoring a backup takes back the numbers of commits,** so clients begin anew, whatever the answer to the core's open question 3, **and the log,** whose records since the backup are gone. Tokens revoked since the backup would be valid again, which is for the Sign-in document: Strom 4 replaced the signing key.
+- **Restoring a backup takes back the numbers of commits,** so clients begin anew, whatever the answer to the core's open question 3, **and the log,** whose records since the backup are gone. It ends every session too, as the store makes a new token key, so no token revoked since the backup is valid again (Sign-in's L4).
 - **Deletes and forgetting a module are commits like any other.** What they take out is deleted, and their records name its cells.
 
 ---
@@ -137,7 +139,7 @@ The store is tested against the statements, like the kernel, in `Strom.Sqlite.Te
 | The server starts with `forgetLost`, without the key that sealed its secrets. | What that key sealed is given as nothing and reported, with no commit and no record, and the next start does not need the key (P6) |
 | A key's check value is changed in the file. | The key is as missing: the start fails, and with `forgetLost` what it sealed is nothing, and its next secret gives it a check value again (P6) |
 | A file is created, one of a newer layout is opened, and, once there are older layouts, a file of each. | The new file has the layout, the newer one is refused, and the older ones are brought up, with their facts as they were (P2) |
-| A backup is made while commits go on, and restored. | It holds exactly the commits up to one number, each whole, and no free pages (P8) |
+| A backup is made while commits go on, and restored. | It holds exactly the commits up to one number, each whole, no free pages, and no token key (P8) |
 | Nodes are deleted, the write-ahead log is checkpointed, and the file is searched byte by byte. | What was taken out is in no page but those of records (P7) |
 | A second server opens the file. | It does not start (P1) |
 | The example world and the larger one are kept, and the server starts. | A start and a commit take at most three times what this document states, and a fact and a change in the log within 15 % of the room it states |
@@ -179,7 +181,7 @@ All are confirmed. Those that keep what Strom 4 decided say so.
 | Where the keys are kept. Strom 4 generates its key at installation, and keeps it outside the database, readable only by the server's account. | Hosting |
 | When backups are made, and how many are kept | Hosting, and those who run servers |
 | What the records of calls hold; reading the log, who may, and how long records are kept | Audit |
-| How `Strom.Password` holds a hash, and what a restored backup does to tokens | Sign-in |
+| How `Strom.Password` holds a hash, and what tokens are | [Sign-in](strom_sign_in.md) |
 
 ---
 
@@ -190,7 +192,7 @@ All are confirmed. Those that keep what Strom 4 decided say so.
 | `INodeRepository`, `INodeTransaction` | The core's `IStore`: `LoadAsync` and `SaveAsync` (P3) |
 | `Nodes`, with a node's properties as one JSON document | `Facts`, a row for each cell |
 | `Relations`, the index of references | None: the kernel indexes references in memory |
-| `Credentials`: password hashes and credential stamps | Facts of the account; the Sign-in document says how `Strom.Password` holds a hash |
+| `Credentials`: password hashes and credential stamps | `Strom.Password`, which holds a hash, sealed like any secret; there is no stamp (Sign-in) |
 | `Audit`, a record for each call | `Commits` and `Changes`, the record of each commit (P4); records of calls are for Audit |
 | The `Strom` table: `SchemaVersion`, the blocks of the commit sequence, check values of keys | `PRAGMA user_version` (P2); `Store`: the last commit kept and check values (P6) |
 | `foreign_keys`, `journal_mode = WAL`, `synchronous = FULL`, `secure_delete` | The same, without foreign keys |
@@ -198,5 +200,5 @@ All are confirmed. Those that keep what Strom 4 decided say so.
 | `[Sensitive]` values as `{ "$secret": "<key id>.<base64>" }` in the properties, AES-256-GCM, bound to the node and the key | Sealed in a column of their own, bound to the node, the property and the key (P5) |
 | Several secrets keys, check values, sealing again at the start, clearing what a lost key sealed | The same (P6) |
 | Upgrading Strom's schema step by step, and refusing a newer one | The same, for the store's own tables only (P2) |
-| Restoring a backup takes back the commit sequence and the credential stamps | The same, and the log; clients begin anew (P8) |
+| Restoring a backup takes back the commit sequence and the credential stamps, and administrators replace the signing key | The numbers and the log go back, clients begin anew, and every session ends, as a backup holds no token key (P8) |
 | Hidden records, and purging them | None: a fact that no declaration speaks of is kept as it is (W12), and `ForgetAsync` takes out what a module has left (N6) |
