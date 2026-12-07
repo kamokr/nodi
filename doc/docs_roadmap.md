@@ -8,7 +8,7 @@ The [core reference](strom_core_reference.md#not-in-the-core) lists the document
 |---|---|
 | [Core](strom_core_reference.md) | Written, and implemented in the kernel. Its laws are checked by the tests in `Strom.Tests`. |
 | [Values and names](strom_values_and_names.md) | Written, and implemented. Four of its nine decisions are confirmed: capitals in names, flat translation keys, kept values read as their type at start, and refusing what would not come back as it was (W10). The other five are open. |
-| [Persistence](strom_persistence.md) | Drafted, not built. Its nine decisions and two open questions are all open. Its costs were measured with a prototype of the store under the kernel: the core's example world starts in 0.5 s, and one ten times as large in 7 s, mostly in the kernel rather than in reading the file. |
+| [Persistence](strom_persistence.md) | Written, not built. Its nine decisions are confirmed (2026-12-07). Its two open questions go with the core's open question 3 and with Audit. Its costs were measured with a prototype of the store under the kernel: the core's example world starts in 0.5 s, and one ten times as large in 7 s, mostly in the kernel rather than in reading the file. |
 | Sign-in, Gateway, Type descriptions, Hosting, Audit | Not started |
 
 ## Decide these first
@@ -25,7 +25,7 @@ The [core reference](strom_core_reference.md#not-in-the-core) lists the document
 
 | # | Document | Why at this point | What it depends on |
 |---|---|---|---|
-| 1 | **Persistence** (drafted) | The one part of the core's contract with no tests yet: an `IStore` that keeps facts in memory stands in for a database. The draft covers SQLite with a row for each cell, the record of each commit in the same transaction, sealed secrets and their keys, what is taken out, and backups. What is left is to confirm its decisions, and to build the store, `Strom.Sqlite`, with its tests, crash recovery first. | Values and names |
+| 1 | **Persistence** (written) | The one part of the core's contract with no tests yet: an `IStore` that keeps facts in memory stands in for a database. The document covers SQLite with a row for each cell, the record of each commit in the same transaction, sealed secrets and their keys, what is taken out, and backups, and its decisions are confirmed. What is left is to build the store, `Strom.Sqlite`, with its tests, crash recovery first. | Values and names |
 | 2 | **Sign-in** | The Gateway needs tokens. It has to say how `Strom.Password` (a `Secret`) holds a hash, and where a credential stamp for revoking tokens lives: probably a fact on the account that only the server writes. Most of Strom 4's throttling text carries over. It records each attempt to sign in for the audit log, refused ones included, never with a password, and says what a restored backup does to tokens, which Persistence leaves to it. | Core A3 and A4 |
 | 3 | **Gateway** (with the client library) | This is what makes Strom 5 usable from outside. It defines one kind of message for follower changes, writes as lists of writes and expectations, forms, `InvokeAsync`, the way in for JSON (W9), and answers that wait until the copy reaches the commit. It records the calls it receives for the audit log, refused ones included, without secrets. Much of Strom 4's text is no longer needed (resync, coalescing, "Reads and events"). | Values and names, Sign-in, points 1 to 3 above |
 | 4 | **Type descriptions** | Generic clients need it. It has to say how declarations are sent, where the translation keys of record and enum members are made (values and names), and what a client does with `InitialFrom` and rules it cannot run: a round trip to the server through `FormOf` and `Problems()`. | Values and names, Gateway |
@@ -41,4 +41,4 @@ The [core reference](strom_core_reference.md#not-in-the-core) lists the document
 
 ## Next step
 
-Confirm Persistence's decisions, then build the store and its tests. Then write Sign-in. Settle the reconnect question (point 1) before the Gateway.
+Build the store and its tests, as Persistence says. Then write Sign-in. Settle the reconnect question (point 1) before the Gateway.

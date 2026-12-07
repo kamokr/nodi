@@ -6,7 +6,7 @@ The [core](strom_core_reference.md) keeps the world in memory, and gives each co
 
 It is written for those who build the store and the documents that use it, Hosting and Audit, and for those who run servers: who back them up, restore them, and keep their keys.
 
-*This is a draft.* Nothing in it is built yet, and all its decisions are open; the kernel's tests use a store that keeps facts in memory. The measurements come from a prototype of this store under the kernel, on an NVMe SSD (Samsung 980) under Windows 11. **The example world** is the core's: 1 000 recorders with 20 channels each, 88 000 facts, of which 67 000 are kept. **The larger world** has ten times as many of each.
+Its decisions are confirmed, but nothing in it is built yet: the kernel's tests use a store that keeps facts in memory. The measurements come from a prototype of this store under the kernel, on an NVMe SSD (Samsung 980) under Windows 11. **The example world** is the core's: 1 000 recorders with 20 channels each, 88 000 facts, of which 67 000 are kept. **The larger world** has ten times as many of each.
 
 ### How to read it
 
@@ -141,7 +141,7 @@ When the store is built, it is tested against the statements, like the kernel:
 
 ## Decisions
 
-None is confirmed yet. Those that keep what Strom 4 decided say so.
+All are confirmed. Those that keep what Strom 4 decided say so.
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
