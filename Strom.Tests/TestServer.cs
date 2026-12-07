@@ -113,7 +113,7 @@ internal sealed class TestServer
 
     // ---- the tree ----
 
-    private static void Fill(Scope s)
+    internal static void Fill(Scope s)
     {
         AddAccount(s, "root", "super", "boss", ["root"], "*");
         s.Create(Core.Ambit, Core.RootId, v => v.Set(Core.Name, "Region North"), Id("north"));

@@ -1,8 +1,11 @@
 <Solution>
   <Folder Name="/doc/">
     <File Path="doc/strom_core_reference.md" />
+    <File Path="doc/strom_persistence.md" />
   </Folder>
   <Project Path="Strom/Strom.csproj" />
+  <Project Path="Strom.Sqlite/Strom.Sqlite.csproj" />
+  <Project Path="Strom.Sqlite.Tests/Strom.Sqlite.Tests.csproj" />
   <Project Path="Strom.Tests/Strom.Tests.csproj" />
   <Project Path="Strom.Uuid/Strom.Uuid.csproj" />
 </Solution>

@@ -1,0 +1,82 @@
+using Microsoft.Data.Sqlite;
+using static Strom.Tests.FileServer;
+using static Strom.Tests.Folder;
+using static Strom.Tests.TestServer;
+
+namespace Strom.Tests;
+
+/// <summary>P1 and P2: one file for each server, which only it uses, and whose layout has a version.</summary>
+[TestClass]
+public sealed class FileTests
+{
+    [TestMethod]
+    public async Task A_second_server_that_opens_the_file_does_not_start()
+    {
+        using var folder = new Folder();
+        var (path, keys) = (folder.File("strom.db"), new[] { NewKey() });
+        await using (var first = await StartAsync(path, keys, fill: true))
+        {
+            await Assert.ThrowsAsync<IOException>(() => SqliteStore.OpenAsync(path, keys));
+            await first.Engine.DoAsync(s => s.Set(Id("rb"), Cctv.Port, 8001));   // and the first goes on
+        }
+        await using var next = await StartAsync(path, keys);   // once the first has let the file go
+        Assert.AreEqual(8001, next.Engine.Read().Get(Id("rb")).Get(Cctv.Port));
+    }
+
+    [TestMethod]
+    public async Task Reading_the_facts_stops_when_the_start_is_cancelled()
+    {
+        using var folder = new Folder();
+        var (path, keys) = (folder.File("strom.db"), new[] { NewKey() });
+        await using (await StartAsync(path, keys, fill: true))
+        {
+        }
+        await using var store = await SqliteStore.OpenAsync(path, keys);
+        var read = 0;
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => store.LoadAsync(_ => read++, new CancellationToken(canceled: true)));
+        Assert.AreEqual(0, read);
+    }
+
+    [TestMethod]
+    public async Task A_new_file_gets_the_layout_and_one_of_a_newer_layout_is_refused()
+    {
+        // layout 1 is the first: files of older layouts come with the next one
+        using var folder = new Folder();
+        var (path, keys) = (folder.File("strom.db"), new[] { NewKey() });
+        await using (await StartAsync(path, keys, fill: true))
+        {
+        }
+        using (var db = Open(path))
+        {
+            Assert.AreEqual(1L, Scalar(db, "PRAGMA user_version"));
+            Assert.Contains("USING INDEX CommitsInTime", Plan(db, "SELECT * FROM Commits WHERE Time >= '2026-12-07'"), "the log is searched by time");
+            Assert.Contains("USING INDEX ChangesOfNodes", Plan(db, "SELECT * FROM Changes WHERE Node = x'00'"), "and by node");
+            Scalar(db, "PRAGMA user_version = 2");
+        }
+        await Assert.ThrowsExactlyAsync<NotSupportedException>(() => SqliteStore.OpenAsync(path, keys));
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))   // the refused store has let the file go
+        {
+        }
+
+        using (var db = Open(path))
+            Scalar(db, "PRAGMA user_version = 1");
+        await using (var server = await StartAsync(path, keys))   // and changed nothing
+            Assert.AreEqual("Site A", server.Engine.Read().Get(Id("A")).Get(Core.Name));
+
+        File.WriteAllBytes(folder.File("empty.db"), []);   // an empty file is as none
+        await using var empty = await StartAsync(folder.File("empty.db"), keys);
+        Assert.IsNotNull(empty.Engine.Read().Find(Core.RootId));
+    }
+
+    /// <returns>How SQLite would do the query.</returns>
+    private static string Plan(SqliteConnection db, string sql)
+    {
+        using var explain = db.CreateCommand();
+        explain.CommandText = "EXPLAIN QUERY PLAN " + sql;
+        using var row = explain.ExecuteReader();
+        List<string> steps = [];
+        while (row.Read())
+            steps.Add(row.GetString(3));
+        return string.Join("; ", steps);
+    }
+}

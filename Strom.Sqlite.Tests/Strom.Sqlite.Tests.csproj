@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Run on its own, the assembly is the server that the crash test kills (Program.cs). -->
+    <GenerateProgramFile>false</GenerateProgramFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" Version="4.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Strom.Sqlite\Strom.Sqlite.csproj" />
+  </ItemGroup>
+
+  <!-- The sample module, its tree and random writes, as the kernel's tests have them. -->
+  <ItemGroup>
+    <Compile Include="..\Strom.Tests\Cctv.cs" Link="Kernel\Cctv.cs" />
+    <Compile Include="..\Strom.Tests\MemoryStore.cs" Link="Kernel\MemoryStore.cs" />
+    <Compile Include="..\Strom.Tests\Randomly.cs" Link="Kernel\Randomly.cs" />
+    <Compile Include="..\Strom.Tests\TestServer.cs" Link="Kernel\TestServer.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+  </ItemGroup>
+
+</Project>

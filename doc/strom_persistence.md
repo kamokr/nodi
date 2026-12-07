@@ -6,7 +6,7 @@ The [core](strom_core_reference.md) keeps the world in memory, and gives each co
 
 It is written for those who build the store and the documents that use it, Hosting and Audit, and for those who run servers: who back them up, restore them, and keep their keys.
 
-Its decisions are confirmed, but nothing in it is built yet: the kernel's tests use a store that keeps facts in memory. The measurements come from a prototype of this store under the kernel, on an NVMe SSD (Samsung 980) under Windows 11. **The example world** is the core's: 1 000 recorders with 20 channels each, 88 000 facts, of which 67 000 are kept. **The larger world** has ten times as many of each.
+Its decisions are confirmed, and the store is built, with the tests of [Testing the laws](#testing-the-laws) in `Strom.Sqlite.Tests`. The measurements come from a prototype of this store under the kernel, on an NVMe SSD (Samsung 980) under Windows 11. **The example world** is the core's: 1 000 recorders with 20 channels each, 88 000 facts, of which 67 000 are kept. **The larger world** has ten times as many of each.
 
 ### How to read it
 
@@ -24,7 +24,7 @@ As in the core: the numbered statements (P1, P2, ...) are the laws, and the text
 |---|---|---|
 | `Facts` | Each cell that holds a fact | `Node`, the node's id as 16 bytes (W5); `Property`, the name; `Key`, the key, or `''` where there is none, which no key can be; `Json`, or `NULL` for nothing; `Sealed`, a sealed secret (P5). Keyed by `(Node, Property, Key)`, without a rowid. |
 | `Commits` | Each commit kept | `Number`; `Time`, as W7 writes a `DateTimeOffset`, in UTC, so that times sort as text; `Account`, or `NULL` for the server itself; `AsServer`; `Action` and `ActionNode`, the action whose handler made it and the node it was invoked on. Keyed by `Number`, with an index on `Time`. |
-| `Changes` | Each cell that a kept commit wrote or took out | `Number`, `Node`, `Property` and `Key` as in `Facts`; `Before` and `After`, what the cell held, as JSON (P4). Keyed by `(Number, Node, Property, Key)`, with an index on `Node`. |
+| `Changes` | Each cell that a kept commit wrote or took out | `Number`, `Node`, `Property` and `Key` as in `Facts`; `Before` and `After`, what the cell held, as JSON (P4). Keyed by `(Number, Node, Property, Key)`, without a rowid, and with an index on `Node`. |
 | `Store` | Each value of the store's own | The number of the last commit kept, and a check value for each key (P6). Keyed by `Name`. |
 
 The layout's version is in `PRAGMA user_version`. Every connection sets:
@@ -41,6 +41,7 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 |---|---|
 | `OpenAsync(path, keys, forgetLost)` | Takes the file (P1), creates it or brings its layout up (P2), and checks the keys (P6). The program that starts the server then gives it to `new Server(store)`. |
 | `LoadAsync`, `SaveAsync` | The core's `IStore` (P3) |
+| `Lost` | The facts given as nothing since the store was opened, as their secrets are lost (P5, P6). The program that starts the server reports them. |
 | `BackupAsync(path)` | A copy (P8), which the program that runs the server makes now and then |
 | `DisposeAsync()` | Lets the file go |
 
@@ -121,21 +122,28 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 
 ## Testing the laws
 
-When the store is built, it is tested against the statements, like the kernel:
+The store is tested against the statements, like the kernel, in `Strom.Sqlite.Tests`:
 
 | Test | Checks |
 |---|---|
 | A server in another process commits without pause, and is killed at random moments, hundreds of times. | After each start, every commit whose answer came back is there, whole and with its record, none that was refused is, and numbers go on from the last one kept (P3, P4) |
 | The disk fails at random points of a transaction: before it ends, while it ends, and after. | A commit that its caller was told had not happened is not there after the start, unless the disk had it, and then no commit after it was kept (P3) |
 | Random commits of every shape (values, secrets, nothing, deletes, elements taken out) are kept, and the server starts again. | The world is the one before, but for `Memory` (P3, P5) |
+| Commits are made for an account, by the server, by an action that acts as the server, by a delete and by forgetting a module, of values and of secrets, also of a property that has become a secret. | Each record says who made the commit, when, by which action on which node, and what each cell held before and after, with `true` where a secret was set, and no old value where the store was not told one (P4) |
 | Random secrets are written, changed and cleared, and the file, its write-ahead log and a backup are searched byte by byte. | No secret is in any of them in clear, the records included (P4, P5) |
 | A sealed value is changed in the file, or copied to another cell. | It is given as nothing, and its cell is reported; the others open (P5) |
-| The server starts with a new key and the old one, then with the new one alone, then with another one. | The first start seals everything again with the new key, the second starts, and the third does not, before any fact is given (P6) |
-| A file of each older layout is opened, and one of a newer layout. | The older ones are brought up, with their facts as they were; the newer one is refused (P2) |
+| A server starts without the module of a secret, commits, and starts again with it. | The secret is given open, stays sealed on disk as it was, and opens again (P5) |
+| The server starts with a new key and the old one, then with the new one alone, then with another one. | The first start seals everything again with the new key, the second starts, and the third does not, before any fact is given, nor does one without a key of 256 bits (P6) |
+| The server starts with `forgetLost`, without the key that sealed its secrets. | What that key sealed is given as nothing and reported, with no commit and no record, and the next start does not need the key (P6) |
+| A key's check value is changed in the file. | The key is as missing: the start fails, and with `forgetLost` what it sealed is nothing, and its next secret gives it a check value again (P6) |
+| A file is created, one of a newer layout is opened, and, once there are older layouts, a file of each. | The new file has the layout, the newer one is refused, and the older ones are brought up, with their facts as they were (P2) |
 | A backup is made while commits go on, and restored. | It holds exactly the commits up to one number, each whole, and no free pages (P8) |
 | Nodes are deleted, the write-ahead log is checkpointed, and the file is searched byte by byte. | What was taken out is in no page but those of records (P7) |
 | A second server opens the file. | It does not start (P1) |
-| The example world and the larger one are kept, and the server starts. | The times of a start and of a commit, as this document states them |
+| The example world and the larger one are kept, and the server starts. | A start and a commit take at most four times what this document states, and a fact and a change in the log within 15 % of the room it states |
+| Statements are taken out of the store, one at a time. | At least one test fails for each, but for those that guard against what no test here brings about |
+
+Of 83 statements taken out of the store or changed, one at a time, each made at least one test fail but eight. Three did nothing that anyone could see, and are no longer in the store. Five guard against what no test here brings about: another build of SQLite, whose default may not be `synchronous = FULL`; a power failure just after `BackupAsync` returns, which is why it flushes the copy to the disk; and keys left in memory until the garbage collector frees them.
 
 ---
 

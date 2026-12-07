@@ -581,7 +581,7 @@ The kernel is tested against the statements themselves, with random commits, bes
 
 The laws were first tried in this way in a small model, and changed where they failed. The kernel in `Strom` passes the same tests, in `Strom.Tests`. Of 140 statements taken out of it or changed, one at a time, each made at least one test fail but five, which did nothing that anyone could see; they are no longer in the kernel.
 
-**Not tested yet** is a database: an `IStore` that keeps the facts in memory stands in for it. The network is not in the core.
+The kernel's tests use an `IStore` that keeps the facts in memory. The database is tested with [Persistence](strom_persistence.md#testing-the-laws)'s store, in `Strom.Sqlite.Tests`. The network is not in the core.
 
 ---
 
