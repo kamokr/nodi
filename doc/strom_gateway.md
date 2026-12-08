@@ -4,11 +4,11 @@
 
 The Gateway is the component of the server that clients connect to. It serves three HTTPS endpoints: one to sign in, one for health checks, and one that opens a WebSocket connection. Over a connection, a client follows its account's view, searches it, writes, asks for forms and invokes actions, as the core describes under [What a client can do](strom_core_reference.md#what-a-client-can-do). The Gateway authorizes nothing itself. It hands every request to the kernel for the connection's account, so access control stays in the views, scopes and actions of the core.
 
-This document specifies the endpoints, how a connection is authenticated and kept, the messages and their JSON, the limits for each connection, the records that the Gateway makes for the audit log, and the .NET client library, `Strom.Client`. It uses [values and names](strom_values_and_names.md) for the JSON of ids, names, values and facts, and [Sign-in](strom_sign_in.md) for passwords and tokens. No law of the core changes, but the kernel's API changes in two places: a follower follows a list of parts, each with its own depth and properties (G5), and the kernel gets a public way in for JSON from clients, which reads it strictly (G9).
+This document specifies the endpoints, how a connection is authenticated and kept, the messages and their JSON, the limits for each connection, the records that the Gateway makes for the audit log, and the .NET client library, `Strom.Client`. It uses [values and names](strom_values_and_names.md) for the JSON of ids, names, values and facts, and [Sign-in](strom_sign_in.md) for passwords and tokens. No law of the core changes. The Gateway and `Strom.Client` use only the kernel's public API, as the [core](strom_core_reference.md) and Sign-in describe it. Among other things, a follower follows a list of parts, each with its own depth and properties (G5), and the kernel takes the names and JSON that clients send, and deserializes them strictly (G9).
 
 It is written for those who build the Gateway and `Strom.Client`; for authors of clients in other languages, who use the messages directly; and for those who run servers and configure TLS, proxies and limits.
 
-Its decisions are confirmed (2026-12-08), and nothing of it is built yet. The sizes and times of first messages were measured with the kernel, built for release, in the core's example world, with .NET 10 on an AMD Ryzen 5 5500.
+Its decisions are confirmed (2026-12-08). It is built, in `Strom.Gateway` and `Strom.Client`, and its laws are checked by the tests in `Strom.Gateway.Tests`. The sizes and times of first messages were measured with the kernel, built for release, in the core's example world, with .NET 10 on an AMD Ryzen 5 5500.
 
 ### How to read it
 
@@ -18,13 +18,13 @@ As in the core, the numbered statements (G1, G2, ...) are the laws, and the text
 
 ## Endpoints
 
-**G1.** The Gateway serves its endpoints only over HTTPS, and connections only as secure WebSockets (`wss://`), because passwords and tokens cross them. Behind a reverse proxy that terminates TLS, the Gateway accepts plain HTTP, but only from that proxy, which the Gateway's settings name as trusted.
+**G1.** The Gateway serves its endpoints only over HTTPS, and connections only as secure WebSockets (`wss://`), because passwords and tokens cross them. Behind a reverse proxy that terminates TLS, the Gateway accepts plain HTTP, but only from that proxy, which the Gateway's settings name as trusted. It answers every other request over plain HTTP with 403.
 
 | Endpoint | Purpose |
 |---|---|
 | `POST /sign-in` | Exchanges a login and a password for a token (Sign-in's L2). Needs no authentication. |
 | `GET /health` | Returns 200 while the server admits clients, and 503 before then and while it stops. Needs no authentication, so that load balancers and service managers can call it. |
-| `GET /connect` | Upgrades the request to a WebSocket. The Gateway accepts every upgrade; the first message authenticates the connection (G3). |
+| `GET /connect` | Upgrades the request to a WebSocket. A request that is not an upgrade gets 400. While the server admits clients, the Gateway accepts every upgrade, and the first message authenticates the connection (G3); before then and while the server stops, it answers 503. |
 
 The body of `POST /sign-in` is a JSON object with exactly two members, the strings `login` and `password`, and takes at most 16 KiB. The Gateway hands the attempt to the kernel (`engine.SignInAsync`) with the client's IP address (G2), and answers:
 
@@ -37,7 +37,7 @@ The body of `POST /sign-in` is a JSON object with exactly two members, the strin
 | 429 | A refusal: `Strom.Throttled`, and a `Retry-After` header | A count refuses the attempt (L5). |
 | 503 | A refusal: `Strom.Busy`, and a `Retry-After` header | 100 attempts wait to be hashed (L6). |
 
-**G2.** The **client's IP address** is the remote address of the TCP connection. If that address belongs to a reverse proxy that the Gateway's settings name as trusted, the Gateway reads `X-Forwarded-For` from the right and skips the addresses of trusted proxies: the first address that does not belong to one, or else the leftmost, is the client's. Each proxy appends the address from which it received the request, and entries further left may have been written by the client itself. The Gateway ignores `X-Forwarded-For` on all other connections. Sign-in counts failures by this address (L5), and records hold it (L7, G12).
+**G2.** The **client's IP address** is the remote address of the TCP connection. If that address belongs to a reverse proxy that the Gateway's settings name as trusted, the Gateway reads `X-Forwarded-For` from the right and skips the addresses of trusted proxies: the first address that does not belong to one, or else the leftmost, is the client's. If an entry is not an IP address, the Gateway stops there, and the client's address is the entry to its right, or the remote address if there is none. An entry may carry a port, which the Gateway ignores. Each proxy appends the address from which it received the request, and entries further left may have been written by the client itself. The Gateway ignores `X-Forwarded-For` on all other connections. Sign-in counts failures by this address (L5), and records hold it (L7, G12).
 
 ### What follows
 
@@ -49,16 +49,16 @@ The body of `POST /sign-in` is a JSON object with exactly two members, the strin
 
 ## Connections
 
-**G3.** A client **authenticates** a connection with `hello`, which carries a token (Sign-in's L3). From then on the connection acts for the token's account: the kernel performs every request in that account's view (V1). Until `hello` has succeeded, the Gateway refuses every other request as malformed. If the token is not valid, the Gateway closes the connection with code 4401. It does the same as soon as the token is no longer valid: when the token expires, or when a commit changes the account's `Strom.Password`, disables the account, or takes the account out (N4). Before it closes a connection, the Gateway sends the answers of all requests whose outcome is known.
+**G3.** A client **authenticates** a connection with `hello`, which carries a token (Sign-in's L3). From then on the connection acts for the token's account: the kernel performs every request in that account's view (V1). Until `hello` has succeeded, the Gateway refuses every other request as malformed. If the token is not valid, the Gateway closes the connection with code 4401 instead of answering. It does the same as soon as the token is no longer valid: when the token expires, or when a commit changes the account's `Strom.Password`, disables the account, or takes the account out (N4). Before it closes a connection, the Gateway sends the answers of all requests whose outcome is known, for at most 10 seconds, and not at all when it closes with 1008 (G11).
 
 **G4.** A connection **renews** its token with `renew`. The Gateway answers with a new token of the same session (L3) and the number of seconds until it expires, and the connection acts on the new token from then on. Renewal stays within the session: when the session ends, by default 7 days after the sign-in, its last token expires, the Gateway closes the connection, and the client signs in again.
 
 ```json
 {"id": 0, "op": "hello", "protocol": 1, "token": "…"}
-{"id": 0, "protocol": 1, "account": "Efukg2CwkMQxCmpCFebUKo"}
+{"id": 0, "protocol": 1, "account": "Efukg2CwkMQxCmpCFebUKo", "expires_in": 28800}
 ```
 
-`protocol` is the version of the protocol, an integer; this document specifies version 1. The Gateway accepts its own version and the one before it, and uses the version that `hello` names for the whole connection. For any other version, it refuses `hello` as malformed and closes the connection with 4400. A client that supports several versions tries them from the newest down. A connection that has not sent `hello` within 30 seconds of the upgrade is closed with 4400 too.
+The answer gives the connection's account, and in `expires_in` the number of whole seconds until the token expires, as the answers to `POST /sign-in` and `renew` do. `protocol` is the version of the protocol, an integer; this document specifies version 1. The Gateway accepts its own version and the one before it, and uses the version that `hello` names for the whole connection. For any other version, it refuses `hello` as malformed and closes the connection with 4400. A client that supports several versions tries them from the newest down. A connection that has not sent `hello` within 30 seconds of the upgrade is closed with 4400 too.
 
 If the client offers permessage-deflate (RFC 7692) in the upgrade, the Gateway accepts it, and each side may compress its messages. Neither side compresses a message that carries a token, that is, `hello` and the answer to `renew`. A token therefore never shares a compression context with text that other users can write.
 
@@ -70,13 +70,13 @@ If the client offers permessage-deflate (RFC 7692) in the upgrade, the Gateway a
 - **Changing one's own password closes one's connections,** including the one that invoked `Strom.ChangePassword`, after its answer. The client signs in with the new password and connects again (G11). Setting another account's password closes that account's connections in the same way, which is how an administrator ends another account's sessions (Sign-in).
 - **The connections of a disabled account are closed,** because its tokens are not valid while it is disabled. If the account is enabled again before a token expires, the client can connect again with that token (Sign-in).
 - **A client reads its account's name by following its account,** which it sees through `Self` (V4). Strom 4 sent the name with `hello`.
-- **Compression makes a first message about six times smaller** (G6). Only `hello` and the answer to `renew` carry a token, so leaving them uncompressed costs nothing measurable.
+- **Compression makes a first message eight to nine times smaller** (G6). Only `hello` and the answer to `renew` carry a token, so leaving them uncompressed costs nothing measurable.
 
 ---
 
 ## Following
 
-**G5.** Each connection has one **follower** for its account (D1), and its client keeps one **copy**. The client sets what the follower follows with `follow`, which gives a list of **parts**: each is a node with a depth and a list of properties. A node is in the copy if the account sees it and it is the node of a part, or lies at most that part's depth below it. For each node in the copy, the copy holds the node's type, its parent, what the account may do there (`Strom.May`, V5), and those of its properties that the account reads (V3) and that a part covering the node lists. Each `follow` replaces the whole list of parts.
+**G5.** Each connection has one **follower** for its account (D1), and its client keeps one **copy**. The client sets what the follower follows with `follow`, which gives a list of **parts**: each is a node with a depth and a list of properties. A node is in the copy if the account sees it and it is the node of a part, or lies at most that part's depth below it. For each node in the copy, the copy holds the node's type, its parent, what the account may do there (`Strom.May`, V5), and those of its properties that the account reads (V3) and that a part covering the node lists. Each `follow` replaces the whole list of parts. Where several `follow` requests run at once, the follower takes the parts of the one that arrived last.
 
 | Field of a part | Meaning | If left out |
 |---|---|---|
@@ -116,7 +116,7 @@ A client applies a change message in three steps. It removes each node in `gone`
 - **A detail view costs only its node.** A part with depth 0 and no `properties` brings every property of one node, while the parts of the tree go on bringing only names and states.
 - **A node that two parts cover is sent once,** with the properties of both.
 - **No client reloads.** A change message is the difference from whatever the copy holds, also after the account's access has changed (D1), so there is no `resync`.
-- **A first message can be large.** In the core's example world, an account that may do everything follows the root with every property and receives 110 000 facts: 6.5 MB of JSON, or 1.05 MB deflated, which the follower computes in about 330 ms. A part for the ambit that holds the 1 000 recorders, with depth 1 and the properties `Strom.Name` and `Cctv.State`, brings them in 6 000 facts: 0.37 MB, computed in 14 to 30 ms.
+- **A first message can be large.** In the core's example world, an account that may do everything follows the root with every property and receives 110 000 facts: 6.5 MB of JSON, or 0.76 MB compressed on the connection, which the follower computes in about 330 ms. A part for the ambit that holds the 1 000 recorders, with depth 1 and the properties `Strom.Name` and `Cctv.State`, brings them in 6 000 facts: 0.37 MB, or 40 KB compressed, computed in 14 to 30 ms.
 
 ---
 
@@ -128,7 +128,7 @@ A client applies a change message in three steps. It removes each node in `gone`
 
 | `op` | Fields | Answer |
 |---|---|---|
-| `hello` | `protocol`, `token` | `protocol`, `account` (G3) |
+| `hello` | `protocol`, `token` | `protocol`, `account`, `expires_in` (G3) |
 | `follow` | `parts` | `sequence` (G5) |
 | `search` | `type`, a condition on a property, or both | `sequence`, `nodes`, `more` ([Searching](#searching)) |
 | `write` | `writes` | `sequence` ([Writing](#writing)) |
@@ -226,7 +226,7 @@ The body of a refused `POST /sign-in` has the same members, without `id`. The Ga
 | `not_now` | `Strom.TooManyRequests` | Too many requests wait on the connection (G10) |
 | `failed` | `Strom.Failed` | A handler failed, or the store failed to keep the commit ([Persistence](strom_persistence.md)). Only the server's log holds the details. |
 
-The Gateway cannot answer a message that is not valid JSON, has no `id` of the form that G7 requires, or has the `id` of a request that has not been answered, because its answer could not be told apart from another. The Gateway closes such a connection with 4400.
+The Gateway cannot answer a message that is binary, is not valid JSON, has no `id` of the form that G7 requires, or has the `id` of a request that has not been answered, because its answer could not be told apart from another. The Gateway closes such a connection with 4400.
 
 ---
 
@@ -239,7 +239,7 @@ The Gateway cannot answer a message that is not valid JSON, has no `id` of the f
 - **A misspelled member is refused, not lost.** The kernel still reads stored values leniently (the settings under W10), so that different versions of a module read each other's values. Only what clients send is read strictly.
 - **A client built for a newer version of a module** cannot send a member that the server's version does not declare. The refusal names the property.
 - **Names are compared exactly** (W1). `cctv.host` is not `Cctv.Host`, and is refused.
-- **The kernel needs a public way in for JSON that reads strictly.** It already deserializes JSON from outside (W9), but only internally, and leniently.
+- **The kernel's public way in reads strictly.** Members of `Scope`, `Reader` and `Engine` take names and JSON in place of declarations and values, and refuse what G9 refuses ([core](strom_core_reference.md#what-a-client-can-do)). The kernel still deserializes stored values leniently.
 
 ---
 
@@ -282,6 +282,8 @@ The Gateway sends a WebSocket ping frame on each connection every 15 seconds. Wh
 | 4401 | The token is not valid, or is no longer valid (G3). |
 | 4429 | The account already has 100 connections (G10). |
 
+Once the Gateway has decided to close a connection, it still reads the messages that arrive, but neither handles nor answers them. It sends its close frame after the answers that G3 requires. If the connection has not closed 10 seconds after the decision, the Gateway aborts it, and an answer that is still owed is lost, as on a lost connection. With 1008, the Gateway drops the answers that wait to be sent, because the client does not read them. A client that closes the connection itself is treated as one that lost it: the Gateway sends nothing more, and answers the client's close frame with 1000.
+
 ### What follows
 
 - **The Gateway keeps nothing for a client that is gone,** and needs no acknowledgements. A commit's number matters only within one connection, so a restart of the server needs no handling of its own, although the server gives out the numbers of commits that kept nothing again (Persistence's open question 1).
@@ -292,7 +294,7 @@ The Gateway sends a WebSocket ping frame on each connection every 15 seconds. Wh
 
 ## Records
 
-**G12.** The Gateway makes a **record** for the audit log of each `write` and `invoke` request that it hands to the kernel, refused ones included. A record holds the time at which the request arrived, the connection's account, the client's IP address (G2), the request with every secret replaced by `true`, and the outcome: the number of the commit, or the `why` and `name` of the refusal. It holds at most 64 KiB of a request that committed or whose handler ran, and at most 4 KiB of any other, so that no one can fill the audit log with requests that they have no permission for. The Gateway shortens a larger request by replacing its largest values with their sizes in bytes, one after another, until it fits. If it still does not fit, the record holds only the size of the request.
+**G12.** The Gateway makes a **record** for the audit log of each `write` and `invoke` request that it hands to the kernel, refused ones included. A record holds the time at which the request arrived, the connection's account, the client's IP address (G2), the request with every secret, and every value of a property that no loaded module declares, replaced by `true`, and the outcome: the number of the commit, or the `why` and `name` of the refusal. It holds at most 64 KiB of a request that committed or whose handler ran, and at most 4 KiB of any other, so that no one can fill the audit log with requests that they have no permission for. The Gateway shortens a larger request by replacing its largest strings and numbers, one after another, with the sizes in bytes of their JSON as it arrived, until it fits. If it still does not fit, the record holds only the size of the request.
 
 ### What follows
 
@@ -324,8 +326,9 @@ Answer answer = await connection.InvokeAsync(recorder, Cctv.Identify);
 
 - **The copy** applies change messages in their order, and raises `Changed` after each one.
 - **The task of a request** completes after the copy has applied every change message that arrived before the answer (G8).
-- **Tokens** are renewed when half of their lifetime has passed (G4).
-- **After a lost connection,** the library connects again with the same token and follows the same parts. It keeps the old copy until the first change message arrives, and then replaces it. Requests that were running or waiting fail with `ConnectionLost`, which says that their outcome is unknown; the library never sends them again by itself. After close code 4401, it raises `SignInAgain` and stops, because only the application has the password.
+- **Tokens** are renewed halfway through the time that `expires_in` gives them, counted from the answer to `hello` or to the last `renew` (G4).
+- **A lost connection is noticed** through `ping`: the library sends one every 15 seconds, and takes the connection for lost if the answer has not come 15 seconds later (G11).
+- **After a lost connection,** the library connects again with the same token and follows the same parts: those of the accepted `follow` that arrived last (G5), because a refused one changes nothing. It keeps the old copy until the first change message arrives, and then replaces it. Requests that were running or waiting fail with `ConnectionLost`, which says that their outcome is unknown; the library never sends them again by itself. Requests that the application makes meanwhile wait for the new connection. If the Gateway refuses those parts on the new connection, for example after an upgrade that lowered a limit, the library stops, and requests fail with that refusal. After close code 4401, it raises `SignInAgain` and stops, because only the application has the password.
 
 ---
 
@@ -334,14 +337,16 @@ Answer answer = await connection.InvokeAsync(recorder, Cctv.Identify);
 | Test | Checks |
 |---|---|
 | Clients follow parts that change at random, while random commits change the world and the accounts' access, over connections that are slow at random. | After each change message, the copy is the account's view at the message's commit, as far as the parts reach (G5, G6) |
+| `follow` requests sent at once, so that they run at once. | The follower takes the parts of the one that arrived last (G5) |
 | Clients write and invoke, also where a commit makes no difference to their copies, and read their copies when the answers arrive. | The copy has reached the commit that the answer names, and every answer arrives (G8) |
 | Requests with unknown fields, unknown or repeated members in values, misspelled names, and values of the wrong type. | Each is refused as G9 says, and nothing is written |
 | Tokens expire, and passwords are set and changed, accounts disabled and deleted, while connections are open. | Each affected connection is closed with 4401 after the answers that it was owed, and no other connection is closed (G3) |
 | `hello` with every protocol version, and connections that send no `hello`. | The versions that G3 accepts are used; the others, and 30 seconds without `hello`, close the connection with 4400 |
 | Connections drop at random moments while requests run, and the clients connect again. | Each new copy is the view, and each request committed as a whole or not at all (G11) |
-| Requests beyond each limit; a client that does not read its answers. | They are refused, or the connection is closed, as G10 says, and `ping` and `cancel` are still handled |
-| Writes and invocations, refused and committed, with secrets, and with requests larger than 4 KiB and 64 KiB. | Each has one record, with the address, no secret, and no more of the request than G12 allows |
-| Connections through trusted and untrusted proxies, with `X-Forwarded-For`. | The client's address is the one that G2 defines |
+| Connections are closed while requests run and messages arrive, and clients close connections themselves. | The answers that G3 requires come before the close frame, within 10 seconds; what arrives after the decision is not handled; after a client's close frame, the Gateway sends only its reply, 1000 (G11) |
+| Requests beyond each limit; a client that does not read its answers. | They are refused, or the connection is closed, as G10 says, and `ping` and `cancel` are still handled. After 1008, no answer is sent that waited or came later (G11) |
+| Writes and invocations, refused and committed, with secrets, and with requests larger than 4 KiB and 64 KiB; forms, refused and not. | Each write and invocation has one record, with the address, no secret, and no more of the request than G12 allows; a form has none |
+| Connections through trusted and untrusted proxies, with `X-Forwarded-For`, and over plain HTTP. | The client's address is the one that G2 defines, and plain HTTP is served only to trusted proxies (G1) |
 | Sign-ins of every kind that L2, L5 and L6 distinguish, through `POST /sign-in`. | The statuses and bodies in the table under G1 |
 | First messages in the example world are measured. | Their sizes are within 15 % of what this document states, and their times at most three times |
 | Statements are taken out of the Gateway, one at a time. | At least one test fails for each, except for guards against what no test here brings about |
@@ -364,7 +369,7 @@ All are confirmed (2026-12-08). Those that keep what Strom 4 decided say so.
 | **A client chooses the id of every node it creates** (`create` requires `node`). | A creation that is sent again is recognized by its id (N1). | Every client generates random ids (W6). |
 | **`expires_in` and `retry_after` count whole seconds,** as in Strom 4. | They count from when the answer arrives, so the clocks of client and server need not agree. | A client that needs a point in time adds the seconds to its own clock. |
 | **Records of writes and invocations** (G12), with at most 64 KiB of a request that committed or whose handler ran, and 4 KiB of any other, as in Strom 4. | The record of a commit holds everything that it changed (P4). The record of the request adds who asked, from where, with which arguments, and the refusals. | A large request is recorded only in part. |
-| **Compression, except for messages that carry a token** (G3). | A first message becomes about six times smaller. A token that never passes through the compressor cannot be inferred from the sizes of compressed messages. | CPU time on both sides. |
+| **Compression, except for messages that carry a token** (G3). | A first message becomes eight to nine times smaller. A token that never passes through the compressor cannot be inferred from the sizes of compressed messages. | CPU time on both sides. |
 | **Limits for each connection:** those of Strom 4, and limits on the writes and parts in one request (G10). | Memory and time stay bounded, and a busy connection is never taken for a dead one. | All are settings. |
 
 ---
@@ -394,7 +399,7 @@ All are confirmed (2026-12-08). Those that keep what Strom 4 decided say so.
 | `POST /login` | `POST /sign-in` (G1) |
 | `GET /health` | The same |
 | `GET /ws`, with the token in the `Authorization` header or the `access_token` query parameter | `GET /connect`, with the token in `hello` (G3) |
-| `hello` with the protocol version, answered with the user's id and name | `hello` with the protocol version and the token, answered with the account's id; the client reads the name by following its account (G3) |
+| `hello` with the protocol version, answered with the user's id and name | `hello` with the protocol version and the token, answered with the account's id and when the token expires; the client reads the name by following its account (G3) |
 | No `hello` within 30 seconds closes the connection | The same (G3) |
 | Request ids: integers, or strings of 1 to 64 characters | Integers (G7) |
 | `getNode`, `getNodes`, `getChildren` with pages, `getProperties` | `follow` (G5) |

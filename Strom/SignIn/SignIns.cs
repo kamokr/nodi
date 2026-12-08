@@ -69,7 +69,12 @@ internal sealed class SignIns
     // ---- tokens ----
 
     /// <returns>Null: the token is not valid.</returns>
-    public Uuid? AccountOf(string token) => Valid(token, _engine.Time.GetUtcNow())?.Account;
+    public Uuid? AccountOf(string token, out DateTimeOffset expires)
+    {
+        var valid = Valid(token, _engine.Time.GetUtcNow());
+        expires = valid is { } v ? DateTimeOffset.FromUnixTimeSeconds(v.Expires) : default;
+        return valid?.Account;
+    }
 
     /// <returns>Null: the token is not valid.</returns>
     public SignedIn? Renew(string token)
@@ -92,7 +97,7 @@ internal sealed class SignIns
         return new(Base64Url.EncodeToString(bytes), DateTimeOffset.FromUnixTimeSeconds(expires));
     }
 
-    private (Uuid Account, string Hash, long SignedIn)? Valid(string token, DateTimeOffset now)
+    private (Uuid Account, string Hash, long SignedIn, long Expires)? Valid(string token, DateTimeOffset now)
     {
         Span<byte> bytes = stackalloc byte[TokenBytes], signature = stackalloc byte[32];
         if (Base64Url.DecodeFromChars(token, bytes, out _, out var written) != OperationStatus.Done || written != TokenBytes)
@@ -101,8 +106,9 @@ internal sealed class SignIns
         if (_engine.Read().Find(account) is not { } node || !node.Get(Core.Enabled) || node.Get(Core.Password)?.Value is not { } hash)
             return null;
         Sign(bytes, hash, signature);
-        return CryptographicOperations.FixedTimeEquals(signature, bytes[SignedBytes..]) && now.ToUnixTimeSeconds() < BinaryPrimitives.ReadInt64BigEndian(bytes[25..])
-            ? (account, hash, BinaryPrimitives.ReadInt64BigEndian(bytes[17..]))
+        var expires = BinaryPrimitives.ReadInt64BigEndian(bytes[25..]);
+        return CryptographicOperations.FixedTimeEquals(signature, bytes[SignedBytes..]) && now.ToUnixTimeSeconds() < expires
+            ? (account, hash, BinaryPrimitives.ReadInt64BigEndian(bytes[17..]), expires)
             : null;
     }
 

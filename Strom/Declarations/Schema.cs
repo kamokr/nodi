@@ -9,6 +9,8 @@ public sealed class Schema
     private readonly Dictionary<string, Members> _types = [];      // by the name, as the fact Strom.Type holds it
     private readonly Dictionary<string, Property> _properties = [];
     private readonly Dictionary<string, Permission> _permissions;
+    private readonly Dictionary<string, NodeAction> _actions = [];
+    private readonly Dictionary<string, Signal> _signals = [];
 
     private Schema(IReadOnlyList<Module> modules, IReadOnlyList<NotLoaded> notLoaded)
     {
@@ -19,6 +21,10 @@ public sealed class Schema
             _types.Add(members.TypeJson, members);
             foreach (var property in members.Properties)
                 _properties.TryAdd(property.Name, property);
+            foreach (var action in members.Actions)
+                _actions.TryAdd(action.Name, action);
+            foreach (var signal in members.Signals)
+                _signals.TryAdd(signal.Name, signal);
         }
         _permissions = modules.SelectMany(m => m.Permissions).Append(Permission.Self).ToDictionary(p => p.Name);
         References = [.. _properties.Values.Where(p => p is IReference).Select(p => p.Name)];
@@ -46,6 +52,17 @@ public sealed class Schema
         return new Schema(fit, notLoaded);
     }
 
+    // ---- by name: what clients send and are sent names, as text ----
+
+    public NodeType? FindType(string name) => FindMembers(name)?.Type;
+
+    /// <summary>The property as one of the types has it: its shape and its type of value are the same everywhere (W2).</summary>
+    public Property? FindProperty(string name) => _properties.GetValueOrDefault(name);
+
+    public NodeAction? FindAction(string name) => _actions.GetValueOrDefault(name);
+    public Signal? FindSignal(string name) => _signals.GetValueOrDefault(name);
+    public Permission? FindPermission(string name) => _permissions.GetValueOrDefault(name);
+
     // ---- for the kernel ----
 
     internal IReadOnlyCollection<Members> Types => _types.Values;
@@ -57,12 +74,8 @@ public sealed class Schema
     internal IReadOnlyList<string> Essentials { get; }
 
     internal Members? Find(NodeFacts? node) => node?.TypeJson is { } type ? _types.GetValueOrDefault(type) : null;
-    internal Members? Find(NodeType type) => _types.GetValueOrDefault($"\"{type.Name}\"");
-
-    /// <summary>The property as one of the types has it: its shape and its type of value are the same everywhere.</summary>
-    internal Property? FindProperty(string name) => _properties.GetValueOrDefault(name);
-
-    internal Permission? FindPermission(string name) => _permissions.GetValueOrDefault(name);
+    internal Members? Find(NodeType type) => FindMembers(type.Name);
+    internal Members? FindMembers(string type) => _types.GetValueOrDefault($"\"{type}\"");
 
     /// <summary>V2 and V5: what each permission does on which types.</summary>
     private void FindMeanings()

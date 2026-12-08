@@ -1,241 +1,260 @@
-using System.Collections.Immutable;
-using System.Globalization;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using static Strom.Tests.Cctv;
 using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-internal sealed record Place(string City, ImmutableArray<int> Floors);
-
-internal sealed record Address(string HostName, int? Port, Place? Location, ImmutableArray<Place> Others);
-
-internal sealed record Tree(string Label, ImmutableArray<Tree> Children);
-
-/// <summary>A record as it is after it got <see cref="Floor"/>, which has a default.</summary>
-internal sealed record Spot(string City, int? Floor = null);
-
-internal enum Kind { Off, OnMotion, IPCamera, Level2 }
-
-/// <summary>How values are written as JSON (W7 to W10 of the document on values and names).</summary>
+/// <summary>Names and JSON from outside the server: names as the loaded modules declare them, values read strictly (W9, and the Gateway's G9).</summary>
 [TestClass]
 public sealed class JsonTests
 {
-    private const string Integer = @"\A-?\d+\z", Real = @"\A-?\d+(\.\d+)?(E[+-]\d+)?\z";
-    private static readonly string[] Pieces = ["a", "Z", "0", " ", "\"", "\\", "/", "\n", "\t", "\0", "\u001f", "\u007f", "é", "ß", "中", "😀", "<", ">", "&", "+", "'", "\u2028", "\uFEFF"];
-    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+    private static readonly Property<Tag> Place = new("Probe.Place");
+    private static readonly Refs<int> Positions = new("Probe.Positions") { To = () => [Channel] };
+    private static readonly NodeType Thing = new("Probe.Thing") { Under = () => [Core.Ambit], Manage = Management, Read = LiveView, Properties = [Core.Name, Place, Positions] };
+    private static readonly Module Probe = new("Probe") { Types = [Thing] };
 
-    /// <summary>The two halves of 😀, and U+FFFD, which .NET writes in place of a half that stands alone.</summary>
-    private const char High = (char)0xD83D, Low = (char)0xDE00, Replacement = (char)0xFFFD;
+    private static readonly string A1 = Id("a1").ToString(), A2 = Id("a2").ToString(), B1 = Id("b1").ToString();
 
-    /// <summary>Strings in which a half of a surrogate pair stands alone.</summary>
-    private static readonly string[] Halves = [$"a{High}", $"{Low}b", $"{Low}{High}", $"{High}{High}{Low}", High.ToString()];
-
-    [TestMethod]
-    public void Each_type_of_value_is_written_as_the_table_says()
-    {
-        Assert.AreEqual("\"Gate\"", Json("Gate"));
-        Assert.AreEqual("true", Json(true));
-        Assert.AreEqual("8000", Json(8000));
-        Assert.AreEqual("0.5", Json(0.5));
-        Assert.AreEqual("\"2026-12-04\"", Json(new DateOnly(2026, 12, 4)));
-        Assert.AreEqual("\"14:30:00\"", Json(new TimeOnly(14, 30)));
-        Assert.AreEqual("\"2026-12-04T14:30:00+01:00\"", Json(new DateTimeOffset(2026, 12, 4, 14, 30, 0, TimeSpan.FromHours(1))));
-        Assert.AreEqual("\"1.02:03:04.5000000\"", Json(new TimeSpan(1, 2, 3, 4, 500)));
-        Assert.AreEqual("\"on_motion\"", Json(Kind.OnMotion));
-        Assert.AreEqual("\"ip_camera\"", Json(Kind.IPCamera));
-        Assert.AreEqual("\"Kc4bQK5MSCtgUjvi7aqpak\"", Json(Core.RootId));
-        Assert.AreEqual("\"x\"", Json(new Secret("x")));
-        Assert.AreEqual("""{"host_name":"10.0.0.8","port":null,"location":null,"others":[]}""", Json(new Address("10.0.0.8", null, null, [])));
-        Assert.AreEqual("""["a","b"]""", Json(ImmutableArray.Create("a", "b")));
-
-        Assert.AreEqual("\"é<>&'+\"", Json("é<>&'+"));                // never put into HTML
-        Assert.AreEqual("\"\\\"\\\\\\n\"", Json("\"\\\n"));           // what JSON needs
-        Assert.AreEqual("\"\\uD83D\\uDE00\"", Json("😀"));            // outside the Basic Multilingual Plane
-        Assert.AreEqual("1.0", Json(1.0m));
-        Assert.AreEqual("1.00", Json(1.00m));                          // a decimal keeps its scale
-        Assert.AreEqual("Strom.NoValue", Assert.ThrowsExactly<Refused>(() => Json(double.NaN)).Name);   // W10
-        Assert.AreEqual("Strom.NoValue", Assert.ThrowsExactly<Refused>(() => Json(double.PositiveInfinity)).Name);
-    }
+    private static Task<TestServer> StartAsync() => TestServer.StartAsync(s => s.Load(Probe));
 
     [TestMethod]
-    public void A_value_written_read_and_written_again_has_the_same_JSON()
+    public async Task Names_and_JSON_write_what_descriptors_and_values_write()
     {
-        Each(Text);
-        Each(r => r.Next(2) == 0, @"\A(true|false)\z");
-        Each(r => (byte)r.Next(256), Integer);
-        Each(r => (sbyte)r.Next(-128, 128), Integer);
-        Each(r => (short)r.Next(short.MinValue, short.MaxValue + 1), Integer);
-        Each(r => (ushort)r.Next(ushort.MaxValue + 1), Integer);
-        Each(r => r.Next(int.MinValue, int.MaxValue), Integer);
-        Each(r => (uint)r.NextInt64(uint.MaxValue + 1L), Integer);
-        Each(r => r.NextInt64(long.MinValue, long.MaxValue), Integer);
-        Each(r => (ulong)r.NextInt64(long.MinValue, long.MaxValue), Integer);
-        Each(r => new decimal(r.Next(), r.Next(), r.Next(), r.Next(2) == 0, (byte)r.Next(29)), @"\A-?\d+(\.\d+)?\z");
-        Each(AnyDouble, Real);
-        Each(r => Until(() => BitConverter.Int32BitsToSingle(r.Next(int.MinValue, int.MaxValue)), float.IsFinite), Real);
-        Each(r => DateOnly.FromDayNumber(r.Next(DateOnly.MaxValue.DayNumber + 1)), @"\A""\d{4}-\d{2}-\d{2}""\z");
-        Each(r => new TimeOnly(r.Next(2) == 0 ? r.NextInt64(TimeOnly.MaxValue.Ticks + 1) : TimeSpan.TicksPerSecond * r.Next(86_400)), @"\A""\d{2}:\d{2}:\d{2}(\.\d+)?""\z");
-        Each(r => new DateTimeOffset(r.NextInt64(DateTime.MinValue.Ticks + TimeSpan.TicksPerDay, DateTime.MaxValue.Ticks - TimeSpan.TicksPerDay), TimeSpan.FromMinutes(r.Next(-14 * 60, 14 * 60 + 1))),
-            @"\A""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})""\z");
-        Each(r => new TimeSpan(r.NextInt64(long.MinValue, long.MaxValue)), @"\A""-?(\d+\.)?\d{2}:\d{2}:\d{2}(\.\d{7})?""\z");
-        Each(r => (Kind)r.Next(4), @"\A""[a-z][a-z0-9_]*""\z");
-        Each(AnyId, @"\A""[1-9A-HJ-NP-Za-km-z]{22}""\z");
-        Each(r => new Secret(Text(r)));
-        Each(AnyAddress);
-        Each(r => AnyTree(r, 3));
-        Each(r => ImmutableArray.CreateRange(Enumerable.Range(0, r.Next(5)).Select(_ => Text(r))));
-        Each(r => ImmutableArray.CreateRange(Enumerable.Range(0, r.Next(4)).Select(_ => AnyAddress(r))));
+        var (typed, named) = (await StartAsync(), await StartAsync());
+        await typed.Do("boss", s =>
+        {
+            s.Create(Thing, Id("A"), v => v.Set(Core.Name, "t").Set(Place, new Tag("north")).Put(Positions, Id("a1"), 1).Put(Positions, Id("a2"), 2), Id("t"));
+            s.Create(Thing, Id("B"), v => v.Set(Core.Name, "u").Set(Place, null), Id("u"));
+            s.Create(Group, Id("A"), v => v.Set(Core.Name, "g").Put(Channels, Id("a2")).Put(Channels, Id("a1")), Id("g"));
+            s.Set(Id("ra"), Host, "h");
+            s.Set(Id("ra"), Port, 8001);
+            s.Clear(Id("rb"), Port);
+            s.Put(Id("ra"), Core.Tags, "Entrance", new Tag("x"));
+            s.Put(Id("ga"), Channels, Id("b1"), before: Id("a1"));
+            s.Remove(Id("ga"), Channels, Id("a2"));
+            s.Set(Id("ra"), Password, new Secret("pw"));
+            s.Set(Id("a1"), Core.Name, "Gate");
+        });
+        await named.Do("boss", s =>
+        {
+            s.Create("Probe.Thing", Id("A"), $$$"""{"Strom.Name": "t", "Probe.Place": {"value": "north", "description": null}, "Probe.Positions": {"{{{A1}}}": 1, "{{{A2}}}": 2}}""", Id("t"));
+            s.Create("Probe.Thing", Id("B"), """{"Strom.Name": "u", "Probe.Place": null}""", Id("u"));
+            s.Create("Cctv.Group", Id("A"), $$"""{"Cctv.Channels": ["{{A2}}", "{{A1}}"], "Strom.Name": "g"}""", Id("g"));
+            s.Set(Id("ra"), "Cctv.Host", "\"h\"");
+            s.Set(Id("ra"), "Cctv.Port", "8001");
+            s.Set(Id("rb"), "Cctv.Port", null);
+            s.Put(Id("ra"), "Strom.Tags", "Entrance", """{"value": "x"}""");
+            s.Put(Id("ga"), "Cctv.Channels", B1, null, before: Id("a1"));
+            s.Remove(Id("ga"), "Cctv.Channels", A2);
+            s.Set(Id("ra"), "Cctv.Password", "\"pw\"");
+            s.Set(Id("a1"), "Strom.Name", "\"Gate\"");
+        });
+        var (one, other) = (Randomly.Fresh(typed.Engine, null, [new Part(Core.RootId)]), Randomly.Fresh(named.Engine, null, [new Part(Core.RootId)]));
+        Assert.IsTrue(one.SetEquals(other), Randomly.Difference(one, other));
+        Assert.AreEqual("b1 a1", Names(named.Read().Get(Id("ga")).Get(Channels)));
     }
 
     [TestMethod]
-    public void JSON_from_outside_is_kept_as_the_JSON_Strom_writes_for_its_value_or_refused()
+    public async Task What_comes_from_outside_is_read_strictly_and_refused_before_anything_is_written()
     {
-        Outside(AnyAddress);
-        Outside(r => AnyTree(r, 3));
-        Outside(Text);
-        Outside(r => (Kind)r.Next(4));
-
-        var (real, random) = (new Property<double>("X.Real"), new Random(3));
-        for (var i = 0; i < 1_000; i++)
+        var t = await StartAsync();
+        var (sequence, id) = (t.Engine.Sequence, Uuid.NewRandom().ToString());
+        (string Name, string? Text, Action<Scope> Work)[] cases =
+        [
+            ("Strom.NoValue", null, s => s.Set(Id("ra"), "Cctv.Port", "\"8001\"")),
+            ("Strom.NoValue", null, s => s.Set(Id("ra"), "Cctv.Port", "8001.5")),
+            ("Strom.NoValue", null, s => s.Set(Id("ra"), "Cctv.Port", "null")),
+            ("Strom.NoValue", null, s => s.Put(Id("ra"), "Strom.Tags", "E", """{"value": "x", "colour": "red"}""")),
+            ("Strom.NoValue", null, s => s.Put(Id("ra"), "Strom.Tags", "E", """{"value": "x", "value": "y"}""")),
+            ("Strom.NoValue", null, s => s.Put(Id("ra"), "Strom.Tags", "E", """{"Value": "x"}""")),
+            ("Strom.NoValue", null, s => s.Set(Id("ra"), "Cctv.Password", "true")),
+            ("Strom.NoValue", null, s => s.Set(Id("ra"), "Cctv.State", "1")),
+            ("Strom.NoValue", null, s => s.Create("Cctv.Recorder", Id("A"), """{"Cctv.Host": "a", "Cctv.Host": "b"}""", Uuid.Parse(id))),
+            ("Strom.NoValue", null, s => s.Create("Probe.Thing", Id("A"), """{"Strom.Name": "t", "Probe.Positions": []}""", Uuid.Parse(id))),
+            ("Strom.NoValue", null, s => s.Create("Probe.Thing", Id("A"), $$$"""{"Strom.Name": "t", "Probe.Positions": {"{{{A1}}}": "1"}}""", Uuid.Parse(id))),
+            ("Strom.NoValue", null, s => s.Create("Probe.Thing", Id("A"), """{"Strom.Name": "t", "Probe.Positions": {"a1": 1}}""", Uuid.Parse(id))),
+            ("Strom.NoValue", null, s => s.Create("Cctv.Group", Id("A"), $$"""{"Cctv.Channels": ["{{A1}}", "{{A1}}"]}""", Uuid.Parse(id))),
+            ("Strom.NoValue", null, s => s.Create("Cctv.Group", Id("A"), """{"Cctv.Channels": [1]}""", Uuid.Parse(id))),
+            ("Strom.NoValue", null, s => s.Create("Cctv.Group", Id("A"), """{"Cctv.Channels": {}}""", Uuid.Parse(id))),
+            ("Strom.NoProperty", "Cctv.Recorder has no Cctv.Hots.", s => s.Create("Cctv.Recorder", Id("A"), """{"Cctv.Hots": "a"}""", Uuid.Parse(id))),
+            ("Strom.NoProperty", "Cctv.Recorder has no Strom.Type.", s => s.Create("Cctv.Recorder", Id("A"), """{"Strom.Type": "Cctv.Recorder"}""", Uuid.Parse(id))),
+            ("Strom.NoProperty", "Cctv.Recorder has no Cctv.Hots.", s => s.Set(Id("ra"), "Cctv.Hots", "\"x\"")),
+            ("Strom.NoProperty", "Cctv.Recorder has no cctv.host.", s => s.Set(Id("ra"), "cctv.host", "\"x\"")),
+            ("Strom.NoProperty", "A node has no Cctv.Hots.", s => s.Set(Uuid.NewRandom(), "Cctv.Hots", "\"x\"")),
+            ("Strom.NoProperty", "Cctv.Recorder has no Cctv.Hots.", s => s.ExpectNothing(Id("ra"), "Cctv.Hots")),
+            ("Strom.NoType", "There is no type Cctv.Recordr.", s => s.Create("Cctv.Recordr", Id("A"), null, Uuid.Parse(id))),
+            ("Strom.NoValue", null, s => s.Set(Id("ga"), "Cctv.Channels", "[]")),
+            ("Strom.NoValue", null, s => s.Set(Id("ga"), "Cctv.Channels", null)),
+            ("Strom.NoValue", null, s => s.Put(Id("ra"), "Cctv.Host", "k", "\"v\"")),
+            ("Strom.NoValue", null, s => s.Put(Id("ga"), "Cctv.Channels", A1, "1")),
+            ("Strom.NoValue", null, s => s.Put(Id("ra"), "Strom.Tags", "E", null)),
+            ("Strom.NoValue", null, s => s.Put(Id("ra"), "Strom.Tags", "E", """{"value": "x"}""", before: Id("a1"))),
+            ("Strom.NoValue", null, s => s.Put(Id("ga"), "Cctv.Channels", "a1", null)),
+            ("Strom.NoValue", null, s => s.Put(Id("ga"), "Cctv.Channels", Uuid.Empty.ToString(), null)),
+            ("Strom.NoKey", null, s => s.Put(Id("ra"), "Strom.Tags", "", """{"value": "x"}""")),
+            ("Strom.NoValue", null, s => s.Remove(Id("ra"), "Cctv.Host", "k")),
+            ("Strom.NoValue", null, s => s.Remove(Id("ga"), "Cctv.Channels", "a1")),
+        ];
+        foreach (var ((name, text, work), i) in cases.Select((c, i) => (c, i)))
         {
-            var value = AnyDouble(random);
-            foreach (var form in new[] { value.ToString("E16", CultureInfo.InvariantCulture), value.ToString("e16", CultureInfo.InvariantCulture), $" {value.ToString("G17", CultureInfo.InvariantCulture)}\n" })
-                Assert.AreEqual(real.Hold(value).Json, real.HoldJson(form).Json, form);
+            var refused = Assert.ThrowsExactly<Refused>(() => work(t.Begin("boss")), $"case {i}: {name}");
+            Assert.AreEqual((Why.Invalid, name), (refused.Why, refused.Name), refused.Message);
+            if (text is not null)
+                Assert.AreEqual(text, refused.Problems[0].Text);
         }
-
-        var integer = new Property<int>("X.Int");
-        Assert.AreEqual("8000", integer.HoldJson(" 8000\n").Json);
-        Refuses(integer, "8000.0", "8e3", "\"8000\"", "null", "{", "true", "", "8000 8000");
-        Refuses(new Property<Kind>("X.Kind"), "1", "\"no_such\"", "null");
-        Refuses(new Property<Address>("X.Address"), """{"port":1,"location":null,"others":[]}""", """{"host_name":null,"port":1,"location":null,"others":[]}""", "[]", "null");
-        Refuses(new Property<Secret>("X.Secret"), "true", "null", "1");
-        Refuses(new Property<string>("X.Text"), [.. Halves.Select(Escaped)]);
-        Assert.AreEqual("Strom.TooLong", Assert.ThrowsExactly<Refused>(() => new Property<string>("X.Long").HoldJson($"\"{new string('x', 64 * 1024)}\"")).Name);
+        var undeclared = await t.Fails(Why.Invalid, "boss", s => s.Set(Id("ra"), "Cctv.Shown", $"\"{A1}\""));   // the commit finds that the type lacks it
+        Assert.AreEqual(("Strom.NoProperty", "Cctv.Recorder has no Cctv.Shown.", "Cctv.Shown"), (undeclared.Name, undeclared.Problems[0].Text, undeclared.Problems[0].Property));
+        Assert.AreEqual(sequence, t.Engine.Sequence);
     }
 
     [TestMethod]
-    public void A_value_whose_JSON_reads_back_as_another_is_refused_and_so_is_a_key_with_half_of_a_surrogate_pair()
+    public async Task What_a_person_saw_is_the_JSON_of_their_copy()
     {
-        var map = new Map<int>("X.Map");
-        foreach (var text in Halves)   // .NET writes such a half as U+FFFD, which reads back as another string
+        var t = await StartAsync();
+        await t.Do("tom", s =>
         {
-            NoValue(new Property<string>("X.Text"), text);
-            NoValue(new Property<Secret>("X.Secret"), new Secret(text));
-            NoValue(new Property<Address>("X.Address"), new Address("h", null, new Place(text, []), []));
-            NoValue(new Property<ImmutableArray<string>>("X.Texts"), ["a", text]);
-            Assert.AreEqual("Strom.NoKey", Assert.ThrowsExactly<Refused>(() => new Values().Put(map, text, 1)).Name, Escaped(text));
-        }
+            s.Expect(Id("ra"), "Cctv.Host", null, "\"10.0.0.A\"");
+            s.Expect(Id("ra"), "Cctv.Firmware", null, null);
+            s.Expect(Id("ra"), "Cctv.Password", null, "true");   // an account reads only that there is one
+            s.Expect(Id("ra"), "Strom.Tags", "E", null);
+            s.Expect(Id("ga"), "Cctv.Channels", A1, "true");
+            s.Expect(Id("ga"), "Cctv.Channels", B1, "false");
+            s.ExpectNothing(Id("ra"), "Cctv.Firmware");
+        });
+        await t.Do("olga", s => s.Expect(Id("ra"), "Cctv.Password", null, null));   // what she may not read is nothing for her
+        await t.Do("tom", s => s.Put(Id("ra"), Core.Tags, "E", new Tag("x")));
+        await t.Do("tom", s => s.Expect(Id("ra"), "Strom.Tags", "E", """{"value": "x"}"""));   // as it is written again
 
-        Assert.AreEqual($"\"{Replacement}\"", Json(Replacement.ToString()));   // a character of its own, written as it is
-        Assert.AreEqual(Json("😀"), Json($"{High}{Low}"));
-        Assert.HasCount(1, new Values().Put(map, $"{High}{Low}", 1).Get(map));
-
-        static void NoValue<T>(Property<T> property, T value)
+        foreach (var notSo in new Action<Scope>[]
         {
-            var refused = Assert.ThrowsExactly<Refused>(() => property.Hold(value));
-            Assert.AreEqual("Strom.NoValue", refused.Name, property.Name);
-            StringAssert.Contains(refused.Message, "would change when read back", property.Name);   // says why, unlike a value that cannot be written at all
-        }
+            s => s.Expect(Id("ra"), "Cctv.Host", null, "\"other\""),
+            s => s.Expect(Id("ra"), "Cctv.Host", null, null),
+            s => s.Expect(Id("ra"), "Cctv.Password", null, "\"device\""),
+            s => s.Expect(Id("ga"), "Cctv.Channels", A1, "false"),
+            s => s.ExpectNothing(Id("ra"), "Cctv.Host"),
+        })
+            await t.Fails(Why.Conflict, "tom", notSo);
+        foreach (var noValue in new Action<Scope>[]
+        {
+            s => s.Expect(Id("ga"), "Cctv.Channels", A1, "1"),
+            s => s.Expect(Id("ga"), "Cctv.Channels", A1, null),
+            s => s.Expect(Id("ga"), "Cctv.Channels", null, "true"),
+            s => s.Expect(Id("ra"), "Cctv.Host", "k", "\"h\""),
+            s => s.Expect(Id("ra"), "Cctv.Port", null, "\"8000\""),
+        })
+            Assert.AreEqual("Strom.NoValue", (await t.Fails(Why.Invalid, "tom", noValue)).Name);
     }
 
     [TestMethod]
-    public async Task A_kept_value_is_what_it_reads_as_whatever_form_of_its_record_wrote_it()
+    public async Task Actions_are_invoked_by_name_with_arguments_as_values_objects()
     {
-        var spot = new Property<Spot>("X.Spot");
-        var type = new NodeType("X.Thing") { Under = () => [Core.Ambit], Read = LiveView, Manage = LiveView, Properties = [spot] };
-        var t = await StartAsync(s => s.Load(new Module("X") { Types = [type] }));
-        await t.Do("olga", s => s.Create(type, Id("A"), v => v.Set(spot, new Spot("Prague")), Id("x")));
-        foreach (var kept in new[] { """{"city":"Prague"}""", """{"city":"Prague","floor":null,"zoom":2}""" })   // before the record had Floor, and after it got Zoom
+        var t = await StartAsync();
+        var (boss, ra) = (Id("boss"), Id("ra"));
+        var answer = await t.Engine.InvokeAsync(boss, ra, "Cctv.Export", $$"""{"Cctv.Exported": ["{{A1}}", "{{A2}}"]}""");
+        Assert.AreEqual("""{"Cctv.Count":2}""", answer.Results.ToJson());
+
+        foreach (var (name, text, call) in new (string, string?, Func<Task>)[]
         {
-            t.Store.Keep(new Fact(Id("x"), spot.Name, null, kept));
-            var again = await t.RestartAsync();
-            var sequence = again.Engine.Sequence;
-            await again.Do("olga", s => { s.Expect(Id("x"), spot, new Spot("Prague")); s.Set(Id("x"), spot, new Spot("Prague")); });
-            Assert.AreEqual(sequence, again.Engine.Sequence, kept);   // nothing has changed
-            Assert.AreEqual(kept, Kept(again));
-            await again.Do("olga", s => s.Set(Id("x"), spot, new Spot("Brno")));
-            Assert.AreEqual("""{"city":"Brno","floor":null}""", Kept(again));
+            ("Strom.NoAction", "Cctv.Recorder has no Cctv.Exprt.", () => t.Engine.InvokeAsync(boss, ra, "Cctv.Exprt", null)),
+            ("Strom.NoAction", "Cctv.Recorder has no Cctv.Move.", () => t.Engine.InvokeAsync(boss, ra, "Cctv.Move", null)),
+            ("Strom.NotFound", null, () => t.Engine.InvokeAsync(boss, Uuid.NewRandom(), "Cctv.Export", null)),
+            ("Strom.NotFound", null, () => t.Engine.InvokeAsync(Id("olga"), Id("rb"), "Cctv.Exprt", null)),
+            ("Strom.NoProperty", "Cctv.Export has no Cctv.Count.", () => t.Engine.InvokeAsync(boss, ra, "Cctv.Export", """{"Cctv.Count": 1}""")),
+            ("Strom.NoValue", null, () => t.Engine.InvokeAsync(boss, ra, "Cctv.Export", $$"""{"Cctv.Exported": ["{{A1}}"], "Cctv.Exported": []}""")),
+            ("Strom.NoValue", null, () => t.Engine.InvokeAsync(boss, ra, "Cctv.Export", $$"""{"Cctv.Exported": ["{{A1}}", "{{A1}}"]}""")),
+            ("Strom.Required", null, () => t.Engine.InvokeAsync(boss, ra, "Cctv.Export", "{}")),
+        })
+        {
+            var refused = await Assert.ThrowsExactlyAsync<Refused>(call, name);
+            Assert.AreEqual(name, refused.Name, refused.Message);
+            if (text is not null)
+                Assert.AreEqual(text, refused.Problems[0].Text);
         }
 
-        string? Kept(TestServer server) => server.Store.Facts.Single(f => f.Node == Id("x") && f.Property == spot.Name).Json;
+        var form = t.Engine.FormOf(boss, ra, "Cctv.Export", "{}");
+        Assert.AreEqual(("{}", "Strom.Required"), (form.Arguments.ToJson(), form.Problems.Single().Name));
+        Assert.AreEqual("""{"Strom.NewPassword":true}""", t.Engine.FormOf(boss, Id("olga"), "Strom.SetPassword", """{"Strom.NewPassword": "x"}""").Arguments.ToJson());
+        Assert.AreEqual("Strom.NoAction", Assert.ThrowsExactly<Refused>(() => t.Engine.FormOf(boss, ra, "Cctv.Exprt", null)).Name);
     }
 
-    // ---- what is written, and how ----
-
-    private static string Json<T>(T value) => new Property<T>("X.Value").Hold(value).Json!;
-
-    /// <summary>Random values, each written, read, and written again.</summary>
-    /// <param name="form">What each JSON looks like, as the table under W7 says.</param>
-    private static void Each<T>(Func<Random, T> make, string? form = null)
+    [TestMethod]
+    public void Values_are_written_as_values_objects_and_read_back()
     {
-        var (property, random) = (new Property<T>("X.Value"), new Random(7));
-        for (var i = 0; i < 1_000; i++)
+        var json = $$"""{"Cctv.At":"2026-12-08T14:30:00+01:00","Cctv.SeenBy":["{{A2}}","{{A1}}"]}""";
+        var read = Values.FromJson(json, Motion.Payload);
+        Assert.AreEqual(json, read.ToJson());
+        Assert.AreEqual("a2 a1", Names(read.Get(SeenBy)));
+        Assert.AreEqual(new DateTimeOffset(2026, 12, 8, 14, 30, 0, TimeSpan.FromHours(1)), read.Get(At));
+        Assert.AreEqual("""{"Cctv.At":"2026-12-08T14:30:00+01:00"}""", Values.FromJson("""{"Cctv.Other": 1, "Cctv.At": "2026-12-08T14:30:00+01:00", "Cctv.SeenBy": null}""", Motion.Payload).ToJson());
+
+        var values = new Values().Set(Host, "h").Set(Firmware, null).Put(Core.Tags, "E", new Tag("x")).Put(Positions, Id("a1"), 7).Set(Shown, Id("a2")).Set(Password, new Secret("s"));
+        Assert.AreEqual($$$$"""{"Cctv.Host":"h","Cctv.Password":"s","Cctv.Shown":"{{{{A2}}}}","Probe.Positions":{"{{{{A1}}}}":7},"Strom.Tags":{"E":{"value":"x","description":null}}}""", values.ToJson());
+        Assert.AreEqual(values.ToJson(), Values.FromJson(values.ToJson(), [Host, Port, Password, Shown, Positions, Core.Tags]).ToJson());
+    }
+
+    [TestMethod]
+    public async Task A_node_has_the_facts_that_a_follower_of_it_is_sent()
+    {
+        var t = await StartAsync();
+        var compared = 0;
+        foreach (var account in new[] { "boss", "olga", "tom", "gus", "max" }.Select(a => (Uuid?)Id(a)).Append(null))
         {
-            var json = property.Hold(make(random)).Json!;
-            Assert.IsTrue(form is null || Regex.IsMatch(json, form), $"{typeof(T).Name}: {json}");
-            Assert.IsTrue(new Held(json).TryRead<T>(out var read), $"{typeof(T).Name}: {json}");
-            Assert.AreEqual(json, property.Hold(read!).Json, typeof(T).Name);
+            var view = t.Engine.Read(account);
+            foreach (var id in Randomly.Nodes(t.Engine.Read()).Where(id => view.Find(id) is not null))
+            {
+                var sent = Randomly.Fresh(t.Engine, account, [new Part(id) { Depth = 0 }]);
+                var facts = view.Get(id).Facts().Select(Randomly.Text).ToHashSet();
+                Assert.IsTrue(sent.SetEquals(facts), Randomly.Difference(sent, facts));
+                compared++;
+            }
         }
+        Assert.IsGreaterThan(40, compared);
     }
 
-    /// <summary>Random values, each sent with other spacing and escaping, its members in another order, and members it does not declare.</summary>
-    private static void Outside<T>(Func<Random, T> make)
+    [TestMethod]
+    public async Task Nodes_are_found_by_names_and_JSON_as_by_descriptors_and_values()
     {
-        var (property, random) = (new Property<T>("X.Value"), new Random(2));
-        for (var i = 0; i < 1_000; i++)
+        var t = await StartAsync();
+        await t.Do(null, s => s.Put(Id("ra"), Core.Tags, "E", new Tag("x")));
+        foreach (var account in new[] { "boss", "olga", "tom" })
         {
-            var json = property.Hold(make(random)).Json!;
-            foreach (var other in new[] { JsonNode.Parse(json)!.ToJsonString(Indented), Rewritten(JsonNode.Parse(json), random) })
-                Assert.AreEqual(json, property.HoldJson(other).Json, other);
+            var view = t.Read(account);
+            Assert.AreEqual(Names(view.OfType(Recorder)), Names(view.OfType("Cctv.Recorder")));
+            Assert.AreEqual(Names(view.Where(Host, "10.0.0.A")), Names(view.Where("Cctv.Host", "\"10.0.0.A\"")));
+            Assert.AreEqual(Names(view.Where(State, RecorderState.Unknown)), Names(view.Where("Cctv.State", "\"unknown\"")));
+            Assert.AreEqual(Names(view.Where(Core.Tags, "E")), Names(view.WhereKey("Strom.Tags", "E")));
+            Assert.AreEqual(Names(view.Where(Channels, Id("a1"))), Names(view.WhereNode("Cctv.Channels", Id("a1"))));
+            Assert.AreEqual(Names(view.Where(Core.Roles, Id("operator"))), Names(view.WhereNode("Strom.Roles", Id("operator"))));
         }
+        var server = t.Read();
+        Assert.AreEqual("ra rb", Names(server.OfType("Cctv.Recorder")));
+        Assert.AreEqual("ra", Names(server.Where("Cctv.Host", "\"10.0.0.A\"")));
+        Assert.AreEqual("", Names(server.Where("Cctv.Host", null)));
+        Assert.AreEqual("ra", Names(server.WhereKey("Strom.Tags", "E")));
+        Assert.AreEqual("ga", Names(server.WhereNode("Cctv.Channels", Id("a1"))));
+        foreach (var (name, find) in new (string, Func<IEnumerable<Node>>)[]
+        {
+            ("Strom.NoType", () => server.OfType("Cctv.Recordr")),
+            ("Strom.NoProperty", () => server.Where("Cctv.Hots", "\"h\"")),
+            ("Strom.NoValue", () => server.Where("Cctv.Port", "\"8000\"")),
+            ("Strom.NotLookedUp", () => server.Where("Cctv.Password", "\"device\"")),
+            ("Strom.NotLookedUp", () => server.Where("Strom.Tags", "\"E\"")),
+            ("Strom.NotLookedUp", () => server.Where("Cctv.Channels", $"\"{A1}\"")),
+            ("Strom.NotLookedUp", () => server.WhereKey("Cctv.Host", "E")),
+            ("Strom.NotLookedUp", () => server.WhereKey("Cctv.Channels", A1)),
+            ("Strom.NotLookedUp", () => server.WhereNode("Cctv.Host", Id("a1"))),
+            ("Strom.NotLookedUp", () => server.WhereNode("Strom.Tags", Id("a1"))),
+        })
+            Assert.AreEqual(name, Assert.ThrowsExactly<Refused>(() => find().ToList(), name).Name);
     }
 
-    private static string Rewritten(JsonNode? node, Random random) => node switch
+    [TestMethod]
+    public void The_schema_finds_what_the_loaded_modules_declare_by_name()
     {
-        JsonObject o => "{ " + string.Join(" ,\n ", o.Select(p => (p.Key, Text: Rewritten(p.Value, random)))
-            .Append((Key: $"not_declared_{random.Next(3)}", Text: """[1, {"x": null}]""")).OrderBy(_ => random.Next()).Select(p => $"{Escaped(p.Key)} :{p.Text}")) + " }",
-        JsonArray a => "[ " + string.Join(" , ", a.Select(e => Rewritten(e, random))) + " ]",
-        JsonValue v when v.GetValueKind() == JsonValueKind.String => Escaped(v.GetValue<string>()),
-        _ => node?.ToJsonString() ?? "null",
-    };
-
-    private static string Escaped(string text) => "\"" + string.Concat(text.Select(c => $"\\u{(int)c:x4}")) + "\"";
-
-    private static void Refuses<T>(Valued<T> property, params string[] texts)
-    {
-        foreach (var json in texts)
-            Assert.AreEqual(Why.Invalid, Assert.ThrowsExactly<Refused>(() => property.HoldJson(json), json).Why, json);
-    }
-
-    // ---- random values ----
-
-    private static string Text(Random r) => string.Concat(Enumerable.Range(0, r.Next(12)).Select(_ => Pieces[r.Next(Pieces.Length)]));
-
-    private static double AnyDouble(Random r) => Until(() => BitConverter.Int64BitsToDouble(r.NextInt64(long.MinValue, long.MaxValue)), double.IsFinite);
-
-    private static Uuid AnyId(Random r)
-    {
-        var bytes = new byte[16];
-        r.NextBytes(bytes);
-        return new Uuid(bytes);
-    }
-
-    private static Place AnyPlace(Random r) => new(Text(r), [.. Enumerable.Range(0, r.Next(4)).Select(_ => r.Next(-5, 100))]);
-
-    private static Address AnyAddress(Random r)
-        => new(Text(r), r.Next(3) == 0 ? null : r.Next(65_536), r.Next(3) == 0 ? null : AnyPlace(r), [.. Enumerable.Range(0, r.Next(3)).Select(_ => AnyPlace(r))]);
-
-    private static Tree AnyTree(Random r, int depth) => new(Text(r), depth == 0 ? [] : [.. Enumerable.Range(0, r.Next(3)).Select(_ => AnyTree(r, depth - 1))]);
-
-    private static T Until<T>(Func<T> make, Func<T, bool> holds)
-    {
-        T value;
-        do
-            value = make();
-        while (!holds(value));
-        return value;
+        var schema = Schema.Of(Cctv.Module, Probe);
+        Assert.AreEqual((Recorder, Export, Motion, LiveView), (schema.FindType("Cctv.Recorder"), schema.FindAction("Cctv.Export"), schema.FindSignal("Cctv.Motion"), schema.FindPermission("Cctv.LiveView")));
+        Assert.AreEqual(("Cctv.Host", typeof(Property<string>)), (schema.FindProperty("Cctv.Host")?.Name, schema.FindProperty("Cctv.Host")?.GetType()));
+        Assert.AreEqual("Cctv.Retention", schema.FindProperty("Cctv.Retention")?.Name);   // of an extension
+        Assert.AreEqual((Core.Ambit, Core.ChangePassword), (schema.FindType("Strom.Ambit"), schema.FindAction("Strom.ChangePassword")));
+        Assert.IsTrue(schema.FindType("Cctv.recorder") is null && schema.FindProperty("Cctv.Hots") is null && schema.FindAction("Cctv.Count") is null && schema.FindSignal("Cctv.Export") is null && schema.FindPermission("Cctv.Host") is null);
     }
 }

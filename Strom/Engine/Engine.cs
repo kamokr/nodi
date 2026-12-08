@@ -30,7 +30,8 @@ public sealed partial class Engine
     /// <summary>The number of the last commit.</summary>
     public long Sequence => _world.Sequence;
 
-    internal TimeProvider Time { get; }
+    /// <summary>The server's clock, by which tokens expire (L3), and by which components outside the kernel keep their times.</summary>
+    public TimeProvider Time { get; }
 
     // ---- reading ----
 
@@ -94,7 +95,7 @@ public sealed partial class Engine
     // ---- following ----
 
     /// <param name="account">Null: for the server, which is sent everything, secrets included.</param>
-    public Follower Follow(Uuid? account, Following what) => new(this, account, what);
+    public Follower Follow(Uuid? account, params IReadOnlyList<Part> parts) => new(this, account, parts);
 
     /// <summary>Completed by the next commit.</summary>
     internal Task NextCommit => Volatile.Read(ref _next).Task;

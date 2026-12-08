@@ -145,6 +145,8 @@ Node? shown = tile.Target(Shown);
 Node? ambit = recorder.Parent;
 IEnumerable<Node> children = recorder.Children;       // in no particular order
 IEnumerable<Node> recorders = reader.OfType(Recorder);
+long sequence = reader.Sequence;                      // the commit that it reads
+IReadOnlyList<Fact> facts = recorder.Facts();         // its type, parent, Strom.May and what the reader reads, as a message carries them
 ```
 
 ### What follows
@@ -284,7 +286,7 @@ await foreach (var change in follower.ReadAllAsync(cancelled))   // waits until 
     Show(change);                                                // nodes with the facts that are new, different or gone, and signals
 ```
 
-`follower.Next()` gives the message for now without waiting, or null if nothing is different. A message (`Change`) has the number of the commit that the copy reaches with it, the nodes that are gone, the facts, the signals, and whether signals were missed. A `Copy` applies messages in their order, and reads like a view.
+`follower.Next()` gives the message for now without waiting, or null if nothing is different, and `follower.Different` completes when there may be one: after the next commit, or when `What` changes. A message (`Change`) has the number of the commit that the copy reaches with it, the nodes that are gone, the facts, the signals, and whether signals were missed. A `Copy` applies messages in their order, and reads like a view.
 
 ### What follows
 
@@ -382,6 +384,8 @@ A client gets the answer to a commit or an action once its copy has reached that
 | Shows a form | The same without the commit (`Problems()`), or an action's arguments without the call (`engine.FormOf`). The answer holds the initial values and all problems. |
 | Invokes an action | C1 to C3, with `engine.InvokeAsync(account, node, action, arguments)`. The answer has the results, and the number of the commit, or of the last one if the handler wrote nothing. |
 
+**Names and JSON.** A client names types, properties and actions, and sends values as JSON. So the reader's `OfType`, `Where`, `WhereKey` and `WhereNode`, the scope's `Create`, `Set`, `Put`, `Remove` and `Expect` (where `null` expects nothing), and the engine's `InvokeAsync` and `FormOf`, with the arguments as a values object, also take names, ids and JSON. They deserialize the JSON strictly ([W9](strom_values_and_names.md)), and refuse a name that no loaded module declares (`Invalid`). `engine.Schema` finds each declaration by its name (`FindType`, `FindProperty`, `FindAction`, `FindSignal`, `FindPermission`). `new Values()` makes a values object outside a scope, and `ToJson` and `FromJson` serialize and deserialize it.
+
 ---
 
 ## Modules
@@ -406,7 +410,7 @@ A server starts in this order: it loads and checks the modules (M3), reads the f
 | `new Server(store)` | With what keeps the facts on disk. Without it, nothing is kept. |
 | `Load(module)`, `Handle(action, handler)` | The modules, and the handlers of their actions |
 | `NotLoaded` | What does not fit, and why (M3) |
-| `Time` | The clock |
+| `Time` | The clock, which the engine gives as `engine.Time` |
 | `LogLength` | How many commits a follower may be behind and still get every signal, and a message made from the nodes those commits touched: 100 000 |
 | `OnFault` | Where the faults of modules go (see [Errors](#errors)) |
 | `StartAsync()` | The engine, with which everything else is done |
@@ -479,7 +483,7 @@ C# gives static fields their values in the order in which they stand. What is us
 
 ## Errors
 
-A refusal has a reason, a name for translation, an English text, and what it is about: nodes, properties, rules.
+A refusal has a reason, a name for translation, an English text, and what it is about: nodes, properties, rules. A handler throws one with `new Refused(why, name, text)`; one with several problems is made from their list.
 
 | Reason | When |
 |---|---|
@@ -622,7 +626,7 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 
 ## Not in the core
 
-**The next documents,** each of which adds to the core and changes nothing in it:
+**The next documents,** each of which adds to the core and changes nothing in it. A change to the core that one of them needs belongs to the core, and this document describes it:
 
 | Document | Settles |
 |---|---|

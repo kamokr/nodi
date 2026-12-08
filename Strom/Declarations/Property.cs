@@ -65,6 +65,16 @@ public abstract record Property
     /// <summary>From the JSON in which it is kept and sent.</summary>
     internal abstract Held HeldOf(string? json);
 
+    /// <summary>W9: the JSON of a value from outside the server, read strictly as the declared type and written again. Of a <see cref="Ref"/>: the id of a node.</summary>
+    /// <exception cref="Refused"><see cref="Why.Invalid"/>: it is no such value, or the property holds none of its own.</exception>
+    internal virtual Held ReadStrictly(string json) => throw new Refused(Refusals.NoValue(this));
+
+    /// <summary>The same, for what a person saw: of a secret, only that there is one. Null: nothing.</summary>
+    internal virtual Held? SeenStrictly(string json) => throw new Refused(Refusals.NoValue(this));
+
+    /// <summary>Whether nodes can be looked up by the value that it holds.</summary>
+    internal virtual bool IsLookedUpByValue => false;
+
     /// <summary>W8: what was kept, as it counts now.</summary>
     internal virtual Held AsWrittenNow(Held held) => held;
 

@@ -1,10 +1,14 @@
 <Solution>
   <Folder Name="/doc/">
     <File Path="doc/strom_core_reference.md" />
+    <File Path="doc/strom_gateway.md" />
     <File Path="doc/strom_persistence.md" />
     <File Path="doc/strom_sign_in.md" />
   </Folder>
   <Project Path="Strom/Strom.csproj" />
+  <Project Path="Strom.Client/Strom.Client.csproj" />
+  <Project Path="Strom.Gateway/Strom.Gateway.csproj" />
+  <Project Path="Strom.Gateway.Tests/Strom.Gateway.Tests.csproj" />
   <Project Path="Strom.Sqlite/Strom.Sqlite.csproj" />
   <Project Path="Strom.Sqlite.Tests/Strom.Sqlite.Tests.csproj" />
   <Project Path="Strom.Tests/Strom.Tests.csproj" />

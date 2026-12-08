@@ -100,7 +100,7 @@ public sealed class FollowerTests
     public async Task The_server_follows_everything_secrets_included()
     {
         var t = await StartAsync();
-        var drivers = t.Engine.Follow(null, new Following(Id("A")) { Properties = [Host, Password] });
+        var drivers = t.Engine.Follow(null, new Part(Id("A")) { Properties = [Host, Password] });
         Assert.AreEqual("\"device\"", drivers.Next()!.Facts.Single(f => f.Node == Id("ra") && f.Property == Password.Name).Json);
         await t.Do("tom", s => s.Set(Id("ra"), Username, "root"));
         Assert.IsNull(drivers.Next());
@@ -126,7 +126,7 @@ public sealed class FollowerTests
     public async Task A_follower_of_some_properties_so_deep()
     {
         var t = await StartAsync();
-        var tree = t.Engine.Follow(Id("boss"), new Following(Core.RootId) { Depth = 2, Properties = [Core.Name] });
+        var tree = t.Engine.Follow(Id("boss"), new Part(Core.RootId) { Depth = 2, Properties = [Core.Name] });
         var first = tree.Next()!;
         Assert.IsTrue(first.Facts.Any(f => f.Node == Id("A") && f.Property == Core.Name.Name));
         Assert.IsFalse(first.Facts.Any(f => f.Node == Id("ra") || f.Property == Retention.Name));
@@ -135,17 +135,70 @@ public sealed class FollowerTests
     }
 
     [TestMethod]
+    public async Task A_node_that_parts_cover_is_sent_once_with_the_properties_that_they_list()
+    {
+        var compared = 0;
+        for (var seed = 0; seed < 20; seed++)
+        {
+            var random = new Random(900 + seed);
+            var t = await StartAsync();
+            for (var i = 0; i < 40; i++)
+                await Randomly.Try(t.Engine, null, s => Randomly.Writes(random, t.Engine.Read(), s));
+            var (server, world) = (t.Engine.Read(), t.Engine.Read().World);
+            foreach (var account in Randomly.Accounts(server).Where(a => t.Engine.TryLook(a, out _, out _)).Select(a => (Uuid?)a).Append(null))
+            {
+                Part[] parts = [.. Enumerable.Range(0, random.Next(1, 5)).Select(_ => new Part(Randomly.Pick(random, Randomly.Nodes(server)))
+                {
+                    Depth = random.Next(4),
+                    Properties = random.Next(4) switch { 0 => null, 1 => [Core.Name], 2 => [], _ => [Host, Channels, Core.Name] },
+                })];
+                var all = t.Engine.Follow(account, new Part(Core.RootId)).Next()!.Facts;
+                var sent = t.Engine.Follow(account, parts).Next()!.Facts;
+                CollectionAssert.AreEquivalent(all.Where(Covered).Select(Randomly.Text).ToList(), sent.Select(Randomly.Text).ToList(), $"seed {seed}, {Randomly.Who(account)}: {string.Join("; ", parts.Select(p => p.ToString()))}");
+                compared++;
+
+                // as the core says, without the follower's index
+                bool Covered(Fact fact)
+                {
+                    var (covered, all, listed) = (false, false, new HashSet<string>());
+                    var at = fact.Node;
+                    for (var level = 0; !at.IsEmpty; level++, at = world.Find(at)?.Parent ?? default)
+                    {
+                        foreach (var part in parts.Where(p => p.Node == at && p.Depth >= level))
+                        {
+                            covered = true;
+                            all |= part.Properties is null;
+                            listed.UnionWith(part.Properties?.Select(p => p.Name) ?? []);
+                        }
+                    }
+                    return covered && (fact.Property is "Strom.Type" or "Strom.Parent" or "Strom.May" || all || listed.Contains(fact.Property));
+                }
+            }
+        }
+        Assert.IsGreaterThan(100, compared);
+    }
+
+    [TestMethod]
+    public void A_part_reaches_from_none_to_all_levels_under_its_node()
+    {
+        Assert.AreEqual(0, new Part(Core.RootId) { Depth = 0 }.Depth);
+        Assert.AreEqual(Bounds.Depth, new Part(Core.RootId).Depth);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Part(Core.RootId) { Depth = -1 });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Part(Core.RootId) { Depth = Bounds.Depth + 1 });
+    }
+
+    [TestMethod]
     public async Task What_is_followed_can_change_and_the_next_message_is_the_difference_then_too()
     {
         var t = await StartAsync();
-        var (follower, copy) = (t.Engine.Follow(Id("boss"), new Following(Id("A")) { Depth = 1 }), new Copy(t.Engine.Schema));
+        var (follower, copy) = (t.Engine.Follow(Id("boss"), new Part(Id("A")) { Depth = 1 }), new Copy(t.Engine.Schema));
         Apply(copy, follower.Next());
         Assert.IsTrue(copy.Read().Find(Id("ra")) is not null && copy.Read().Find(Id("a1")) is null);
-        follower.What = new Following(Id("A"), Id("ra")) { Depth = 1 };   // opens ra
+        follower.What = [new Part(Id("A")) { Depth = 1 }, new Part(Id("ra")) { Depth = 1 }];   // opens ra
         var opened = follower.Next()!;
         Apply(copy, opened);
         Assert.AreEqual("a1 a2", Sorted(opened.Facts.Select(f => f.Node).Distinct()));   // and nothing again
-        follower.What = new Following(Id("ra")) { Depth = 1 };
+        follower.What = [new Part(Id("ra")) { Depth = 1 }];
         Apply(copy, follower.Next());
         Assert.IsTrue(copy.Read().Find(Id("A")) is null && copy.Read().Find(Id("ra")) is not null && copy.Read().Find(Id("a1")) is not null);
     }
@@ -212,7 +265,7 @@ public sealed class FollowerTests
         Assert.IsTrue(messages.Current.Facts is [{ Json: "\"seen\"" }]);
 
         next = messages.MoveNextAsync().AsTask();
-        follower.What = new Following(Id("ra"));
+        follower.What = [new Part(Id("ra"))];
         Assert.IsTrue(await next);
         Assert.AreEqual("root", Names(messages.Current.Gone));   // with all under it, and ra comes anew
 

@@ -28,6 +28,8 @@ public sealed record Ref : Property, IReference
     internal override Held? InitialOf(Node node) => _initial?.Invoke(node) is { IsEmpty: false } target ? new Held(target) : null;
     internal override Key KeyOf(string? key) => default;
     internal override Held HeldOf(string? json) => new Held(json).TryRead<Uuid>(out var target) ? new Held(target) : Held.Nothing;
+    internal override Held ReadStrictly(string json) => StromJson.TryRead<Uuid>(json, StromJson.Strict, out var target) ? target.IsEmpty ? Held.Nothing : new Held(target) : throw new Refused(Refusals.NoValue(this));
+    internal override Held? SeenStrictly(string json) => ReadStrictly(json) is { IsNothing: false } held ? held : null;
     internal override IEnumerable<string> Problems() => !Essential ? [] : Memory ? ["what is essential is kept, and Memory is not"] : To is null ? ["what is essential says what it may be"] : [];
     Targets IReference.Targets => _targets;
 }

@@ -104,7 +104,7 @@ internal sealed class TestServer
     public bool Sees(string account, string node) => Read(account).Find(Id(node)) is not null;
     public bool Exists(string node) => Read().Find(Id(node)) is not null;
     public Scope Begin(string? account = null) => Engine.Begin(IdOf(account));
-    public Follower Follow(string? account, params string[] tops) => Engine.Follow(IdOf(account), new Following([.. tops.DefaultIfEmpty("root").Select(Id)]));
+    public Follower Follow(string? account, params string[] tops) => Engine.Follow(IdOf(account), [.. tops.DefaultIfEmpty("root").Select(n => new Part(Id(n)))]);
 
     /// <summary>In one scope, which is committed once.</summary>
     public async Task<long> Do(string? account, Action<Scope> work)
@@ -176,9 +176,75 @@ internal sealed class TestServer
     }, Id(role));
 }
 
-/// <summary>Goes on only when a test says so.</summary>
+/// <summary>Goes on only when a test says so, and its timers with it.</summary>
 internal sealed class TestTime : TimeProvider
 {
-    public DateTimeOffset Now { get; set; } = new(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
+    private readonly Lock _lock = new();
+    private readonly List<Timer> _timers = [];
+    private DateTimeOffset _now = new(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
+
+    public DateTimeOffset Now
+    {
+        get { lock (_lock) return _now; }
+        set
+        {
+            List<Timer> due;
+            lock (_lock)
+            {
+                _now = value;
+                due = [.. _timers.Where(t => t.Due <= value)];
+                foreach (var timer in due)
+                    timer.Due = timer.Period is { } period ? value + period : DateTimeOffset.MaxValue;
+            }
+            foreach (var timer in due)
+                timer.Fire();
+        }
+    }
+
     public override DateTimeOffset GetUtcNow() => Now;
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = new Timer(this, callback, state);
+        timer.Change(dueTime, period);
+        return timer;
+    }
+
+    private sealed class Timer(TestTime time, TimerCallback callback, object? state) : ITimer
+    {
+        public DateTimeOffset Due { get; set; } = DateTimeOffset.MaxValue;
+        public TimeSpan? Period { get; private set; }
+
+        public void Fire() => ThreadPool.QueueUserWorkItem(_ => callback(state));
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            bool now;
+            lock (time._lock)
+            {
+                Period = period == Timeout.InfiniteTimeSpan || period <= TimeSpan.Zero ? null : period;
+                Due = dueTime == Timeout.InfiniteTimeSpan ? DateTimeOffset.MaxValue : time._now + dueTime;
+                now = dueTime != Timeout.InfiniteTimeSpan && dueTime <= TimeSpan.Zero;
+                if (now)
+                    Due = Period is { } every ? time._now + every : DateTimeOffset.MaxValue;
+                if (!time._timers.Contains(this))
+                    time._timers.Add(this);
+            }
+            if (now)
+                Fire();
+            return true;
+        }
+
+        public void Dispose()
+        {
+            lock (time._lock)
+                time._timers.Remove(this);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
+        }
+    }
 }

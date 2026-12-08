@@ -33,6 +33,33 @@ public sealed partial class Engine
         return new Answer(sequence, Shown(action.Results, context.Results, Read(account)));
     }
 
+    /// <summary>The same with names and JSON from outside the server (W9).</summary>
+    /// <param name="action">The name of an action of the node's type.</param>
+    /// <param name="arguments">A values object, each member read strictly as the declared type.</param>
+    /// <inheritdoc cref="InvokeAsync(Uuid, Uuid, NodeAction, Action{Values}?, CancellationToken)"/>
+    public Task<Answer> InvokeAsync(Uuid account, Uuid node, string action, string? arguments, CancellationToken cancelled = default)
+    {
+        var declared = ActionNamed(account, node, action);
+        return InvokeAsync(account, node, declared, ArgumentsFrom(declared, arguments), cancelled);
+    }
+
+    /// <inheritdoc cref="InvokeAsync(Uuid, Uuid, string, string?, CancellationToken)"/>
+    public Form FormOf(Uuid account, Uuid node, string action, string? arguments)
+    {
+        var declared = ActionNamed(account, node, action);
+        return FormOf(account, node, declared, ArgumentsFrom(declared, arguments));
+    }
+
+    /// <summary>An action of the node's type, as the account sees the node.</summary>
+    private NodeAction ActionNamed(Uuid account, Uuid id, string name)
+    {
+        var node = Read(account).Get(id);
+        return node.Members.Actions.FirstOrDefault(a => a.Name == name) ?? throw new Refused(Refusals.NoAction(id, node.Type, name));
+    }
+
+    private static Action<Values>? ArgumentsFrom(NodeAction action, string? json)
+        => json is null ? null : v => v.ReadStrictly(json, name => action.Arguments.FirstOrDefault(p => p.Name == name), name => Refusals.NoProperty(null, action.Name, name));
+
     /// <summary>What a form for an action shows. Nothing is done.</summary>
     public Form FormOf(Uuid account, Uuid node, NodeAction action, Action<Values>? arguments = null)
     {

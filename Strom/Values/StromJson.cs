@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -12,6 +13,31 @@ namespace Strom;
 public static class StromJson
 {
     public static JsonSerializerOptions Options { get; } = CreateOptions();
+
+    /// <summary>For JSON from outside the server (W9): a member that a record does not declare, or one given twice, makes the value unreadable too.</summary>
+    internal static JsonSerializerOptions Strict { get; } = CreateStrict();
+
+    /// <summary>A value, if the JSON can be read as one.</summary>
+    internal static bool TryRead<T>(string json, JsonSerializerOptions options, [MaybeNullWhen(false)] out T value)
+    {
+        try
+        {
+            value = JsonSerializer.Deserialize<T>(json, options);
+            return value is not null;
+        }
+        catch (Exception)   // the constructor of a record may throw anything
+        {
+            value = default;
+            return false;
+        }
+    }
+
+    private static JsonSerializerOptions CreateStrict()
+    {
+        var options = new JsonSerializerOptions(Options) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false };
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
+    }
 
     private static JsonSerializerOptions CreateOptions()
     {

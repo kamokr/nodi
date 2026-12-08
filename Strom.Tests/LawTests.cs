@@ -22,11 +22,12 @@ public sealed class LawTests
         {
             var random = new Random(seed);
             var t = await StartAsync(logLength: seed % 2 == 0 ? 100_000 : 4);
-            var part = new Following(Id("A"), Id("ra"), Id("b1"), Id("gus")) { Depth = 1, Properties = [Core.Name, Channels, State] };
-            var clients = new (string? Account, Following What)[]
+            Part[] tree = [.. new[] { "A", "ra", "b1", "gus" }.Select(n => new Part(Id(n)) { Depth = 1, Properties = [Core.Name, Channels, State] })];
+            Part[] treeAndDetail = [.. tree, new Part(Id("rb")) { Depth = 0 }, new Part(Id("A")) { Depth = 2, Properties = [Host] }];
+            var clients = new (string? Account, IReadOnlyList<Part> What)[]
                 {
-                    ("boss", new(Core.RootId)), ("olga", new(Core.RootId)), ("max", new(Core.RootId)), ("ada", new(Id("A"))), ("gus", new(Core.RootId)), ("tom", new(Id("north"))),
-                    ("tom", new(Id("B"))), (null, new(Core.RootId)), ("boss", part), ("gus", part), ("tom", new(Core.RootId) { Depth = 3 }),
+                    ("boss", [new(Core.RootId)]), ("olga", [new(Core.RootId)]), ("max", [new(Core.RootId)]), ("ada", [new(Id("A"))]), ("gus", [new(Core.RootId)]), ("tom", [new(Id("north"))]),
+                    ("tom", [new(Id("B"))]), (null, [new(Core.RootId)]), ("boss", tree), ("gus", tree), ("tom", [new(Core.RootId) { Depth = 3 }]), ("boss", treeAndDetail), (null, treeAndDetail),
                 }
                 .Select(c => (Account: c.Account is null ? (Uuid?)null : Id(c.Account), c.What))
                 .Select(c => (c.Account, Follower: t.Engine.Follow(c.Account, c.What), Copy: new Copy(t.Engine.Schema)))
@@ -40,8 +41,11 @@ public sealed class LawTests
                 {
                     if (random.Next(8) == 0)
                     {
-                        var tops = Enumerable.Range(0, random.Next(1, 4)).Select(_ => Pick(random, Tops(t.Engine.Read(), random))).ToArray();
-                        follower.What = new Following(tops) { Depth = random.Next(5) is var depth and < 4 ? depth : Bounds.Depth, Properties = random.Next(3) == 0 ? [Core.Name, Channels] : null };
+                        follower.What = [.. Enumerable.Range(0, random.Next(4)).Select(_ => new Part(Pick(random, Tops(t.Engine.Read(), random)))
+                        {
+                            Depth = random.Next(5) is var depth and < 4 ? depth : Bounds.Depth,
+                            Properties = random.Next(6) switch { 0 or 1 => [Core.Name, Channels], 2 => [State, Host], 3 => [], _ => null },
+                        })];
                     }
                     if (follower.Next() is { } change)
                         copy.Apply(change);
@@ -71,7 +75,7 @@ public sealed class LawTests
             foreach (var account in Accounts(server).Where(a => t.Engine.TryLook(a, out _, out _)))
             {
                 var (view, copy) = (t.Engine.Read(account), new Copy(t.Engine.Schema));
-                copy.Apply(t.Engine.Follow(account, new Following(Core.RootId)).Next()!);
+                copy.Apply(t.Engine.Follow(account, new Part(Core.RootId)).Next()!);
                 var mine = copy.Read();
                 foreach (var id in Nodes(server))
                 {
@@ -236,7 +240,7 @@ public sealed class LawTests
                     }
                     (committed, refused) = outcome == "done" ? (committed + 1, refused) : (committed, refused + 1);
                     Assert.AreEqual(outcome, Outcome(await Commit(serial.Engine, account, work)), $"seed {seed}, step {i}");
-                    var (concurrent, alone) = (Fresh(t.Engine, null, new(Core.RootId)), Fresh(serial.Engine, null, new(Core.RootId)));
+                    var (concurrent, alone) = (Fresh(t.Engine, null, [new(Core.RootId)]), Fresh(serial.Engine, null, [new(Core.RootId)]));
                     Assert.IsTrue(concurrent.SetEquals(alone), $"seed {seed}, step {i}: not serializable. {Difference(concurrent, alone)}");
                 }
             }
@@ -319,7 +323,7 @@ public sealed class LawTests
             if (!t.Engine.TryLook(account, out _, out _))
                 continue;   // disabled or deleted
             var (one, other) = (await t.RestartAsync(), await t.RestartAsync());
-            HashSet<string> Seen(TestServer server) => Fresh(server.Engine, account, new Following(Core.RootId));
+            HashSet<string> Seen(TestServer server) => Fresh(server.Engine, account, [new Part(Core.RootId)]);
 
             // the other one changes where the account does not see it
             for (var i = 0; i < 12; i++)
@@ -330,7 +334,7 @@ public sealed class LawTests
             }
             Assert.IsTrue(Seen(one).SetEquals(Seen(other)), $"seed {seed}: they do not look the same");
             pairs++;
-            differing += Fresh(one.Engine, null, new(Core.RootId)).SetEquals(Fresh(other.Engine, null, new(Core.RootId))) ? 0 : 1;
+            differing += Fresh(one.Engine, null, [new(Core.RootId)]).SetEquals(Fresh(other.Engine, null, [new(Core.RootId)])) ? 0 : 1;
 
             foreach (var (property, key) in Searches(one.Engine.Read().World).Union(Searches(other.Engine.Read().World)))
             {

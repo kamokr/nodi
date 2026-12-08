@@ -141,11 +141,14 @@ internal static class Randomly
     // ---- what is seen ----
 
     /// <summary>All that a follower that begins now is sent: what the account sees of what is followed.</summary>
-    public static HashSet<string> Fresh(Engine engine, Uuid? account, Following what) => [.. engine.Follow(account, what).Next()!.Facts.Where(f => f.Json is not null).Select(Text)];
+    public static HashSet<string> Fresh(Engine engine, Uuid? account, IReadOnlyList<Part> what) => [.. engine.Follow(account, what).Next()!.Facts.Where(f => f.Json is not null).Select(Text)];
 
     /// <summary>All that a copy holds.</summary>
-    public static HashSet<string> Facts(Copy copy)
-        => [.. copy.Read().World.Nodes.SelectMany(n => n.Value.All.Select(f => Text(new Fact(n.Key, f.Property, f.Key.IsNone ? null : f.Key.ToString(), f.Held.ToJson()))))];
+    public static HashSet<string> Facts(Copy copy) => Facts(copy.Read());
+
+    /// <summary>All that a copy holds, as it reads.</summary>
+    public static HashSet<string> Facts(Reader copy)
+        => [.. copy.World.Nodes.SelectMany(n => n.Value.All.Select(f => Text(new Fact(n.Key, f.Property, f.Key.IsNone ? null : f.Key.ToString(), f.Held.ToJson()))))];
 
     public static string Text(Fact fact) => $"{NameOf(fact.Node)} {fact.Property} {fact.Key} {fact.Json}";
 

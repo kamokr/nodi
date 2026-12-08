@@ -30,9 +30,17 @@ public sealed class Refused : Exception
     /// <param name="text">In English.</param>
     public Refused(Why why, string name, string text, Uuid? node = null, Property? property = null) : this(new Problem(why, name, text, node, property?.Name)) { }
 
-    internal Refused(params IReadOnlyList<Problem> problems) : base(string.Join(' ', problems.Select(p => p.Text))) => Problems = problems;
+    /// <param name="problems">At least one.</param>
+    /// <param name="retryAfter">Where attempts to sign in are refused for a while.</param>
+    public Refused(IReadOnlyList<Problem> problems, TimeSpan? retryAfter = null) : base(string.Join(' ', problems.Select(p => p.Text)))
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(problems.Count, nameof(problems));
+        (Problems, RetryAfter) = (problems, retryAfter);
+    }
 
-    internal Refused(Problem problem, TimeSpan retryAfter) : this(problem) => RetryAfter = retryAfter;
+    internal Refused(params IReadOnlyList<Problem> problems) : this(problems, null) { }
+
+    internal Refused(Problem problem, TimeSpan retryAfter) : this([problem], retryAfter) { }
 
     /// <summary>All that is wrong, as far as the caller may know it. At least one.</summary>
     public IReadOnlyList<Problem> Problems { get; }
@@ -63,7 +71,8 @@ internal static class Refusals
     public static Problem NoType(string type) => new(Why.Invalid, "Strom.NoType", $"There is no type {type}.");
     public static Problem NotRandom(Uuid id) => new(Why.Invalid, "Strom.NotRandom", $"{id} is no random id.", id);
     public static Problem NoProperty(Uuid? id, string of, string property) => new(Why.Invalid, "Strom.NoProperty", $"{of} has no {property}.", id, property);
-    public static Problem NoAction(Uuid id, NodeType type, NodeAction action) => new(Why.Invalid, "Strom.NoAction", $"{type} has no {action}.", id);
+    public static Problem NoAction(Uuid id, NodeType type, NodeAction action) => NoAction(id, type, action.Name);
+    public static Problem NoAction(Uuid id, NodeType type, string action) => new(Why.Invalid, "Strom.NoAction", $"{type} has no {action}.", id);
     public static Problem NoSignal(Uuid id, NodeType type, Signal signal) => new(Why.Invalid, "Strom.NoSignal", $"{type} has no {signal}.", id);
     public static Problem NoValue(Property property) => new(Why.Invalid, "Strom.NoValue", $"That is no value for {property}.", Property: property.Name);
     public static Problem WouldChange(Property property) => new(Why.Invalid, "Strom.NoValue", $"The value for {property} would change when read back, as text with half of a surrogate pair does.", Property: property.Name);

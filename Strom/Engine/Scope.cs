@@ -97,10 +97,10 @@ public sealed class Scope : Reader
     // ---- what a person saw when they decided: a Conflict if it is something else by now ----
 
     /// <param name="seen">Null: nothing.</param>
-    public void Expect<T>(Uuid node, Property<T> property, T? seen) => Expect(node, property, default, Seen(property, seen));
-    public void Expect<T>(Uuid node, Map<T> map, string key, T? seen) => Expect(node, map, Values.KeyIn(map, key), Seen(map, seen));
+    public void Expect<T>(Uuid node, Property<T> property, T? seen) => Expect(node, property, default, property.Seen(seen));
+    public void Expect<T>(Uuid node, Map<T> map, string key, T? seen) => Expect(node, map, Values.KeyIn(map, key), map.Seen(seen));
     public void Expect(Uuid node, Ref reference, Uuid? seen) => Expect(node, reference, default, seen is { IsEmpty: false } id ? new Held(id) : null);
-    public void Expect<T>(Uuid node, Refs<T> list, Uuid target, T? seen) => Expect(node, list, target, Seen(list, seen));
+    public void Expect<T>(Uuid node, Refs<T> list, Uuid target, T? seen) => Expect(node, list, target, list.Seen(seen));
 
     /// <summary>That a list names a node, or does not.</summary>
     public void Expect(Uuid node, Refs list, Uuid target, bool seen)
@@ -122,7 +122,66 @@ public sealed class Scope : Reader
             throw new Refused(Refusals.NotAsSeen(node, property));
     }
 
-    private static Held? Seen<T>(Valued<T> property, T? seen) => seen switch { null => null, Secret { IsWithheld: true } => Held.Withheld, _ => property.Hold(seen) };
+    // ---- the same with names and JSON from outside the server (W9) ----
+    // A name is one that the loaded modules declare, and a value is read strictly as the declared type: a member that a record
+    // does not declare, or a member given twice, makes it no value. An element is found by the key in a map, or by the id of
+    // the node that a Refs or a Refs<T> names.
+
+    /// <inheritdoc cref="Create(NodeType, Uuid, Action{Values}?, Uuid?)"/>
+    /// <param name="values">A values object: a member for each property, by its name, that holds the property's JSON. Null for a member: the property holds nothing.</param>
+    public Uuid Create(string type, Uuid parent, string? values, Uuid id)
+    {
+        var members = Schema.FindMembers(type) ?? throw new Refused(Refusals.NoType(type));
+        return Create(members.Type, parent, values is null ? null : v => v.ReadStrictly(values, members.Find, name => Refusals.NoProperty(id, type, name)), id);
+    }
+
+    /// <param name="json">The value, or of a <see cref="Ref"/> the id of the node that it names. Null: it holds nothing any more.</param>
+    public void Set(Uuid node, string property, string? json)
+    {
+        var declared = Named(node, property);
+        Write(node, declared, default, declared.HasElements ? throw new Refused(Refusals.NoValue(declared)) : json is null ? Held.Nothing : declared.ReadStrictly(json));
+    }
+
+    /// <param name="json">The value, of an element of a map or a <see cref="Refs{T}"/>. Null for a <see cref="Refs"/>, which puts the node at the end, or directly before or after another one.</param>
+    public void Put(Uuid node, string property, string key, string? json, Uuid? before = null, Uuid? after = null)
+    {
+        var declared = Named(node, property);
+        if (declared is Refs list && json is null)
+            Put(node, list, TargetIn(list, key), before, after);
+        else if (declared is { HasElements: true } and not Refs && json is not null && before is null && after is null)
+            Write(node, declared, KeyIn(declared, key), declared.ReadStrictly(json));
+        else
+            throw new Refused(Refusals.NoValue(declared));
+    }
+
+    public void Remove(Uuid node, string property, string key)
+    {
+        var declared = Named(node, property);
+        Write(node, declared, declared.HasElements ? KeyIn(declared, key) : throw new Refused(Refusals.NoValue(declared)), null);
+    }
+
+    /// <param name="key">Of an element. Null: of a property with one cell.</param>
+    /// <param name="json">What the person saw, as the JSON that their copy holds. Of an element of a <see cref="Refs"/>: <c>true</c> if the list names the node, <c>false</c> if not. Null: nothing.</param>
+    public void Expect(Uuid node, string property, string? key, string? json)
+    {
+        var declared = Named(node, property);
+        if (declared is Refs list && key is not null)
+            Expect(node, list, TargetIn(list, key), json is not null && StromJson.TryRead<bool>(json, StromJson.Strict, out var named) ? named : throw new Refused(Refusals.NoValue(list)));
+        else if (declared.HasElements == key is not null)
+            Expect(node, declared, key is null ? default : KeyIn(declared, key), json is null ? null : declared.SeenStrictly(json));
+        else
+            throw new Refused(Refusals.NoValue(declared));
+    }
+
+    /// <inheritdoc cref="ExpectNothing(Uuid, Property)"/>
+    public void ExpectNothing(Uuid node, string property) => ExpectNothing(node, Named(node, property));
+
+    /// <summary>The property with this name, as the loaded modules declare it, or <see cref="Why.Invalid"/>. Whether the node has it is for the commit to check.</summary>
+    private Property Named(Uuid node, string name) => Schema.FindProperty(name) ?? throw new Refused(Refusals.NoProperty(node, Find(node)?.Type.Name ?? "A node", name));
+
+    private static Key KeyIn(Property property, string key) => property is IReference ? TargetIn(property, key) : Values.KeyIn(property, key);
+
+    private static Uuid TargetIn(Property property, string key) => Uuid.TryParse(key, out var target) && !target.IsEmpty ? target : throw new Refused(Refusals.NoValue(property));
 
     // ---- the end of it ----
 

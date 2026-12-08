@@ -13,6 +13,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Strom.Tests" />
     <InternalsVisibleTo Include="Strom.Sqlite.Tests" />
+    <InternalsVisibleTo Include="Strom.Gateway.Tests" />
   </ItemGroup>
 
 </Project>

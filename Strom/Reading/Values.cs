@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace Strom;
@@ -8,10 +9,149 @@ namespace Strom;
 public sealed class Values : Holder
 {
     private readonly Func<Uuid, Node?> _find;
+    private readonly Dictionary<string, Property> _declared = [];   // of what it holds, so that it can be written as JSON
+
+    public Values() : this(null, null) { }
 
     internal Values(NodeFacts? facts = null, Func<Uuid, Node?>? find = null) => (Facts, _find) = (facts ?? NodeFacts.None, find ?? (_ => null));
 
     internal NodeFacts Facts { get; private set; }
+
+    // ---- as JSON: a values object, with a member for each property, by its name ----
+
+    /// <summary>A values object as the server sends it, read as the declarations say, and as leniently as kept values (W8). What they do not declare is left out.</summary>
+    /// <param name="find">The nodes that it names, for <see cref="Holder.Target"/> and the like.</param>
+    public static Values FromJson(string json, IEnumerable<Property> declared, Func<Uuid, Node?>? find = null)
+    {
+        var (values, known) = (new Values(find: find), new Dictionary<string, Property>());
+        foreach (var property in declared)
+            known.TryAdd(property.Name, property);
+        using var document = JsonDocument.Parse(json);
+        foreach (var member in document.RootElement.EnumerateObject())
+        {
+            if (known.TryGetValue(member.Name, out var property))
+                values.Read(property, member.Value, strictly: false);
+        }
+        return values;
+    }
+
+    /// <summary>As a values object. A property that holds nothing is left out, as the server sends it.</summary>
+    /// <exception cref="InvalidOperationException">It holds what was not given to it with its property, and so cannot be written.</exception>
+    /// <param name="withNothing">A property that was given nothing is a member that is <c>null</c>, as clients send it, so that it does not get its initial value.</param>
+    public string ToJson(bool withNothing = false)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            writer.WriteStartObject();
+            foreach (var name in Facts.All.Select(f => f.Property).Distinct())
+            {
+                var property = _declared.GetValueOrDefault(name) ?? throw new InvalidOperationException($"Of {name}, the values have only the facts.");
+                if (!Has(property))
+                {
+                    if (withNothing)
+                        writer.WriteNull(name);
+                    continue;
+                }
+                writer.WritePropertyName(name);
+                if (property is Refs list)
+                {
+                    writer.WriteStartArray();
+                    foreach (var target in Get(list))
+                        writer.WriteStringValue(target.ToString());
+                    writer.WriteEndArray();
+                }
+                else if (property.HasElements)
+                {
+                    writer.WriteStartObject();
+                    foreach (var (key, held) in ElementsOf(property))
+                    {
+                        writer.WritePropertyName(key.ToString());
+                        writer.WriteRawValue(held.ToJson()!, skipInputValidation: true);
+                    }
+                    writer.WriteEndObject();
+                }
+                else
+                {
+                    writer.WriteRawValue(HeldIn(property)!.ToJson()!, skipInputValidation: true);
+                }
+            }
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    /// <summary>W9: a values object from outside the server, each member read strictly as its property's declared type.</summary>
+    /// <param name="find">The property that may be given under a name. Null: none.</param>
+    /// <param name="unknown">What is wrong with a name under which none may be given.</param>
+    /// <exception cref="Refused"><see cref="Why.Invalid"/>: a member is no value, is given twice, or has a name that is not declared here.</exception>
+    internal void ReadStrictly(string json, Func<string, Property?> find, Func<string, Problem> unknown)
+    {
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException("A values object is a JSON object.", nameof(json));
+        var given = new HashSet<string>();
+        foreach (var member in document.RootElement.EnumerateObject())
+        {
+            var property = find(member.Name) ?? throw new Refused(unknown(member.Name));
+            if (!given.Add(member.Name))
+                throw new Refused(NoValue(property));
+            Read(property, member.Value, strictly: true);
+        }
+    }
+
+    /// <summary>What a member holds. What cannot be read strictly is refused, and otherwise left out or kept as it is, as kept values are.</summary>
+    private void Read(Property property, JsonElement json, bool strictly)
+    {
+        if (json.ValueKind == JsonValueKind.Null)
+        {
+            if (!property.HasElements)
+                With(property, default, Held.Nothing);
+            return;
+        }
+        if (property.HasElements && json.ValueKind != (property is Refs ? JsonValueKind.Array : JsonValueKind.Object))
+        {
+            Fail();
+            return;
+        }
+        if (property is Refs list)
+        {
+            foreach (var element in json.EnumerateArray())
+            {
+                if (TargetIn(element.ValueKind == JsonValueKind.String ? element.GetString() : null) is { } target && Facts[list.Name, target] is null)
+                    Put(list, target);
+                else
+                    Fail();
+            }
+        }
+        else if (property.HasElements)
+        {
+            foreach (var element in json.EnumerateObject())
+            {
+                Key key = property is IReference ? TargetIn(element.Name) ?? default : KeyIn(property, element.Name);
+                if (!key.IsNone && Facts[property.Name, key] is null)
+                    With(property, key, HeldOf(element.Value));
+                else
+                    Fail();
+            }
+        }
+        else
+        {
+            With(property, default, HeldOf(json));
+        }
+
+        Held HeldOf(JsonElement value) => strictly ? property.ReadStrictly(value.GetRawText()) : property.HeldOf(value.GetRawText());
+
+        void Fail()
+        {
+            if (strictly)
+                throw new Refused(NoValue(property));
+        }
+    }
+
+    private static Uuid? TargetIn(string? text) => Uuid.TryParse(text, out var target) && !target.IsEmpty ? target : null;
+
+    private static Problem NoValue(Property property) => Refusals.NoValue(property);
 
     public Values Set<T>(Property<T> property, T? value) => With(property, default, value is null ? Held.Nothing : property.Hold(value));
     public Values Set(Ref reference, Uuid? target) => With(reference, default, target is { IsEmpty: false } id ? new Held(id) : Held.Nothing);
@@ -58,6 +198,7 @@ public sealed class Values : Holder
     internal Values With(Property property, Key key, Held? held)
     {
         Facts = Facts.With(property.Name, key, held);
+        _declared[property.Name] = property;
         return this;
     }
 

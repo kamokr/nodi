@@ -11,20 +11,20 @@ public sealed class Follower
 {
     private readonly Engine _engine;
     private readonly Uuid? _account;
-    private volatile Following _what;
+    private volatile Parts _what;
     private TaskCompletionSource _otherWhat = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _hasBegun;
     private Seen? _sent;   // null: nothing, as the account is disabled
 
-    internal Follower(Engine engine, Uuid? account, Following what) => (_engine, _account, _what) = (engine, account, what);
+    internal Follower(Engine engine, Uuid? account, IReadOnlyList<Part> what) => (_engine, _account, _what) = (engine, account, new(what));
 
-    /// <summary>What it follows. The next message has the difference that another one makes.</summary>
-    public Following What
+    /// <summary>The parts that it follows. The next message has the difference that others make.</summary>
+    public IReadOnlyList<Part> What
     {
-        get => _what;
+        get => _what.List;
         set
         {
-            _what = value;
+            _what = new(value);
             Interlocked.Exchange(ref _otherWhat, new(TaskCreationOptions.RunContinuationsAsynchronously)).SetResult();
         }
     }
@@ -38,13 +38,16 @@ public sealed class Follower
         while (true)
         {
             cancelled.ThrowIfCancellationRequested();
-            var different = Task.WhenAny(_engine.NextCommit, Volatile.Read(ref _otherWhat).Task);   // before looking, so that nothing is missed
+            var different = Different;   // before looking, so that nothing is missed
             if (Next() is { } change)
                 yield return change;
             else
                 await different.WaitAsync(cancelled).ConfigureAwait(false);
         }
     }
+
+    /// <summary>Completed when there may be another message: by the next commit, or when <see cref="What"/> is set. Whoever waits for it takes it before asking for <see cref="Next"/>, so that nothing is missed in between.</summary>
+    public Task Different => Task.WhenAny(_engine.NextCommit, Volatile.Read(ref _otherWhat).Task);
 
     /// <summary>The message for now. Null: nothing is different, and it is not the first one.</summary>
     public Change? Next()
@@ -59,20 +62,29 @@ public sealed class Follower
     }
 
     /// <summary>What a copy is made from.</summary>
-    private sealed record Seen(Reader Reader, Following What)
+    private sealed record Seen(Reader Reader, Parts What)
     {
         public World World => Reader.World;
-        public bool Has(Uuid id) => What.Has(World, id) && Reader.Contains(id);
+        public bool Has(Uuid id) => What.Covers(World, id, out _) && Reader.Contains(id);
 
-        /// <summary>All nodes in it.</summary>
+        /// <summary>Of a node in it, the properties that it has. Null: all of them.</summary>
+        public IReadOnlySet<string>? PropertiesOf(Uuid id) => What.Covers(World, id, out var properties) ? properties : throw new InvalidOperationException();
+
+        /// <summary>All nodes in it, each once.</summary>
         public IEnumerable<Uuid> All()
         {
-            var next = new Stack<(Uuid Id, int Level)>(What.Tops.Where(Reader.Contains).Select(t => (t, 0)));
+            var reached = new Dictionary<Uuid, int>();   // the most levels that were left under each node when it was reached
+            var next = new Stack<(Uuid Id, int Left)>(What.List.Where(p => Reader.Contains(p.Node)).Select(p => (p.Node, p.Depth)));
             while (next.TryPop(out var at))
             {
-                yield return at.Id;
-                foreach (var child in at.Level < What.Depth ? World.Having(EveryNode.Parent, at.Id).Where(Reader.Contains) : [])
-                    next.Push((child, at.Level + 1));
+                var isNew = !reached.TryGetValue(at.Id, out var left);
+                if (!isNew && left >= at.Left)
+                    continue;
+                reached[at.Id] = at.Left;
+                if (isNew)
+                    yield return at.Id;
+                foreach (var child in at.Left > 0 ? World.Having(EveryNode.Parent, at.Id).Where(Reader.Contains) : [])
+                    next.Push((child, at.Left - 1));
             }
         }
     }
@@ -135,22 +147,7 @@ public sealed class Follower
     }
 
     /// <summary>All that a copy has of a node.</summary>
-    private static IEnumerable<Write> FactsOf(Seen seen, Uuid id, bool withMay)
-    {
-        var (node, facts) = (seen.Reader.Find(id)!, seen.World.Find(id)!);
-        yield return new(Cell.Fact(id, EveryNode.Type), facts[EveryNode.Type]);
-        if (facts[EveryNode.Parent] is { } parent)
-            yield return new(Cell.Fact(id, EveryNode.Parent), parent);
-        foreach (var permission in withMay && seen.Reader.Access is not null ? node.May : [])
-            yield return new(Cell.Fact(id, EveryNode.May, permission.Name), Held.True);
-        foreach (var property in node.Members.Properties.Where(seen.What.Has))
-        {
-            foreach (var (key, held) in property.HasElements ? seen.Reader.ElementsOf(node, property) : [])
-                yield return new(Cell.Fact(id, property.Name, key), held);
-            if (!property.HasElements && seen.Reader.HeldIn(node, property) is { } value)
-                yield return new(Cell.Fact(id, property.Name), value);
-        }
-    }
+    private static IEnumerable<Write> FactsOf(Seen seen, Uuid id, bool withMay) => seen.Reader.Find(id)!.Writes(withMay, seen.PropertiesOf(id));
 
     // ---- signals (D2) ----
 

@@ -16,6 +16,9 @@ public abstract class Reader
 
     internal World World => Existence.World;
 
+    /// <summary>The number of the commit that it reads.</summary>
+    public long Sequence => World.Sequence;
+
     /// <summary>What the account that reads may do. Null: the server reads, which may do everything.</summary>
     internal virtual Access? Access => null;
 
@@ -51,6 +54,36 @@ public abstract class Reader
 
     /// <inheritdoc cref="Where(Ref, Uuid)"/>
     public IEnumerable<Node> Where<T>(Refs<T> list, Uuid target) => Found(list.Name, target);
+
+    // ---- the same with names and JSON from outside the server (W9) ----
+
+    /// <summary>The nodes of the type with this name.</summary>
+    /// <exception cref="Refused"><see cref="Why.Invalid"/>: no loaded module declares it.</exception>
+    public IEnumerable<Node> OfType(string type) => Schema.FindMembers(type) is { } members ? Found(EveryNode.Type, members.TypeJson) : throw new Refused(Refusals.NoType(type));
+
+    /// <summary>The nodes that hold exactly this value, read strictly as the declared type, if whoever reads may read it there. Null finds none.</summary>
+    /// <exception cref="Refused"><see cref="Why.Invalid"/>: no loaded module declares the property, nodes cannot be looked up by what it holds, or it is no value.</exception>
+    public IEnumerable<Node> Where(string property, string? json)
+    {
+        var declared = Named(property);
+        return !declared.IsLookedUpByValue ? throw new Refused(Refusals.NotLookedUp(declared)) : json is null ? [] : Found(declared.Name, declared.ReadStrictly(json).Json!);
+    }
+
+    /// <summary>The nodes whose map with this name has an element with this key.</summary>
+    public IEnumerable<Node> WhereKey(string property, string key)
+    {
+        var declared = Named(property);
+        return declared is IReference || !declared.HasElements ? throw new Refused(Refusals.NotLookedUp(declared)) : Found(declared.Name, key);
+    }
+
+    /// <summary>The nodes whose <see cref="Ref"/>, <see cref="Refs"/> or <see cref="Refs{T}"/> with this name names this node.</summary>
+    public IEnumerable<Node> WhereNode(string property, Uuid node)
+    {
+        var declared = Named(property);
+        return declared is IReference ? Found(declared.Name, node) : throw new Refused(Refusals.NotLookedUp(declared));
+    }
+
+    private Property Named(string property) => Schema.FindProperty(property) ?? throw new Refused(Refusals.NoProperty(null, "A node", property));
 
     internal IEnumerable<Node> Found(string property, Key value)
     {

@@ -62,7 +62,7 @@ public sealed class ConcurrencyTests
         using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var followers = new[] { "boss", "olga", "gus", "tom", null }
             .Select(name => name is null ? (Uuid?)null : Id(name))
-            .Select(account => (Account: account, Follower: t.Engine.Follow(account, new Following(Core.RootId)), Copy: new Copy(t.Engine.Schema)))
+            .Select(account => (Account: account, Follower: t.Engine.Follow(account, new Part(Core.RootId)), Copy: new Copy(t.Engine.Schema)))
             .ToList();
         var reading = followers.Select(f => Task.Run(async () =>
         {

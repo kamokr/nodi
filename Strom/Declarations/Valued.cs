@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -86,8 +85,13 @@ public abstract record Valued<T> : Property
         return ReadBack(json) ?? throw new Refused(Refusals.WouldChange(this));
     }
 
-    /// <summary>W9: JSON from outside, read as the declared type and written again, or <see cref="Why.Invalid"/>.</summary>
-    internal Held HoldJson(string json) => TryRead(json, out var value) ? Hold(value) : throw new Refused(Refusals.NoValue(this));
+    /// <summary>W9: JSON from outside, read strictly as the declared type and written again, or <see cref="Why.Invalid"/>.</summary>
+    internal override Held ReadStrictly(string json) => StromJson.TryRead<T>(json, StromJson.Strict, out var value) ? Hold(value) : throw new Refused(Refusals.NoValue(this));
+
+    internal override Held? SeenStrictly(string json) => StromJson.TryRead<T>(json, StromJson.Strict, out var value) ? Seen(value) : throw new Refused(Refusals.NoValue(this));
+
+    /// <summary>What a person saw, to compare with what a cell holds: of a secret, only that there is one. Null: nothing.</summary>
+    internal Held? Seen(T? seen) => seen switch { null => null, Secret { IsWithheld: true } => Held.Withheld, _ => Hold(seen) };
 
     /// <summary>W8: a kept value as the JSON written for what it reads as now. What the type cannot read stays as it is.</summary>
     internal override Held AsWrittenNow(Held held)
@@ -109,7 +113,7 @@ public abstract record Valued<T> : Property
     /// .NET writes half of a surrogate pair as U+FFFD, for one, so that the string reads back as another.</summary>
     private Held? ReadBack(string json)
     {
-        if (!TryRead(json, out var value))
+        if (!StromJson.TryRead<T>(json, StromJson.Options, out var value))
             return null;
         try
         {
@@ -126,20 +130,6 @@ public abstract record Valued<T> : Property
     internal override Held HeldOf(string? json) => json is null ? Held.Nothing : new Held(json) { IsSecret = typeof(T) == typeof(Secret) };
 
     private protected static string Json(T value) => JsonSerializer.Serialize(value, StromJson.Options);
-
-    private static bool TryRead(string json, [MaybeNullWhen(false)] out T value)
-    {
-        try
-        {
-            value = JsonSerializer.Deserialize<T>(json, StromJson.Options);
-            return value is not null;
-        }
-        catch (Exception)   // the constructor of a record may throw anything
-        {
-            value = default;
-            return false;
-        }
-    }
 
     private static int LengthOf(T value) => value switch
     {
@@ -183,6 +173,7 @@ public sealed record Property<T> : Valued<T>
 
     internal override bool HasElements => false;
     internal override bool HasInitial => _initial is not null;
+    internal override bool IsLookedUpByValue => ValueTypes.IsSimple(typeof(T));
     internal override Held? InitialOf(Node node) => _initial is { } initial && initial(node) is { } value ? Hold(value) : null;
     internal override Key KeyOf(string? key) => default;
     private protected override IEnumerable<T> ValuesOf(Holder holder) => holder.TryGet(this, out var value) ? [value] : [];

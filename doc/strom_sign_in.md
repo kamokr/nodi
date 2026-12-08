@@ -80,7 +80,7 @@ Sign-in is part of the kernel, as the actions of L1 hash and count too:
 | | |
 |---|---|
 | `Engine.SignInAsync(login, password, address)` | A token and when it expires (L2); or a refusal, with when to try again where a count or the wait refuses it (L5, L6) |
-| `Engine.AccountOf(token)` | The account for which the token is valid now, or null (L3) |
+| `Engine.AccountOf(token)`; `Engine.AccountOf(token, out expires)` | The account for which the token is valid now, or null (L3); the second also gives when the token expires, for the Gateway (its G3) |
 | `Engine.Renew(token)` | A token of the same session and when it expires, or null where the token is not valid (L3) |
 | `Passwords.Hash(password)` | A hash for `Strom.Password` (L1) |
 | `Server.SignIn` | Settings: `TokenKey`, which the program that starts the server takes from the store; `TokenLifetime`, 8 hours; `SessionLifetime`, 7 days, or none; `Hashing`, two at a time; and `Recorded`, which is given each record (L7) |
