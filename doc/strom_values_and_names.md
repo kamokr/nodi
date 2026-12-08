@@ -192,7 +192,7 @@ The first three, and the one about what would not come back as it was, are confi
 | **A kept value is read as its type when the server starts** (W8), and written again only when it changes. | A record that gains a member needs no rewriting, and an older version strips nothing from what it does not change. Writing every value again at the start would strip a newer version's members everywhere. | The start reads every value once. |
 | **Values are equal if their JSON is equal** (W8), and what comes from outside is written again first (W9). | One comparison for lookups, `Expect`, `Choices`, and writes that change nothing, which needs no code per type. | A decimal keeps its scale: `1.0` is not `1.00`. Comparing values read as their types would avoid that, at the cost of reading each fact for every comparison. |
 | **What would not come back as it was is refused** (W10): a value whose JSON reads back as another, and a key in which half of a surrogate pair stands alone. | The JSON in a cell is always that of the value it reads as, whatever .NET writes, so W8 needs no rule per type, and a key is the same after a restart and for every client. A value that would come back as another, or not at all, is refused when it is written, not changed or lost at the next start: this also covers records whose constructors change what they are given, which no check of the type can see. A half that stands alone comes from code that cut text in the middle of a pair, never from a person, and JSON cannot bring one in, as .NET's reader refuses it: refusing it shows the mistake where it is made, and the server takes the same text from its own code as from clients. | Reading back takes about 0.1 µs a write of a number or a short text, 3 µs of a small record and 0.3 ms of a value near 64 KiB, against 12 µs for a whole commit kept in memory. It is spent in the writer's scope, outside the commit lock, and what is read is kept, so whoever reads the value next does not read it again. Keeping U+FFFD in place of the half instead, as UTF-8 does, can be decided later without breaking anything; refusing after that could not. |
-| **Reading ignores unknown members.** Strom 4 read what clients send strictly. | An older module reads what a newer one wrote, and the other way round. | A client that misspells a member loses it silently. The Gateway could read what clients send strictly, and still keep W8. |
+| **Reading ignores unknown members.** Strom 4 read what clients send strictly. | An older module reads what a newer one wrote, and the other way round. | A client that misspelled a member would lose it silently, so the Gateway reads what clients send strictly (its G9), which keeps W8. |
 | **No text is normalized,** and names, keys, tags and logins tell capitals apart. Strom 4 required logins and tag names in Unicode normalization form C, and compared tags without regard to capitals. | One way to compare text. | A rule can forbid what is not in form C, as the core already does for capitals in logins. |
 | **No ids are derived from names.** | Names are the identifiers (M1). | Nothing outside the server can compute the id of a declaration, because a declaration has none. |
 | **64-bit integers are JSON numbers.** | It is what .NET writes. | JavaScript clients need big integers for values above 2^53. |
@@ -201,7 +201,7 @@ The first three, and the one about what would not come back as it was, are confi
 
 ## Open questions
 
-1. **The way in for JSON** (W9): the kernel reads it, but how the Gateway hands it over, and whether what clients send is read strictly, is for the Gateway to settle.
+1. **The way in for JSON** (W9), settled by the [Gateway](strom_gateway.md)'s G9 (2026-12-08): the Gateway hands every value to the kernel as JSON, and what clients send is read strictly, so a member that the type does not declare, or a member given twice, is refused.
 2. **Patterns that JavaScript can check:** whether modules are limited to the patterns that mean the same in .NET and in JavaScript, so that clients can check them before they send.
 
 ---
@@ -216,8 +216,8 @@ The first three, and the one about what would not come back as it was, are confi
 | Names with module prefixes; translation keys unique across kinds | One meaning per name (W2) |
 | `<descriptor name>.<json key>` translation keys | The same, for the members of values only |
 | `snake_case` JSON, enums as strings, ISO 8601, relaxed escaping | The same (W7, settings under W10) |
-| `TimeSpan` as whole seconds for `expires_in` and `retry_after` | A matter of the Sign-in and Gateway documents |
-| Strict reading of what clients send | Ignored members (W7), and W9 for what comes from outside |
+| `TimeSpan` as whole seconds for `expires_in` and `retry_after` | The same ([Gateway](strom_gateway.md)) |
+| Strict reading of what clients send | The same ([Gateway](strom_gateway.md)'s G9). Kept values ignore members that their record does not declare (the settings under W10). |
 | `NodeRefList` order kept in the properties | Ranks (W13) |
 | `[Sensitive]` values never sent, nor written to audit records; encrypted on disk | `Secret`: `true` for accounts (W7), and never in the audit log (under Facts); encryption is for Persistence |
 | Size limits: 1 MiB of properties per node | 64 KiB per value (W10); 10 000 elements per property (core) |

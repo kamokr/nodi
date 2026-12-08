@@ -277,7 +277,9 @@ await engine.DoAsync(s =>                                        // for the serv
 **D2.** A **signal** reaches the followers of its node that hold the signal's permission there, with the state of the commit that sent it, or of a later one. It is not kept: a follower that is too far behind is told that it has missed signals.
 
 ```csharp
-var follower = engine.Follow(account, new Following(ambit) { Depth = 2, Properties = [Core.Name, State] });   // both are optional
+var follower = engine.Follow(account,
+    new Part(ambit) { Depth = 2, Properties = [Core.Name, State] },   // both are optional
+    new Part(recorder.Id));                                          // the recorder and all under it, with every property
 await foreach (var change in follower.ReadAllAsync(cancelled))   // waits until something is different
     Show(change);                                                // nodes with the facts that are new, different or gone, and signals
 ```
@@ -544,7 +546,7 @@ public static readonly NodeType FavouriteList = new("Cctv.FavouriteList")
 **A service that keeps something running for each node,** such as drivers, compares what runs with what is there. It need not know what has happened.
 
 ```csharp
-var follower = engine.Follow(null, new Following(Core.RootId) { Properties = [Host, Port, Password] });
+var follower = engine.Follow(null, new Part(Core.RootId) { Properties = [Host, Port, Password] });
 await foreach (var _ in follower.ReadAllAsync(stopping))
 {
     var there = engine.Read().OfType(Cctv.Recorder).ToDictionary(r => r.Id);
@@ -626,7 +628,7 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 |---|---|
 | [Values and names](strom_values_and_names.md) (written) | How names are made, ids and values as text, and facts as they are kept and sent. The others use it. |
 | [Sign-in](strom_sign_in.md) (written) | Passwords, tokens, sessions, limits on attempts |
-| Gateway | Messages for what clients can do, limits for each connection, what the client library offers, answers that wait for the copy |
+| [Gateway](strom_gateway.md) (written) | Messages for what clients can do, limits for each connection, what the client library offers, answers that wait for the copy |
 | Hosting | Starting and stopping the server, handlers and services with dependency injection, licences |
 | [Persistence](strom_persistence.md) (written) | Facts and commits in SQLite, with the record of each commit for the audit log in the same transaction, backup, secrets on disk |
 | Audit | The log of commits, from what the store is told with them (who, when, by which action, which facts from what to what), and of the calls that the Gateway and sign-in receive, refused ones included, never with the value of a secret; who may read it, through an operation of its own, as the log is not in the world |
@@ -639,7 +641,7 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 
 1. **Computed properties:** whether a property can be a formula that followers and rules see like a fact, or whether a service that writes it is enough.
 2. **Queries** beyond exact values: text, ranges, several conditions, pages.
-3. **Coming back after a lost connection:** whether a follower can go on from the number of a commit, or begins anew.
+3. **Coming back after a lost connection:** settled by the [Gateway](strom_gateway.md)'s G11 (2026-12-08). A follower does not go on from the number of a commit: a client that connects again begins anew, and the first message of its new follower is everything there is to see.
 4. **Many followers of the same thing:** whether they share the work when their accounts may do the same.
 
 ---

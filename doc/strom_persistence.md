@@ -117,7 +117,7 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 
 - **What is taken out stays in older backups and in the log,** until they are deleted: in the records of the commits that wrote it, and in that of the commit that took it out (P4). The write-ahead log may hold older pages until SQLite uses it again after a checkpoint, so a copy of the file made other than by `BackupAsync` may hold them. What the file system or the disk keeps of overwritten blocks is beyond the store.
 - **A backup stops nothing.** The 33 MB of the larger world without its records were copied in 0.3 s.
-- **Restoring a backup takes back the numbers of commits,** so clients begin anew, whatever the answer to the core's open question 3, **and the log,** whose records since the backup are gone. It ends every session too, as the store makes a new token key, so no token revoked since the backup is valid again (Sign-in's L4).
+- **Restoring a backup takes back the numbers of commits,** so clients begin anew, as they do after every lost connection (the Gateway's G11), **and the log,** whose records since the backup are gone. It ends every session too, as the store makes a new token key, so no token revoked since the backup is valid again (Sign-in's L4).
 - **Deletes and forgetting a module are commits like any other.** What they take out is deleted, and their records name its cells.
 
 ---
@@ -169,7 +169,7 @@ All are confirmed. Those that keep what Strom 4 decided say so.
 
 ## Open questions
 
-1. **Numbers that never go back.** Strom 4 took commit numbers in blocks, and recorded the end of each block before using it, so that numbers never went back over a restart. Strom 5 gives the numbers of commits that kept nothing again after a restart. Whether that should change is part of the core's open question 3; blocks would need the kernel to tell the store before it uses a number.
+1. **Numbers that never go back.** Strom 4 took commit numbers in blocks, and recorded the end of each block before using it, so that numbers never went back over a restart. Strom 5 gives the numbers of commits that kept nothing again after a restart. Settled by the [Gateway](strom_gateway.md) (2026-12-08): this need not change, because a client follows anew after every lost connection (G11), so a commit's number means nothing beyond one connection.
 2. **The records of calls,** which the Gateway and Sign-in make: whether they are kept in this file, in a table of their own, and whether they are written in batches, as in Strom 4, so that a crash may lose the last ones. This is for the Audit document.
 
 ---
