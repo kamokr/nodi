@@ -33,7 +33,7 @@ public sealed class ScopeTests
     }
 
     [TestMethod]
-    public async Task What_drivers_report_makes_no_edit_fail()
+    public async Task What_services_report_makes_no_edit_fail()
     {
         var t = await StartAsync();
         var edit = t.Begin("tom");
