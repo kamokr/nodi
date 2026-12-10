@@ -1,7 +1,7 @@
 An **ambit** is the node type that splits the Strom tree into areas of administration. It's what we renamed `Strom.Site` to.
 
 **What it is** ([core reference, Roles and accounts](../strom_core_reference.md#roles-and-accounts)):
-> An **ambit** is the extent of an authority: a part of the tree with accounts and roles of its own, such as a region, a site, a customer or a department. Ambits may hold ambits.
+> An **ambit** is the extent of an authority: a part of the tree with its own accounts and roles, such as a region, a site, a customer or a department. Ambits can contain other ambits.
 
 **What it does:**
 - **Holds accounts and roles.** `Strom.Role` and `Strom.Account` can be created only under the root or an ambit.

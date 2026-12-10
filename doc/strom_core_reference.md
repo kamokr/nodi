@@ -4,75 +4,75 @@
 
 ## What this is
 
-**Strom** ("tree" in Czech) is a .NET framework for systems modelled as a tree of typed nodes: an ambit, such as a site, holds recorders, a recorder holds channels. This document specifies the **core** of version 5: what is kept, who sees it, how it changes, and how changes reach those who follow them. How names, ids and values are written down, sign-in, the network, the database and the audit log get documents of their own, which add to the core and change nothing in it (see [Not in the core](#not-in-the-core)).
+**Strom** ("tree" in Czech) is a .NET framework for systems that are modelled as a tree of typed nodes. In the `Cctv` example module, an ambit such as a site contains recorders, and each recorder contains channels. This document specifies the **core** of Strom 5: what data the world holds, who can see it, how it changes, and how each change reaches the clients and services that follow it. Separate documents cover how names, ids and values are serialized, sign-in, the network protocol, persistence and the audit log. They build on the core, and any change that one of them requires in the core is specified in this document (see [Not in the core](#not-in-the-core)).
 
-Version 5 is meant to do what Strom 4 does with far fewer rules. The core has seven parts, each with one behaviour, and most of what Strom 4 had rules for follows from them:
+Strom 5 is designed to do what Strom 4 does, with far fewer rules. Its core has seven parts, each with a single behaviour, and most of what Strom 4 needs separate rules for is a consequence of these seven:
 
 | Part | Its behaviour |
 |---|---|
-| [Fact](#facts) | The value of one property of one node. Nothing else is kept. |
-| [Node](#nodes) | Exists as long as what it cannot be without exists. What does not exist is not there, for anyone. |
-| [View](#views) | The world as one account sees it. What the account does not see is not there for it. |
-| [Rule](#rules) | Says how badly it is broken on a node. No commit makes it worse. |
-| [Scope](#scopes) | Reads one world and writes on top of it. Its commit is refused if anything it read has changed since. |
-| [Follower](#followers) | Is sent the difference between what it has and what there is now. |
-| [Role](#roles-and-accounts) | Grants its permissions on its nodes and on everything under them. No one changes what can do more than they can. |
+| [Fact](#facts) | The value of one property of one node. The core holds nothing else. |
+| [Node](#nodes) | Exists as long as everything it depends on exists. A node that does not exist is not there for anyone. |
+| [View](#views) | The world as one account sees it. What the account does not see is not there for that account. |
+| [Rule](#rules) | Computes how badly it is broken on a node. No commit makes it worse. |
+| [Scope](#scopes) | Reads one world and adds its own writes on top of it. Its commit is refused if anything it has read has changed since then. |
+| [Follower](#followers) | Computes the difference between what its messages have described so far and what there is now. |
+| [Role](#roles-and-accounts) | Grants its permissions on its nodes and on everything under them. No account changes a role or an account that can do more than it can. |
 
 ### How a change travels
 
-1. A client sends what it wants to write, and what it saw there when its user decided.
-2. The server does that in a scope that acts for the client's account, and commits it.
-3. The commit is refused if something the scope read has changed, if the account may not write what it writes, or if a rule would be worse than before. Nothing of a refused commit stays.
-4. What is to be kept is written to disk. Then the next world is there, for everyone at once.
-5. Every follower to whom the world looks different now is sent the difference, the client that asked among them.
-6. The client gets its answer once its copy has reached the commit.
+1. A client sends the writes it wants to make, together with the values that its user saw when deciding on them.
+2. The server performs the writes in a scope that acts for the client's account, and commits the scope.
+3. The commit is refused if something the scope has read has changed, if the account is not allowed to make one of the writes, or if a rule would be worse than before. A refused commit leaves nothing behind.
+4. The facts to be stored are written to disk. Only then does the new world become current, for everyone at the same moment.
+5. Every follower whose view has changed produces a change message with the difference. The follower of the client that made the change is among them.
+6. The client receives its answer once its copy has reached that commit.
 
 ### How to read it
 
-- **The numbered statements** (F1, N2, ...) **are the laws of the core.** The text and tables around them define the words and settings they use. What stands under *What follows* are consequences, written down so that nobody has to work them out: where one seems to contradict a law, the law is right. [Recipes](#recipes) show how the parts are put together.
-- The code shows what the core looks like to a module, as the kernel in `Strom` has it. The laws do not change unless this document changes first.
-- `Cctv` is a module, here for the examples, and no part of the core. Strom's own descriptors are members of the class `Core`: `Core.Ambit` is the type `Strom.Ambit`. (A class in the namespace `Strom` cannot well be called `Strom` too.)
-- **Whoever reads** (or writes) is an account, through its view, or the server.
+- **The numbered statements** (F1, N2, ...) **are the laws of the core.** The text and tables around them define the terms and settings that the laws use. The items under *What follows* are consequences of the laws, written down so that readers do not have to derive them. Where a consequence seems to contradict a law, the law is right. [Recipes](#recipes) show how the parts are combined.
+- The code shows the core as a module sees it, in the API of the kernel in `Strom`. The laws change only after this document has changed.
+- `Cctv` is an example module, not part of the core. Strom's own descriptors are members of the class `Core`: `Core.Ambit` is the type `Strom.Ambit`. (The class is not called `Strom`, because a class in the namespace `Strom` should not have the same name as the namespace.)
+- **Whoever reads** (or writes) is either an account, which acts through its view, or the server.
 
 ---
 
 ## Facts
 
-**F1.** Everything the core keeps is a **fact**: the value in a **cell**. A cell is a property of a node, or one element of a property that holds several. All facts at one moment are a **world**.
+**F1.** Everything the core holds is a **fact**: the value in a **cell**. A cell is a property of a node, or one element of a property that holds several elements. All the facts at one moment form a **world**.
 
-**F2.** Only a **commit** makes a new world. Commits are numbered. Writing the value that a cell already has changes nothing.
+**F2.** Only a **commit** creates a new world. Commits are numbered. Writing the value that a cell already holds changes nothing.
 
-**F3.** Where nothing was ever written, a property gets its **initial value**: when the node is created, and whenever the server starts. From then on it is a fact like any other. A formula for it reads what the creator sees, and at the start everything.
+**F3.** A property that has never been written receives its **initial value**, both when the node is created and whenever the server starts. From then on, the initial value is a fact like any other. A formula that computes it reads what the creator of the node sees; at startup, it reads everything.
 
-**F4.** The facts of a `Memory` property, and the nodes of a `Memory` type, are gone after a restart.
+**F4.** The facts of a `Memory` property, and the nodes of a `Memory` type, do not survive a restart.
 
 ### Properties
 
-A property is declared by a descriptor. Its shape says what it holds:
+A property is declared by a descriptor. Its shape determines what it holds:
 
 | Shape | Holds | Cells |
 |---|---|---|
 | `Property<T>` | One value | One |
-| `Map<T>` | Values by key, a string of 1 to 255 characters | One for each key |
+| `Map<T>` | Values by key; a key is a string of 1 to 255 characters | One for each key |
 | `Ref` | A reference to one node | One |
-| `Refs` | References to nodes in an order, each node once | One for each node. It holds the node's **rank**, a string; there is always another rank between two. |
-| `Refs<T>` | References to nodes, each with a value of its own in place of a rank, such as a position | One for each node |
+| `Refs` | An ordered list of references to nodes, each node at most once | One for each node, holding the node's **rank**, a string. Between any two ranks there is always another. |
+| `Refs<T>` | References to nodes, each with its own value instead of a rank, such as a position | One for each node |
 
-Its settings say the rest:
+Its settings specify everything else:
 
 | Setting | For | Meaning | Default |
 |---|---|---|---|
-| `Read`, `Write` | All | The permission that reads it and the one that writes it. No other one does. | The type's `Read` and `Manage` |
-| `Initial`, `InitialFrom` | `Property<T>`, `Ref` | The initial value: a constant, or computed from the node. `node.Old<T>(name)` reads there what the node holds in a property that its type no longer declares. | None |
-| `Memory` | All | F4 | It is kept |
-| `Required` | All | A [rule](#rules): it holds something | Not required |
+| `Read`, `Write` | All | The permission that reads it, and the one that writes it. No other permission does. | The type's `Read` and `Manage` |
+| `Initial`, `InitialFrom` | `Property<T>`, `Ref` | The initial value: a constant, or a value computed from the node. In that computation, `node.Old<T>(name)` reads what the node holds in a property that its type no longer declares. | None |
+| `Memory` | All | F4 | It is stored |
+| `Required` | All | A [rule](#rules): the property is not empty | Not required |
 | `Min`, `Max`, `MaxLength`, `Pattern`, `Choices` | `Property<T>`, `Map<T>`, `Refs<T>` | Rules about each value | None |
-| `MaxCount` | All that hold several | A rule: it has no more elements | 10 000 |
-| `To` | References | The types of the nodes it may name | Any |
-| `Needs` | References | The permission that whoever names a node needs on it | `Anyone`: they see it |
-| `Essential` | `Ref` | The node is nothing without the one it names (N2) | No |
+| `MaxCount` | All that hold several elements | A rule: it holds no more elements than this | 10 000 |
+| `To` | References | The types of the nodes it can refer to | Any |
+| `Needs` | References | The permission that a writer needs on a node in order to refer to it | `Anyone`: the writer sees the node |
+| `Essential` | `Ref` | The node cannot exist without the node it refers to (N2) | No |
 
-Types share properties, each with settings of its own if it wants: `Core.Name with { InitialFrom = ... }`. The name, the shape and the type of the value stay the same.
+Several types can share a property, and each type can give it its own settings: `Core.Name with { InitialFrom = ... }`. The name, the shape and the value type stay the same.
 
 ```csharp
 public static readonly Property<string> Host     = new("Cctv.Host")     { Required = true, MaxLength = 255 };
@@ -84,39 +84,38 @@ public static readonly Refs             Channels = new("Cctv.Channels") { To = (
 
 ### Values
 
-- A value is a string, a `bool`, a number, a date, a time, a duration, an enum member, a `Uuid`, a `Secret`, or a record or immutable array made of these, without secrets. It never changes, two values are equal if their JSON is equal, and the JSON takes at most 64 KiB.
-- Only `Ref`, `Refs` and `Refs<T>` refer to nodes. A `Uuid` in a value is just a value, and Strom does not know that it means a node.
-- A stored value that the declared type cannot hold any more, such as a member an enum has lost, reads as if there were none.
-- Nodes can be looked up by what they hold, without declaring an index: `Where(Host, "10.0.0.8")` finds those with exactly this value, `Where(Core.Tags, "Entrance")` those with this key, `Where(Channels, id)` those that name this node. Secrets, records, arrays and the values of a map cannot be looked up; trying is refused (`Invalid`).
+- A value is a string, a `bool`, a number, a date, a time, a duration, an enum member, a `Uuid`, a `Secret`, or a record or immutable array composed of these types that contains no secret. Values are immutable. Two values are equal if their JSON texts are equal, and the JSON text of a value is at most 64 KiB.
+- Only `Ref`, `Refs` and `Refs<T>` refer to nodes. A `Uuid` in a value is just a value: Strom does not treat it as the id of a node.
+- A stored value that the declared type can no longer represent, such as an enum member that has been removed from the enum, reads as if there were none.
+- Nodes can be looked up by the values they hold, without declaring an index. `Where(Host, "10.0.0.8")` finds the nodes with exactly this value, `Where(Core.Tags, "Entrance")` those with this key, and `Where(Channels, id)` those that refer to this node. Secrets, records, arrays and the values of a map cannot be looked up, and an attempt to do so is refused (`Invalid`).
 
 ### What follows
 
-- **Edits of different things never conflict.** Every property, every tag and every member of a list is a cell of its own.
-- **A new property needs no migration.** At the first start with it, every node gets its initial value, which may be computed from what an older property held.
-- **A new default changes no node there is,** since each already has the value it was given.
-- **What was cleared stays cleared.** Clearing writes that there is nothing, which is not the same as never written.
-- **An older version of a module does no harm.** It ignores the facts it does not declare, and they are there again for the newer one.
-- **What drivers report costs no disk,** as most of it is `Memory`.
+- **Edits to different cells never conflict.** Every property, every tag and every member of a list is a separate cell.
+- **A new property needs no migration.** When the server first starts with the property, every node receives its initial value, which can be computed from what an older property held.
+- **A new default changes no existing node,** because each node already holds the value it was given.
+- **A cleared property stays cleared.** Clearing writes the fact that there is no value, which is different from a property that has never been written.
+- **An older version of a module does no harm.** It ignores the facts of properties that it does not declare, and those facts are available again when the newer version is loaded.
 
 ---
 
 ## Nodes
 
-**N1.** A node has an **id**, a **type** and a **parent** from the moment it is created, and they never change. The id is a random `Uuid`, which whoever creates the node may choose; one that is taken, if only by a node that is not there, is refused (`Conflict`). Only the **root** has no parent, and its id is the same on every server. No node is more than 100 levels below it.
+**N1.** A node has an **id**, a **type** and a **parent** from the moment it is created, and none of them ever changes. The id is a random `Uuid`, which the creator of the node can choose. An id that is already taken, even by a node that is not there, is refused (`Conflict`). Only the **root** has no parent, and its id is the same on every server. No node is more than 100 levels below the root.
 
-**N2.** A node **exists** as long as what it cannot be without exists: its type (that is, its module is loaded), a parent of a type it may be under, and the nodes its `Essential` references name. Nodes that need only each other hold each other up. The root always exists.
+**N2.** A node **exists** as long as everything it depends on exists: its type (that is, the type's module is loaded), a parent of a type that the node may be under, and the nodes that its `Essential` references refer to. Nodes that depend only on each other keep each other in existence. The root always exists.
 
-**N3.** What does not exist is **not there**, not even for the server: no one reads it, finds it, writes it, names it or sends a signal on it, and no rule is checked on it. Its facts stay: once it exists again, it is as it was.
+**N3.** A node that does not exist is **not there**, not even for the server: no one reads it, finds it, writes it, refers to it or sends a signal on it, and no rule is checked on it. Its facts remain, so once it exists again, it is as it was.
 
-**N4.** **Deleting** a node takes out for good, in the same commit, the node, what cannot exist without it, and the references to all of it. What a commit creates exists after the commit. An essential reference cannot be cleared, and changes only to a node that exists. The root cannot be deleted.
+**N4.** **Deleting** a node permanently removes, in a single commit, the node, everything that cannot exist without it, and all references to the nodes it removes. A node that a commit creates exists after the commit. An essential reference cannot be cleared, and can be changed only to a node that exists. The root cannot be deleted.
 
-**N5.** Whoever writes a reference names a node that is there for them, of a type in `To`, on which they hold `Needs`. A reference to a node that is not there for someone, or is not of a type in `To`, is not there for them either: they do not read it, and by taking it out they change nothing. It is back when the node is. Writing another node into a `Ref` replaces what it held, seen or not.
+**N5.** Whoever writes a reference refers only to a node that is there for them, whose type is in `To`, and on which they hold `Needs`. A reference to a node that is not there for a reader, or whose type is not in `To`, is not there for that reader either: the reader does not read it, and removing it changes nothing. The reference is there again once the node is. Writing another node into a `Ref` replaces what it held, whether or not they see it.
 
-**N6.** An administrator can have what a module that is not loaded has left taken out for good: its nodes, as a delete takes them out, and its properties of other nodes. That changes nothing anyone sees.
+**N6.** An administrator can have what a module that is not loaded has left behind permanently removed: the module's nodes, as a delete removes them, and its properties on other nodes. This changes nothing that anyone sees.
 
-Besides their types' properties, all nodes have `Strom.Type` and `Strom.Parent`. Whoever sees a node reads them.
+In addition to the properties of their types, all nodes have `Strom.Type` and `Strom.Parent`. Whoever sees a node reads both.
 
-`engine.ForgetAsync(module)` takes out what a module has left, and is refused while the module is loaded.
+`engine.ForgetAsync(module)` removes what a module has left behind. It is refused while the module is loaded.
 
 ```
 root
@@ -128,16 +127,16 @@ root
         ├── Recorder 1            Cctv.Recorder
         │   ├── Channel 1         Cctv.Channel
         │   └── Channel 2
-        └── Entrances             Cctv.Group, which names channels 2 and 1, in this order
+        └── Entrances             Cctv.Group, which refers to channels 2 and 1, in this order
 ```
 
 ### Reading
 
-Everything is in memory, so reading is an ordinary call. A scope reads as below. So does `engine.Read()`, which is the world as it is now, and `engine.Read(account)`, which is an account's view of it.
+Everything is in memory, so reading is an ordinary method call. A scope reads as shown below, and so do `engine.Read()`, which returns the current world, and `engine.Read(account)`, which returns an account's view of it.
 
 ```csharp
 Node recorder = reader.Get(id);                       // Find(id) returns null where Get refuses with NotFound
-string? host = recorder.Get(Host);                    // null: there is none, or not for whoever reads
+string? host = recorder.Get(Host);                    // null: there is none, or none for whoever reads
 Tag? tag = recorder.Get(Core.Tags).GetValueOrDefault("Entrance");
 IReadOnlyList<Uuid> ids = group.Get(Channels);        // in the order of their ranks
 IEnumerable<Node> channels = group.Targets(Channels); // the same as nodes
@@ -145,67 +144,67 @@ Node? shown = tile.Target(Shown);
 Node? ambit = recorder.Parent;
 IEnumerable<Node> children = recorder.Children;       // in no particular order
 IEnumerable<Node> recorders = reader.OfType(Recorder);
-long sequence = reader.Sequence;                      // the commit that it reads
+long sequence = reader.Sequence;                      // the number of the commit that it reads
 IReadOnlyList<Fact> facts = recorder.Facts();         // its type, parent, Strom.May and what the reader reads, as a message carries them
 ```
 
 ### What follows
 
-- **What becomes of a reference when its target is deleted** is settled by what it is:
+- **What happens to a reference when its target is deleted** depends on how the reference is declared:
 
   | Declared as | The target is deleted | In Strom 4 |
   |---|---|---|
-  | `Ref`, `Refs` | It leaves the reference. | `SetEmpty` |
-  | The same, `Required` | Refused, if that leaves the reference empty and the node that refers does not go with it: the rule is worse than before. | `Restrict` |
-  | `Ref`, `Essential` | The node that refers goes with it. | `Cascade` |
+  | `Ref`, `Refs` | The target is removed from the reference. | `SetEmpty` |
+  | The same, `Required` | The delete is refused if it would leave the reference empty and the referring node is not deleted with it, because the rule would be worse than before. | `Restrict` |
+  | `Ref`, `Essential` | The referring node is deleted with it. | `Cascade` |
 
-- **Deleting an ambit is one write,** whatever it holds, and one entry in what its followers are sent. The store is told what each cell it takes out held, secrets aside, as with any change, so the audit log tells what was deleted.
-- **A module that is not loaded needs no rules of its own.** Its nodes are not there, everything else goes on, and they are back when it is loaded again. They protect nothing either: an ambit can be deleted, and what the module has in it goes with it.
-- **The order of the writes in a commit does not matter.** A recorder is created before or after its channels, and a tile is deleted before or after the channel it needs.
-- **A creation can be repeated** by a client that does not know whether it succeeded: it uses the same id again, and gets a `Conflict` that names the id if it did. A node that has been deleted since is created again, as a delete leaves nothing of it, its id included.
+- **Deleting an ambit is one write,** whatever it contains, and one entry in a follower's message. As with any change, the store is told what each removed cell held, except for secrets, so the audit log shows what was deleted.
+- **A module that is not loaded needs no special rules.** Its nodes are not there, everything else continues to work, and the nodes are back when the module is loaded again. They do not protect anything either: an ambit can still be deleted, and the module's nodes in it are deleted with it.
+- **The order of the writes in a commit does not matter.** A recorder can be created before or after its channels, and a tile can be deleted before or after the channel it requires.
+- **A creation can be repeated** by a client that does not know whether it succeeded. The client uses the same id again, and if the first attempt succeeded, the repeat is refused with a `Conflict` that names the id. If the node has been deleted in the meantime, it is created again, because a delete leaves nothing of a node, not even its id.
 
 ---
 
 ## Views
 
-**V1.** A client gets everything through its account's **view**: what it reads, finds and follows, the results of actions, signals and refusals. What the account does not see is not there for it, just as in N3.
+**V1.** A client receives everything through its account's **view**: what it reads, finds and follows, the results of actions, signals, and refusals. What the account does not see is not there for the account, just as in N3.
 
-**V2.** An account **sees** a node that exists if a permission it holds there does something on the node, or on one that may be under it. It also sees the nodes above itself, and above each node that one of its roles lists and lets it see, so that it can be shown the way there. A permission **does something** on a node if, by the declarations of its type, it reads or writes one of its properties, invokes one of its actions, brings one of its signals, manages it, or is needed to name it.
+**V2.** An account **sees** an existing node if a permission that it holds there does something on the node, or on a node that may be under it. It also sees the nodes above itself, and the nodes above each node that one of its roles lists and lets it see, so that it can be shown the path there. A permission **does something** on a node if, according to the declarations of the node's type, it reads or writes one of the node's properties, invokes one of its actions, receives one of its signals, manages the node, or is needed to refer to it.
 
-**V3.** An account reads a property of a node it sees if it holds the property's `Read` there. Of a `Secret`, accounts read only that it is set.
+**V3.** An account reads a property of a node it sees if it holds the property's `Read` permission there. Of a `Secret`, an account reads only whether it is set.
 
-**V4.** The server sees everything that exists, and holds every permission everywhere. Some permissions are Strom's own:
+**V4.** The server sees everything that exists, and holds every permission everywhere. Some permissions are defined by Strom itself:
 
 | Permission | Who holds it |
 |---|---|
 | `Permission.Anyone` | Whoever sees the node |
 | `Permission.Nobody` | Only the server |
 | `Permission.Self` | Every account, on itself and on everything under it |
-| `*` | Whose role lists it: every permission, those of modules loaded later included |
+| `*` | Accounts whose roles list it. It stands for every permission, including those of modules loaded later. |
 
-**V5.** A view also says what its account may do: `node.May` are the permissions it holds on the node, of those that do something on it or create something under it.
+**V5.** A view also states what its account may do: `node.May` is the set of permissions that the account holds on the node, among those that do something on it or create something under it.
 
 ### What follows
 
-- **No one can tell a hidden node from one that never was.** Both are refused with `NotFound`, also as the target of a reference or an argument, and a search finds neither. Only who already knows the id of a node can learn that it is still taken, by creating one with it.
-- **Commit numbers tell that something has happened,** but not what: they count every commit, those that change nothing an account sees included. A client needs them to wait for its copy.
-- **The way to a node shows little:** on nodes where an account holds nothing, it reads what `Anyone` reads, usually names, tags and states.
-- **Operators see no roles and accounts,** as none of their permissions does anything there. The administrators of the server, who are accounts under the root, are seen by those who may do something with accounts there, and by no one else.
-- **A role whose permissions do nothing on its nodes shows nothing,** and neither does one without permissions.
-- **A new node needs no grants.** Every role that reaches its parent reaches it.
-- **Clients compute no access.** With `May` and the declarations they know which fields to open for editing, which actions to offer, and which nodes to offer for a reference: those of a type in `To`, with `Needs` among their `May` if it has one. Only what A3 refuses they learn by trying.
-- **A search finds a node only by what the account reads there,** so no one finds the recorders whose user name is `admin` without reading user names.
-- **What is kept under accounts makes accounts visible** to those who may do something with it. Types under accounts therefore use `Permission.Self`.
+- **No one can tell a hidden node from one that never existed.** A request for either is refused with `NotFound`, also when the node is the target of a reference or an argument, and a search finds neither. Only someone who already knows the id of a node can learn that the id is still taken, by trying to create a node with it.
+- **Commit numbers reveal that something has happened,** but not what: they count every commit, including those that change nothing the account sees. A client needs them in order to wait for its copy.
+- **The path to a node reveals little:** on nodes where an account holds no permission, it reads what `Anyone` reads, usually names, tags and states.
+- **Operators see no roles or accounts,** because none of their permissions does anything on them. The administrators of the server, who are accounts under the root, are seen only by those who may do something with accounts there.
+- **A role whose permissions do nothing on its nodes makes nothing visible,** and neither does a role without permissions.
+- **A new node needs no grants.** Every role that reaches its parent also reaches the new node.
+- **Clients do not compute access.** From `May` and the declarations, a client knows which fields to open for editing, which actions to offer, and which nodes to offer for a reference: those whose type is in `To` and, if the reference has a `Needs`, whose `May` includes it. Only refusals under A3 are learned by trying.
+- **A search finds a node only by what the account reads there.** No one can find the recorders whose user name is `admin` without reading user names.
+- **Nodes under an account make the account visible** to those who may do something with them. Types under accounts therefore use `Permission.Self`.
 
 ---
 
 ## Rules
 
-**R1.** A **rule** belongs to a type, or to an extension of one (M2). For a node of the type it says how badly it is broken there, or 0 if it holds. It is a pure function of the node and of what can be reached from it, and it reads everything, whoever commits. It knows no time, no device and no file.
+**R1.** A **rule** belongs to a type, or to an extension of a type (M2). For a node of the type, it computes how badly it is broken there, or 0 if it holds. A rule is a pure function of the node and of what can be reached from it, and it reads everything, whoever commits. It has no access to the time, to devices or to files.
 
 **R2.** No commit makes a rule worse on any node. What is broken when the server starts is accepted as it is.
 
-**R3.** A refusal names each rule that would be worse, with its node, if the account sees the node. Of those on nodes it does not see, it says only that data the account cannot see are in the way; if that is all it says, it is a `Conflict`.
+**R3.** A refusal names each rule that would become worse, together with its node, if the account sees the node. For rules on nodes that the account does not see, the refusal says only that data the account cannot see are in the way. If that is all it says, the refusal is a `Conflict`.
 
 ```csharp
 public static readonly Rule OwnHost = new("Cctv.OwnHost", "has a host and port of its own", n =>
@@ -214,39 +213,39 @@ public static readonly Rule OwnHost = new("Cctv.OwnHost", "has a host and port o
 
 ### What follows
 
-- **No one says when a rule is to be checked.** The kernel knows what a rule has read, and checks it again when that changes, wherever the change is made: at the other recorder, at the parent, at a node that is deleted.
-- **`Required` and the limits are rules,** and hold for everyone who writes, the server included.
-- **A rule added to data that break it stops no one's work.** Unrelated edits go on, and the data can be mended, but not made worse.
-- **A rule sees the result of a commit,** not its steps, and nothing of what was before. What depends on the old value, such as a step from one state to another, is an action (see [Recipes](#recipes)).
-- **A refusal can hint at what is hidden,** since rules read everything: whoever tries a login learns that it is taken. The author of a rule decides that by what it looks at.
-- **What is broken can be listed.** `engine.Broken()` gives each rule and limit that does not hold, on which node, and how badly: what the start has accepted (R2), such as what a rule that was added finds.
-- **A rule is as fast as what it reads.** `OwnHost` looks the host up, and takes the same time among ten recorders and among ten thousand. Reading all siblings instead would check every one of them again, each reading all others, whenever one changes.
+- **No one specifies when a rule is checked.** The kernel records what a rule has read, and checks the rule again when any of that changes, wherever the change is made: on the other recorder, on the parent, or on a node that is deleted.
+- **`Required` and the limits are rules,** and apply to every writer, including the server.
+- **Adding a rule that existing data break does not block anyone's work.** Unrelated edits continue, and the data can be repaired, but not made worse.
+- **A rule sees the result of a commit,** not its individual steps, and nothing of the world before the commit. Anything that depends on the old value, such as a transition from one state to another, is an action (see [Recipes](#recipes)).
+- **A refusal can reveal something about hidden data,** because rules read everything: whoever tries a login that is taken learns that it is taken. The author of a rule controls this through what the rule reads.
+- **What is broken can be listed.** `engine.Broken()` returns each rule and limit that does not hold, the node where it fails, and how badly: what startup has accepted (R2), such as what a newly added rule finds.
+- **A rule is as fast as what it reads.** `OwnHost` looks up the host, so it takes the same time among ten recorders as among ten thousand. If it read all siblings instead, every sibling would be checked again, each reading all the others, whenever one of them changed.
 
 ---
 
 ## Scopes
 
-**S1.** A **scope** reads one world, the one there was when it began, with its own writes on top. Until it commits, it changes nothing.
+**S1.** A **scope** reads one world, the one that was current when the scope began, with its own writes on top. Until it commits, it changes nothing.
 
-**S2.** Its commit is refused with `Conflict` if anything it read has changed since, as its account reads it now. What it has only written, it has not read, and what is as it was again has not changed.
+**S2.** The scope's commit is refused with `Conflict` if anything it has read has changed since then, as its account reads it now. What the scope has only written does not count as read, and what has changed back to its earlier value does not count as changed.
 
-**S3.** Commits happen one after another, each as a whole or not at all. What a commit keeps is on disk before anyone sees it.
+**S3.** Commits happen one after another, each completely or not at all. What a commit stores is on disk before anyone sees it.
 
-**S4.** A scope acts for the server, or for an account. For an account it reads the account's view, and every write needs a permission on the node: the property's `Write`, or the type's `Manage` to create or delete it. The initial values of a new node are not its creator's writes, and what a delete takes out besides the node is not its deleter's. A scope may also act for an account **as the server**: it then sees everything and needs no permission.
+**S4.** A scope acts either for the server or for an account. A scope that acts for an account reads the account's view, and every write needs a permission on the node: the property's `Write`, or the type's `Manage` to create or delete the node. The initial values of a new node do not count as writes by its creator, and what a delete removes besides the node does not count as removed by the deleter. A scope can also act for an account **as the server**: it then sees everything and needs no permission.
 
-**S5.** A commit is judged with what the account may do at that moment. Each node is judged as it was before the commit, or, if the commit creates it, as it becomes.
+**S5.** A commit is judged by what the account may do at the moment of the commit. Each node is judged as it was before the commit or, if the commit creates the node, as it is after the commit.
 
 | A scope offers | |
 |---|---|
-| `Get`, `Find`, `Where`, `OfType` | Reading, its own writes included |
-| `Create(type, parent, values, id)` | A new node, with initial values for what `values` leaves out, computed in the order of the type's properties |
+| `Get`, `Find`, `Where`, `OfType` | Reading, including the scope's own writes |
+| `Create(type, parent, values, id)` | A new node, with initial values for the properties that `values` leaves out, computed in the order of the type's properties |
 | `Set`, `Clear` | One value |
-| `Put`, `Remove` | One element of a map or a list. In a list: at the end, or `before:` or `after:` another one that is in it, else `Conflict` |
+| `Put`, `Remove` | One element of a map or a list. In a list, the element goes at the end, or `before:` or `after:` another element that is in the list; otherwise the result is `Conflict` |
 | `Delete` | A node, with what goes with it (N4) |
 | `Send(node, signal, values)` | A signal, sent if the commit succeeds (see [Actions and signals](#actions-and-signals)) |
-| `Expect(node, property, seen)`, `ExpectNothing(node, property)` | `Conflict` unless the property, or one element of it, holds this, or nothing: what a person saw when they decided |
-| `Problems()` | What a commit would be refused for now |
-| `Renew()` | A new scope with the same writes on the world as it is now. What was read before does not count any more, and the initial values of new nodes are computed anew. |
+| `Expect(node, property, seen)`, `ExpectNothing(node, property)` | `Conflict` unless the property, or one element of it, holds this value, or nothing: what a person saw when they made their decision |
+| `Problems()` | The reasons for which a commit would be refused now |
+| `Renew()` | A new scope with the same writes, on the current world. What was read before no longer counts, and the initial values of new nodes are computed again. |
 | `CommitAsync()` | The number of the commit |
 
 ```csharp
@@ -258,57 +257,57 @@ await engine.DoAsync(s =>                                        // for the serv
 });
 ```
 
-`DoAsync` begins a scope, does the work and commits. On `Conflict` it does the work again, up to four times. It is for work that only reads and writes nodes. Whoever also talks to a device begins a scope with `engine.Begin(...)`, and uses `Renew`.
+`DoAsync` begins a scope, does the work and commits. On `Conflict`, it does the work again, up to four times. It is meant for work that only reads and writes nodes. Code that also communicates with a device begins a scope with `engine.Begin(...)` and uses `Renew`.
 
 ### What follows
 
-- **An update cannot get lost,** not even by mistake. Whoever computes a value from what they have read is refused if that has changed, and `DoAsync` computes it again.
-- **What a handler has checked still holds when it commits.** This goes for lists of children and for searches too: two handlers cannot both take the last free name.
-- **What drivers report makes no edit fail.** They write without reading, to cells that people do not edit.
-- **A permission that is revoked while a handler runs stops its commit.**
-- **What has gone meanwhile is refused with `NotFound`,** for the server too. Whoever does not mind asks first: `if (s.Find(id) is { } node) ...`.
-- **A form is a scope that never commits.** It shows the initial values of a new node, and `Problems()` says what is wrong with it.
-- **A scope holds nothing:** no lock, no connection. It need not be closed. The older it is, the likelier is a `Conflict`.
+- **An update cannot be lost,** not even by mistake. A commit that computes a value from what it has read is refused if that has changed, and `DoAsync` then computes the value again.
+- **What a handler has checked still holds when it commits.** This applies to lists of children and to searches too: two handlers cannot both take the last free name.
+- **What services report never makes an edit fail.** A service writes without reading, to cells that people do not edit.
+- **A permission that is revoked while a handler runs makes the handler's commit fail.**
+- **A request about a node that has disappeared in the meantime is refused with `NotFound`,** for the server too. Code that does not mind checks first: `if (s.Find(id) is { } node) ...`.
+- **A form is a scope that never commits.** It shows the initial values of a new node, and `Problems()` reports what is wrong with it.
+- **A scope holds no resources:** no lock and no connection. It does not need to be closed. The older a scope is, the more likely its commit is to be refused with `Conflict`.
 
 ---
 
 ## Followers
 
-**D1.** A **follower** follows the whole view of an account, or, for the server, the whole world. Each message is the difference between what the follower was sent last and what there is now: first the nodes that are gone, each with everything under it in the follower's copy, then the facts that are new, different or gone. So after each message, the copy is exactly the view at the message's commit, whatever made the difference and however many commits have passed since the last message.
+**D1.** A **follower** follows the whole view of an account or, for the server, the whole world. Each of its messages is the difference between the copy that its earlier messages have built and what there is now: first the nodes that are no longer there, each with everything under it in the copy, then the facts that are new, different or no longer there. After each message, the copy is therefore exactly the view at the message's commit, whatever made the difference and however many commits have passed since the previous message.
 
-**D2.** A **signal** reaches every follower that holds the signal's permission on its node, with the state of the commit that sent it, or of a later one. It is not kept: a follower that is too far behind is told that it has missed signals.
+**D2.** A **signal** is delivered by every follower that holds the signal's permission on the signal's node, in a message that brings the copy to the commit that sent the signal, or to a later one. A signal is not a fact: it is part of no world, and it is not stored. When a follower falls too far behind, its next message reports that signals were missed.
 
 ```csharp
 var follower = engine.Follow(account);                           // engine.Follow(null) for the server
 await foreach (var change in follower.ReadAllAsync(cancelled))   // waits until something is different
-    Show(change);                                                // nodes with the facts that are new, different or gone, and signals
+    Show(change);                                                // nodes with the facts that are new, different or no longer there, and signals
 ```
 
-`follower.Next()` returns the message for now without waiting, or null if nothing is different. `follower.Different` completes when there may be one, which is after the next commit. A message (`Change`) holds the number of the commit that the copy reaches with it, the nodes that are gone, the facts, the signals, and whether signals were missed. A `Copy` applies messages in their order, and reads like a view.
+`follower.Next()` returns the current message without waiting, or null if nothing is different. `follower.Different` is a task that completes when there may be a message, which is after the next commit. A message (`Change`) holds the number of the commit that the copy reaches with it, the nodes that are no longer there, the facts, the signals, and whether signals were missed. A `Copy` applies messages in order, and is read like a view.
 
 ### What follows
 
-- **Reading is following once:** the first message is everything there is to see.
-- **There is one kind of message,** for edits, deletes, and permissions given and taken. A user who gets a role is sent the nodes they see now, one who loses it loses them, and the copy of a disabled account empties. Nothing has to be loaded again.
-- **No one is sent, or can notice, what they may not read.** A commit that changes nothing in a view makes no message.
-- **No queue overflows.** A client that is slow, or wants fewer messages, gets fewer and larger ones, and skips what was in between. What no one may miss is therefore a fact, such as a counter or a time.
-- **Signals are not merged as facts are.** A follower receives every signal whose permission it holds on the signal's node, unless it falls too far behind (D2). What happens often on many nodes, such as motion, is therefore better kept as a `Memory` fact, which a slow client receives only in its latest state. Signals suit what is rare.
-- **A deleted node is one entry,** without what was under it. References to it elsewhere are gone in the same message.
+- **Reading is following once:** a follower's first message contains everything there is to see.
+- **There is only one kind of message,** for edits, deletes, and permissions granted and revoked. When a user is given a role, the next message adds the nodes that the user now sees; when the user loses the role, the next message removes them; and the copy of a disabled account becomes empty. Nothing has to be loaded again.
+- **No one receives, or can detect, what they may not read.** A commit that changes nothing in a view produces no message for it.
+- **No queue overflows.** A client that is slow, or that wants fewer messages, receives fewer and larger ones, and skips the states in between. Information that no one may miss is therefore held as a fact, such as a counter or a time.
+- **Signals are not merged the way facts are.** A follower delivers every signal whose permission it holds on the signal's node, unless it falls too far behind (D2). Something that happens often on many nodes, such as motion, is therefore better held as a `Memory` fact, which a slow client receives only in its latest state. Signals are suited to rare events.
+- **A deleted node is a single entry in a message,** without the nodes that were under it. References to it elsewhere disappear in the same message.
 - **Showing something needs no request.** When a user opens a node in a tree, a detail view or a search, the client reads its copy, which already holds everything the account sees. A search of the copy finds the nodes that a search on the server would find at the commit the copy has reached, because both find a node only by what the account reads there.
-- **Services follow too,** for the server: they see everything, secrets included, and need no events of their own (see [Recipes](#recipes)). Every commit that changes anything makes a message for them, so a service compares what it runs with what is there, and does nothing where the two match. They get no `May`, because the server may do everything.
-- **A client reads its copy like the server reads a world,** with the same `Node`: `Get`, `Children`, `Where`. Every reference in the copy names a node that is in the copy, because a reference to a node that the account does not see is not there for it (N5).
+- **Services follow too,** for the server: they see everything, including secrets, and need no events of their own (see [Recipes](#recipes)). Every commit that changes anything produces a message for them, so a service compares what it runs with what is there, and does nothing where the two match. Their messages carry no `May`, because the server may do everything.
+- **A client reads its copy the way the server reads a world,** with the same `Node` type: `Get`, `Children`, `Where`. Every reference in the copy refers to a node that is in the copy, because a reference to a node that the account does not see is not there for the account (N5).
 
 ---
 
 ## Roles and accounts
 
-**A1.** A **role** grants each of the permissions it lists on each of the nodes it lists, and on everything under them. An **account** can do what its roles grant, each role for itself, as long as it is enabled; otherwise it sees nothing. A permission may imply others of its module, which are granted with it.
+**A1.** A **role** grants each of the permissions it lists on each of the nodes it lists, and on everything under those nodes. An **account** can do what its roles grant, as long as the account is enabled; a disabled account sees nothing. Each role grants its permissions only on its own nodes: a permission of one role does not reach the nodes of another. A permission can imply other permissions of its module, which are granted with it.
 
-**A2.** Neither a role nor an account reaches beyond the node it is under. A grant on a node above that one counts as a grant on that one, and a grant anywhere else outside it counts for nothing.
+**A2.** Neither a role nor an account reaches beyond the node it is under. A grant on a node above that node counts as a grant on that node, and a grant anywhere else outside it has no effect.
 
-**A3.** No one writes a role or an account that can do more than they can: none of its properties, and they do not create it, nor delete it or what it cannot exist without. What counts is all it could **ever** do, as it was before the commit and as it is after it, against all that they could ever do before the commit. *Ever* includes what has no effect now: the roles of a disabled account, and permissions and nodes of modules that are not loaded. Actions that act as the server are bound by this too; only what acts for no account is not. A refusal names each such role and account that the account sees; of the others it says only that data the account cannot see are in the way, as in R3.
+**A3.** No account writes a role or an account that can do more than the writing account can: it writes none of its properties, does not create it, and deletes neither it nor anything that cannot exist without it. The comparison is between everything that the role or account could **ever** do, both before and after the commit, and everything that the writing account could ever do before the commit. *Ever* includes what has no effect now: the roles of a disabled account, and the permissions and nodes of modules that are not loaded. Actions that act as the server are bound by this law too; only a scope that acts for no account is not. A refusal names each such role and account that the writing account sees. For the others, it says only that data the account cannot see are in the way, as in R3.
 
-**A4.** The root has a rule: someone can always sign in as its administrator. That is an account directly under the root which is enabled, has a password, and has a role that grants `*` on the root.
+**A4.** The root has a rule: someone can always sign in as its administrator. Such an administrator is an account directly under the root that is enabled, has a password, and has a role that grants `*` on the root.
 
 | Type | Under | Its own properties | `Read` | `Manage` |
 |---|---|---|---|---|
@@ -317,29 +316,29 @@ await foreach (var change in follower.ReadAllAsync(cancelled))   // waits until 
 | `Strom.Role` | Root, ambits | `Strom.Nodes` (`Refs`), `Strom.Permissions` (`Map`, by name) | `Strom.SeeAccess` | `Strom.ManageRoles` |
 | `Strom.Account` | Root, ambits | `Strom.Login`, `Strom.Password`, `Strom.Enabled`, `Strom.Roles` (`Refs`) | `Strom.SeeAccess` | `Strom.ManageAccounts` |
 
-An **ambit** is the extent of an authority: a part of the tree with accounts and roles of its own, such as a region, a site, a customer or a department. Ambits may hold ambits.
+An **ambit** is the extent of an authority: a part of the tree with its own accounts and roles, such as a region, a site, a customer or a department. Ambits can contain other ambits.
 
-All four have `Strom.Name` (required, at most 255 characters) and `Strom.Tags` (a `Map<Tag>`: a value and a description by name), which `Anyone` reads. `ManageRoles` and `ManageAccounts` imply `SeeAccess`, and `ManageAccess` implies both. An account needs a login, without capitals (sign-in ignores them), that no other account on the server has, as only accounts sign in: three rules. `Strom.Password` holds a hash of the password, which no account writes: those who manage an account set it with the action `Strom.SetPassword`, and every account changes its own with `Strom.ChangePassword` (`Self`), which asks for the current one ([Sign-in](strom_sign_in.md)).
+All four types have `Strom.Name` (required, at most 255 characters) and `Strom.Tags` (a `Map<Tag>`: a value and a description for each name), which `Anyone` reads. `ManageRoles` and `ManageAccounts` imply `SeeAccess`, and `ManageAccess` implies both. Three rules apply to the login of an account: every account has one, it is in lower case (sign-in ignores case), and no other account on the server has the same login, because accounts are the only nodes that sign in. `Strom.Password` holds a hash of the password, and no account writes it: those who manage an account set the password with the action `Strom.SetPassword`, and every account changes its own with `Strom.ChangePassword` (`Self`), which requires the current password ([Sign-in](strom_sign_in.md)).
 
 ### What follows
 
-- **No one can give what they do not have,** or take away from someone who has more: not with a role, a login, a password, a new account or a delete. An attacker who takes over every account they can never gets more than they began with.
-- **A role of an ambit can be given to the accounts of an ambit under it,** and grants them the same in that ambit only: a region's role, to a site's accounts. Roles need not be copied from ambit to ambit.
-- **There is no superadmin type.** An administrator of the server is an account under the root with a role that grants `*` there, and one of an ambit is the same under the ambit.
-- **Who manages accounts needs all that these accounts can do.** Their own role therefore grants what the roles they manage grant, and `ManageAccounts`.
-- **An auditor** has `SeeAccess`: they see roles and accounts, and change nothing.
-- **Who deletes an ambit needs all that its roles and accounts can do,** as they go with it. A technician who manages ambits but cannot do everything cannot delete one that has an administrator of its own. As technicians do not see accounts, they are told only that data they cannot see are in the way.
-- **The first administrator** is created by the program that sets up the server. Until then the rule of the root is broken, which is accepted, as the server has started like that.
+- **No one can grant what they do not have,** or take anything away from someone who has more: not with a role, a login, a password, a new account or a delete. An attacker who takes over every account they can never gains more than they started with.
+- **A role of an ambit can be given to the accounts of an ambit under it,** and grants them the same permissions, in their own ambit only: for example, a region's role given to a site's accounts. Roles do not need to be copied from ambit to ambit.
+- **There is no superadmin type.** An administrator of the server is an account under the root with a role that grants `*` on the root. An administrator of an ambit is the same, under the ambit.
+- **Whoever manages accounts needs everything that those accounts can do.** The manager's own role therefore grants what the roles of the managed accounts grant, plus `ManageAccounts`.
+- **An auditor** holds `SeeAccess`: auditors see roles and accounts, and change nothing.
+- **Whoever deletes an ambit needs everything that its roles and accounts can do,** because they are deleted with it. A technician who manages ambits but cannot do everything cannot delete an ambit that has its own administrator. Because technicians do not see accounts, the refusal tells them only that data they cannot see are in the way.
+- **The first administrator** is created by the program that sets up the server. Until then, the root's rule is broken, and this is accepted because the server started in that state.
 
 ---
 
 ## Actions and signals
 
-**C1.** An account invokes an **action** on a node it sees, if it holds the action's permission there and the action's `When` holds: conditions on the node's own properties, each naming the values it may have. They are checked on what the node holds, whether or not the caller may read it.
+**C1.** An account invokes an **action** on a node it sees, if it holds the action's permission there and the action's `When` holds. `When` is a list of conditions on the node's own properties, each naming the values that the property may have. The conditions are checked against what the node holds, whether or not the caller may read it.
 
-**C2.** The arguments and results of an action, and what a signal tells, are **properties** too, with the same shapes, limits and references. They belong to no node, so `Read` and `Write` do not count. An argument that is left out gets its initial value, computed from the node of the action. Naming a node in an argument needs the action's permission on it, unless the argument has its own `Needs`.
+**C2.** The arguments and results of an action, and the payload of a signal, are **properties** too, with the same shapes, limits and references. They belong to no node, so `Read` and `Write` do not apply to them. An argument that is left out receives its initial value, computed from the node on which the action is invoked. An argument can refer to a node only if the caller holds the action's permission on that node, unless the argument has its own `Needs`.
 
-**C3.** The handler of an action has a scope that acts for the caller, or for the caller as the server if the action says `AsServer`. It commits once, when the handler has returned results that fit their declarations; results that do not fit are a fault of the handler. If anything fails, nothing was written.
+**C3.** The handler of an action has a scope that acts for the caller or, if the action specifies `AsServer`, for the caller as the server. The scope commits once, when the handler has returned results that match their declarations; results that do not match are a fault of the handler. If anything fails, nothing is written.
 
 ```csharp
 public static readonly NodeAction Identify = new("Cctv.Identify", DeviceInfo)
@@ -351,7 +350,7 @@ public static readonly NodeAction Identify = new("Cctv.Identify", DeviceInfo)
 server.Handle(Cctv.Identify, async c =>
 {
     var host = c.Node.Get(Host);
-    var firmware = await drivers.AskFirmwareAsync(c.Node.Id, c.Cancelled);            // takes a while
+    var firmware = await AskFirmwareAsync(host, c.Cancelled);                         // takes a while
     c.Renew();                                                                        // the world as it is now
     if (c.Node.Get(Host) != host)
         throw new Refused(Why.NotNow, "Cctv.HostChanged", "The recorder has another host now.");
@@ -362,58 +361,58 @@ server.Handle(Cctv.Identify, async c =>
 
 ### What follows
 
-- **Creating, deleting and editing need no actions.** `Manage` and `Write` say who does it, rules say what is valid, and the one write operation that clients have does it all. Actions are for the rest: devices, computations, steps that need checks.
-- **Clients build forms for actions like those for nodes,** as arguments are properties, and can say why an action is not available, as `When` is data.
-- **`When` is checked when the action is invoked.** A handler that needs it to hold when it commits reads the property in its scope.
+- **Creating, deleting and editing need no actions.** `Manage` and `Write` determine who may do them, rules determine what is valid, and the single write operation that clients have does all three. Actions are for everything else: devices, computations, and steps that need checks.
+- **Clients build forms for actions the same way as for nodes,** because arguments are properties. They can also explain why an action is not available, because `When` is data.
+- **`When` is checked when the action is invoked.** A handler that needs the condition to hold when it commits reads the property in its scope.
 - **A handler that acts for its caller needs no checks of its own.** It sees and writes what the caller may.
-- **What a handler has done to a device is not undone** if its commit is refused. It therefore writes when the device has answered, and little.
-- **Arguments and answers go through the view.** An argument that names a hidden node is refused with `NotFound`, and an answer leaves a hidden node out.
-- **Clients send no signals.** What one client has to tell others goes through an action, whose handler sends it.
+- **What a handler has done to a device is not undone** if its commit is refused. A handler therefore writes after the device has answered, and writes little.
+- **Arguments and answers pass through the view.** An argument that refers to a hidden node is refused with `NotFound`, and an answer omits hidden nodes.
+- **Clients do not send signals.** A client that needs to tell other clients something invokes an action, whose handler sends the signal.
 
 ### What a client can do
 
-A client gets the answer to a commit or an action once its copy has reached that commit, so it never shows the world from before its own change.
+A client receives the answer to a commit or an action once its copy has reached that commit, so it never shows the world as it was before its own change.
 
 | A client | With |
 |---|---|
 | Reads, and keeps its copy up to date | A follower for its account |
 | Searches | `Where` and `OfType` in its account's view |
-| Writes | A list of writes and expectations, done in one scope for its account, with `DoAsync` |
-| Shows a form | The same without the commit (`Problems()`), or an action's arguments without the call (`engine.FormOf`). The answer holds the initial values and all problems. |
-| Invokes an action | C1 to C3, with `engine.InvokeAsync(account, node, action, arguments)`. The answer has the results, and the number of the commit, or of the last one if the handler wrote nothing. |
+| Writes | A list of writes and expectations, performed in one scope for its account with `DoAsync` |
+| Shows a form | The same without the commit (`Problems()`), or an action's arguments without the invocation (`engine.FormOf`). The answer contains the initial values and all problems. |
+| Invokes an action | C1 to C3, with `engine.InvokeAsync(account, node, action, arguments)`. The answer contains the results and the number of the commit, or the number of the latest commit if the handler wrote nothing. |
 
-**Names and JSON.** A client names types, properties and actions, and sends values as JSON. So the reader's `OfType`, `Where`, `WhereKey` and `WhereNode`, the scope's `Create`, `Set`, `Put`, `Remove` and `Expect` (where `null` expects nothing), and the engine's `InvokeAsync` and `FormOf`, with the arguments as a values object, also take names, ids and JSON. They deserialize the JSON strictly ([W9](strom_values_and_names.md)), and refuse a name that no loaded module declares (`Invalid`). `engine.Schema` finds each declaration by its name (`FindType`, `FindProperty`, `FindAction`, `FindSignal`, `FindPermission`). `new Values()` makes a values object outside a scope, and `ToJson` and `FromJson` serialize and deserialize it.
+**Names and JSON.** A client refers to types, properties and actions by name, and sends values as JSON. The reader's `OfType`, `Where`, `WhereKey` and `WhereNode`, the scope's `Create`, `Set`, `Put`, `Remove` and `Expect` (where `null` expects nothing), and the engine's `InvokeAsync` and `FormOf`, with the arguments as a values object, therefore also accept names, ids and JSON. These methods deserialize the JSON strictly ([W9](strom_values_and_names.md)), and refuse a name that no loaded module declares (`Invalid`). `engine.Schema` finds each declaration by its name (`FindType`, `FindProperty`, `FindAction`, `FindSignal`, `FindPermission`). `new Values()` creates a values object outside a scope, and `ToJson` and `FromJson` serialize and deserialize it.
 
 ---
 
 ## Modules
 
-**M1.** A **module** has a name, and brings permissions, types, extensions, and handlers for its actions. Several types may have the same property, rule, action or signal. The names of all it declares start with its name and a dot. A name is made of letters and digits, in parts with dots between them, each starting with a capital; that of a module is one part. A name keeps its meaning for ever: that of a property also its shape and the type of its value. Clients translate names. Until they do, each descriptor has an English `DisplayName`, by default made from its name (`Cctv.LiveView`: "Live view").
+**M1.** A **module** has a name, and provides permissions, types, extensions, and handlers for its actions. Several types can have the same property, rule, action or signal. The name of everything that a module declares starts with the module's name and a dot. A name consists of letters and digits, in parts separated by dots, and each part starts with a capital letter; a module's name has one part. A name keeps its meaning forever, and a property's name also keeps its shape and its value type. Clients translate names. Until they do, each descriptor has an English `DisplayName`, which by default is derived from its name (`Cctv.LiveView`: "Live view").
 
-**M2.** An **extension** adds properties, rules, actions and signals to a type of another module, with a `Read` and a `Manage` of its own for the properties that name no permission.
+**M2.** An **extension** adds properties, rules, actions and signals to a type of another module. It has its own `Read` and `Manage`, which apply to those of its properties that name no permission.
 
-**M3.** A module that does not fit is not loaded, and neither is one that uses what it declares. The start reports which and why, and the program that starts the server decides whether it goes on. What does not fit:
+**M3.** A module that does not fit is not loaded, and neither is any module that uses what it declares. Startup reports which modules were not loaded and why, and the program that starts the server decides whether to continue. A module does not fit if it has:
 
-- a name that is used twice, is not made as M1 says, or does not start with its module's name; a property's name with two shapes or types of value
-- a type, a permission or a property that is used and whose module is not loaded; a permission that implies one of another module
-- a property whose type is no value (see [Values](#values)), a limit that is not for its type, such as `MaxLength` for a number, and a `Pattern` that is no pattern
-- an `Essential` reference that is `Memory` or has no `To`; a type that is kept under a type that is `Memory`, or with an essential reference to one
-- a `Required` property of an extension without an initial value: whoever creates the node need not know the module
-- an action without a handler, or whose `When` is about a property that its type does not have
+- a name that is used twice, is not formed as M1 specifies, or does not start with its module's name; or a property name with two shapes or two value types
+- a type, a permission or a property that it uses and whose module is not loaded; or a permission that implies a permission of another module
+- a property whose type is not a value (see [Values](#values)), a limit that does not apply to the property's type, such as `MaxLength` for a number, or a `Pattern` that is not a valid pattern
+- an `Essential` reference that is `Memory` or has no `To`; or a stored type that can be under a `Memory` type, or that has an essential reference to one
+- a `Required` property of an extension without an initial value, because whoever creates the node does not need to know the extension's module
+- an action without a handler, or whose `When` refers to a property that its type does not have
 
-A server starts in this order: it loads and checks the modules (M3), reads the facts that are kept (F4), writes the initial values that are missing (F3), also of nodes that are not there, checks every rule and accepts what is broken (R2), starts the services, and lets clients in.
+A server starts in this order: it loads and checks the modules (M3), reads the stored facts (F4), writes the missing initial values (F3), including those of nodes that are not there, checks every rule and accepts what is broken (R2), starts the services, and finally admits clients.
 
 | `Server` | |
 |---|---|
-| `new Server(store)` | With what keeps the facts on disk. Without it, nothing is kept. |
+| `new Server(store)` | With the store that writes the facts to disk. Without a store, nothing is stored. |
 | `Load(module)`, `Handle(action, handler)` | The modules, and the handlers of their actions |
-| `NotLoaded` | What does not fit, and why (M3) |
-| `Time` | The clock, which the engine gives as `engine.Time` |
-| `LogLength` | How many commits a follower may be behind and still get every signal, and a message made from the nodes those commits touched: 100 000 |
-| `OnFault` | Where the faults of modules go (see [Errors](#errors)) |
-| `StartAsync()` | The engine, with which everything else is done |
+| `NotLoaded` | The modules that do not fit, and why (M3) |
+| `Time` | The clock, which the engine exposes as `engine.Time` |
+| `LogLength` | How many commits a follower can fall behind and still deliver every signal, and a message computed from the nodes that those commits touched: 100 000 |
+| `OnFault` | Where faults of modules are reported (see [Errors](#errors)) |
+| `StartAsync()` | The engine, through which everything else is done |
 
-What keeps the facts is an `IStore`, with two methods. `LoadAsync` gives every fact that is kept, and returns the number of the last commit, so that numbers go on after a restart. `SaveAsync` keeps a commit as a whole, the facts it writes and those it takes out, and returns when they are on disk (S3). With them it is told what only the kernel knows, for the audit log: when the commit was made, for which account and whether as the server, by the handler of which action on which node, what each of its cells held before, and which properties hold secrets, as the secrets it writes are in clear text in facts. The audit log keeps no secret, so what a cell held before is not given if it is a secret, or if no loaded module declares its property, as the kernel cannot tell whether it is one. So [Persistence](strom_persistence.md) can keep a commit and its record in one transaction, and Audit needs nothing more from the core. A commit that keeps nothing, such as one that writes only `Memory`, is not given to the store.
+The facts are stored by an `IStore`, which has two methods. `LoadAsync` returns every stored fact and the number of the last commit, so that commit numbers continue after a restart. `SaveAsync` stores a commit as a whole, both the facts it writes and those it removes, and returns when they are on disk (S3). Along with the facts, the store is told what only the kernel knows, for the audit log: when the commit was made, for which account and whether as the server, by the handler of which action on which node, what each of its cells held before, and which properties hold secrets, because the secrets that the commit writes are in clear text in its facts. The audit log stores no secret. What a cell held before is therefore not passed on if it is a secret, or if no loaded module declares its property, because the kernel cannot tell whether the value is a secret. This lets [Persistence](strom_persistence.md) store a commit and its audit record in one transaction, and Audit needs nothing more from the core. A commit that stores nothing, such as one that writes only `Memory` properties, is not passed to the store.
 
 ```csharp
 public sealed record StoredCommit(
@@ -470,61 +469,61 @@ public static class Cctv
 }
 ```
 
-C# gives static fields their values in the order in which they stand. What is used directly therefore comes first, as the properties do here, and types name each other in functions (`Under`, `To`).
+C# initializes static fields in the order in which they are declared. Descriptors that are used directly are therefore declared first, as the properties are here, and types refer to each other through functions (`Under`, `To`).
 
 ### What follows
 
-- **Declarations are data.** All but the functions of rules, of initial values and of handlers can be sent to clients, which show and edit nodes of types they have never heard of.
-- **A module needs no node of its own.** Its nodes are directly under ambits, what it keeps for an ambit is on the ambit, and what it keeps for the server is on the root.
-- **Modules do not get in each other's way.** Each adds its own properties, with its own permissions, to the same ambit.
-- **Clients use the same declarations.** A module keeps them in an assembly of their own, and its handlers, which need the server, in another.
+- **Declarations are data.** Everything except the functions of rules, of initial values and of handlers can be sent to clients, which can then show and edit nodes of types they were not built for.
+- **A module needs no node of its own.** Its nodes are directly under ambits, what it holds for an ambit is held in properties of the ambit, and what it holds for the whole server is held in properties of the root.
+- **Modules do not interfere with each other.** Each adds its own properties, with its own permissions, to the same ambit.
+- **Clients use the same declarations.** A module puts them in an assembly of their own, and its handlers, which depend on the server, in another.
 
 ---
 
 ## Errors
 
-A refusal has a reason, a name for translation, an English text, and what it is about: nodes, properties, rules. A handler throws one with `new Refused(why, name, text)`; one with several problems is made from their list.
+A refusal has a reason, a name for translation, an English text, and the subjects it concerns: nodes, properties and rules. A handler throws one with `new Refused(why, name, text)`; a refusal with several problems is created from their list.
 
 | Reason | When |
 |---|---|
-| `NotFound` | A node is not there for whoever asks, be it the one asked about, a parent, or the target of a reference or argument. |
-| `Forbidden` | They see the node, but do not hold the permission, or would change what can do more than they can (A3). An account that is disabled or deleted gets this for whatever it asks. |
-| `Invalid` | It does not fit the declarations, or makes a rule worse on a node they see. All such rules are named. |
-| `Conflict` | Something it was based on has changed (S2, `Expect`), an id is taken (N1), or data they cannot see are in the way (R3, A3). |
-| `NotNow` | The action's `When` does not hold, or its handler says that it is not possible now: a device does not answer. |
+| `NotFound` | A node is not there for the caller, whether it is the node asked about, a parent, or the target of a reference or argument. |
+| `Forbidden` | The caller sees the node but does not hold the permission, or would change a role or account that can do more than the caller can (A3). A disabled or deleted account receives this reason for every request. |
+| `Invalid` | The request does not match the declarations, or makes a rule worse on a node that the caller sees. All such rules are named. |
+| `Conflict` | Something the request was based on has changed (S2, `Expect`), an id is already taken (N1), or data that the caller cannot see are in the way (R3, A3). |
+| `NotNow` | The action's `When` does not hold, or its handler reports that the action is not possible now, for example because a device does not answer. |
 
-They are looked for in this order: first whether what the scope read has changed, then what the account may, then the rules. Reasons of the transport, such as a cancelled call, belong to its document.
+The reasons are checked in this order: first whether anything the scope has read has changed, then whether the account may do what it asks, and then the rules. Reasons that belong to the transport, such as a cancelled call, are specified in the transport's document.
 
-**Faults of a module** go to `OnFault`, and stop nothing else. If a handler throws something that is no `Refused`, refuses with a name that is not made as names are or starts with the name of no loaded module, or returns results that do not fit, the caller gets `Failed`, which says only that something went wrong. A formula for an initial value that throws gives none, so the next start tries it again. A rule that throws counts as broken as badly as can be: where it held before, the commit is refused (`Invalid`), and at the start it is accepted like any broken rule (R2).
+**Faults of a module** are reported to `OnFault`, and stop nothing else. If a handler throws an exception that is not a `Refused`, refuses with a name that is not formed as M1 specifies or that does not start with the name of a loaded module, or returns results that do not match their declarations, the caller receives `Failed`, which says only that something went wrong. If a formula for an initial value throws, the property receives no initial value, so the next startup tries the formula again. A rule that throws counts as broken as badly as possible: where it held before, the commit is refused (`Invalid`), and at startup it is accepted like any other broken rule (R2).
 
 ---
 
 ## Recipes
 
-**Which kind of data holds what.** Each kind of information has one place in the core:
+**Which kind of data holds which information.** Each kind of information has one place in the core:
 
-| Information | Kept as | Because |
+| Information | Held as | Because |
 |---|---|---|
-| What people configure, such as a host, a name or a retention time | A property | It is kept, rules check it, and the audit log records each change. |
+| What people configure, such as a host, a name or a retention time | A property | It is stored, rules check it, and the audit log records each change. |
 | What a device or service reports about the present, such as whether a recorder is online or a channel sees motion | A `Memory` property that only the server writes (a state, see below) | A client that falls behind receives only the latest value, and after a restart the service reports it again. |
-| What no one may miss, such as an alarm | A node for each occurrence, or a counter on the node that raises it | Facts are merged without losing anything, and they are kept. |
-| A rare event that clients show as it happens, and that may be missed, such as a recorder restarting | A signal | It reaches every follower that holds its permission, but it is neither kept nor merged (D2). |
+| What no one may miss, such as an alarm | A node for each occurrence, or a counter on the node that raises it | Facts are merged without losing anything, and they are stored. |
+| A rare event that clients show as it happens, and that may be missed, such as a recorder restarting | A signal | Every follower that holds its permission delivers it, but it is neither stored nor merged (D2). |
 | What needs a device, a check, or the old value of a property | An action | Its handler checks and writes in one scope (C3). |
 
-**The next free name.** A form shows it before anything is created. If two create a recorder at once, the second is done again with the next name.
+**The next free name.** A form shows it before anything is created. If two clients create a recorder at the same time, the second creation is repeated with the next name.
 
 ```csharp
 Core.Name with { InitialFrom = n => Enumerable.Range(1, int.MaxValue).Select(i => $"Recorder {i}")
                      .First(name => n.Parent?.Children.All(c => c.Get(Core.Name) != name) ?? true) }
 ```
 
-**A list that several people arrange.** Each change is one cell, so two people can arrange the list at the same time, and members that one of them does not see stay in their place.
+**A list that several people arrange.** Each change affects one cell, so two people can arrange the list at the same time, and members that one of them does not see keep their place.
 
 ```csharp
 s.Put(group, Channels, channel, after: other);
 ```
 
-**A node in use cannot be deleted.** What uses it is a node that requires it. As it is `Memory`, a restart ends the use.
+**A node in use cannot be deleted.** Each use is a node with a required reference to it. Because that node is `Memory`, a restart ends the use.
 
 ```csharp
 public static readonly Ref Recorded = new("Cctv.Recorded") { To = () => [Recorder], Required = true };
@@ -532,20 +531,20 @@ public static readonly NodeType Session = new("Cctv.Session")
     { Under = () => [Core.Ambit], Read = DeviceInfo, Manage = Permission.Nobody, Memory = true, Properties = [Recorded] };
 ```
 
-**A property gets another name or type.** The new one starts with what the old one holds. A server that goes back to the older version still has the old one; what is changed there is not carried over later, as the new one has already been written.
+**A property gets another name or type.** The new property starts with what the old one holds. A server that goes back to the older version still has the old property, but what is changed there is not carried over later, because the new property has already been written.
 
 ```csharp
 public static readonly Property<TimeSpan> Timeout = new("Cctv.Timeout")
     { InitialFrom = n => TimeSpan.FromSeconds(n.Old<int?>("Cctv.TimeoutSeconds") ?? 10) };
 ```
 
-**A state** is an enum property that is `Memory`, that `Anyone` reads and `Nobody` writes (`State` above). A type may have several, and types may share one.
+**A state** is an enum property that is `Memory`, that `Anyone` reads and `Nobody` writes (`State` above). A type can have several states, and types can share one.
 
-**Who may write tags** is for the type to say: `Core.Tags with { Write = LiveView }`.
+**Who may write tags** is decided by the type: `Core.Tags with { Write = LiveView }`.
 
-**A layout** is a node with a `Refs` (`Group` above). A channel may be in several, which changes nothing about its place in the tree and about who sees it. If `To` lets groups name groups, there can be circles, so clients open them one level at a time.
+**A layout** is a node with a `Refs` property (`Group` above). A channel can be in several layouts, which changes neither its place in the tree nor who sees it. If `To` allows groups to refer to groups, there can be cycles, so clients open groups one level at a time.
 
-**Everyone's own nodes** are under their account. Others do not see them, those who manage accounts included, unless they hold `*`.
+**Personal nodes** are under their owner's account. Others do not see them, not even those who manage accounts, unless they hold `*`.
 
 ```csharp
 public static readonly Refs Favourites = new("Cctv.Favourites") { To = () => [Channel], Needs = LiveView };
@@ -553,111 +552,110 @@ public static readonly NodeType FavouriteList = new("Cctv.FavouriteList")
     { Under = () => [Core.Account], Read = Permission.Self, Manage = Permission.Self, Properties = [Core.Name, Favourites] };
 ```
 
-**What needs more than a permission,** such as a free licence or a certain old value, is an action. The type's `Manage`, or the property's `Write`, is `Nobody`, and an action with `AsServer` checks and writes. Its scope has read what it checked, so two calls cannot both use the last licence.
+**What needs more than a permission,** such as a free licence or a particular old value, is an action. The type's `Manage`, or the property's `Write`, is `Nobody`, and an action with `AsServer` performs the checks and the writes. Its scope has read what it checked, so two invocations cannot both use the last licence.
 
-**A handler that talks to a device** reads, asks the device, calls `Renew`, checks what it must, and writes (`Identify` above).
+**A handler that communicates with a device** reads, queries the device, calls `Renew`, checks what it needs to, and then writes (`Identify` above).
 
-**A service that keeps something running for each node,** such as drivers, compares what runs with what is there. It need not know what has happened.
+**A service that keeps something running for each node** compares what is running with what is there. It does not need to know what has happened.
 
 ```csharp
 var follower = engine.Follow(null);                                   // wakes after every commit that changes anything
 await foreach (var _ in follower.ReadAllAsync(stopping))
 {
     var there = engine.Read().OfType(Cctv.Recorder).ToDictionary(r => r.Id);
-    foreach (var id in drivers.Running.Where(id => !there.ContainsKey(id)).ToList())
-        await drivers.StopAsync(id);
+    foreach (var id in workers.Running.Where(id => !there.ContainsKey(id)).ToList())
+        await workers.StopAsync(id);
     foreach (var recorder in there.Values)
-        await drivers.RunAsync(recorder.Id, recorder.Get(Host), recorder.Get(Port), recorder.Get(Password));   // nothing to do if it runs like that
+        await workers.RunAsync(recorder.Id, recorder.Get(Host), recorder.Get(Port), recorder.Get(Password));   // nothing to do if it runs like that
 }
 ```
 
-**Something no one may miss,** such as an alarm, is a fact: a node for each alarm, or a counter on the node that raises it. A signal may go with it.
+**Something that no one may miss,** such as an alarm, is held as a fact: a node for each alarm, or a counter on the node that raises it. A signal can accompany it.
 
-**A client that lost its connection while it was writing** sends the same again. What it created is refused with a `Conflict` that names its id if it was there already, and an edit with `Expect` is refused if it was made already, which the client sees in its copy.
+**A client that lost its connection while it was writing** sends the same request again. A creation is refused with a `Conflict` that names its id if the first attempt created the node, and an edit with `Expect` is refused if it has already been made, which the client sees in its copy.
 
 ---
 
 ## Testing the laws
 
-The kernel is tested against the statements themselves, with random commits, besides the usual examples:
+The kernel is tested against the laws themselves, with random commits, in addition to the usual example-based tests:
 
 | Test | Checks |
 |---|---|
-| Followers for accounts and for the server, some far behind, are sent messages at random times, while random commits change the world and the accounts' access. | The copy is the view read anew (D1), and is read the same way |
-| After every commit, all rules are computed anew. | The kernel checked every rule that the commit affects, and none is worse (R2) |
-| Someone takes over every account they can, and writes and deletes at random through all of them. | None of these accounts can ever do more than the first could (A3) |
-| Scopes that read and write the same nodes overlap at random. | The result is that of the same work done one after another (S1 to S3) |
-| An account tries the same in two worlds that differ only in what it does not see: searches, commits, actions. | It gets the same (V1), but for refusals by rules and by A3 |
-| Nodes are deleted with what is under them, what needs them and what names them. | Nothing of them is left, in the world or in the store, and their ids can be used again (N4) |
-| What a module that is not loaded has left is taken out. | No view changes (N6) |
-| Nodes are put at random places of a list. | There is a rank between any two, and the list keeps the order in which they were put (the shape `Refs`) |
-| Eight threads add to one value, while others read, follow, and wait for a slow disk. | Nothing is lost, a reader sees a commit whole or not at all, copies end as the view, and commits are kept in their order (S1 to S3, D1) |
-| Commits are made for accounts, as the server, by actions and by the server itself: of values, secrets, deletes and elements taken out, and of forgetting a module. | The store is told for each when, for whom, by which action, what its cells held before, never what may be a secret, and which hold secrets, and is given no commit that keeps nothing |
-| Statements are taken out of the kernel, one at a time. | At least one test fails for each |
+| Followers for accounts and for the server, some of them far behind, produce messages at random times, while random commits change the world and the accounts' access. | The copy equals the view read anew (D1), and is read the same way |
+| After every commit, all rules are computed again. | The kernel has checked every rule that the commit affects, and none is worse (R2) |
+| An attacker takes over every account they can, and writes and deletes at random through all of them. | None of these accounts can ever do more than the first could (A3) |
+| Scopes that read and write the same nodes overlap at random. | The result is that of the same work done one scope after another (S1 to S3) |
+| An account makes the same searches, commits and action calls in two worlds that differ only in what it does not see. | It receives the same results (V1), except for refusals by rules and by A3 |
+| Nodes are deleted together with the nodes under them, the nodes that depend on them, and the references to them. | Nothing of them remains, in the world or in the store, and their ids can be used again (N4) |
+| What a module that is not loaded has left behind is removed. | No view changes (N6) |
+| Nodes are inserted at random positions in a list. | There is a rank between any two, and the list keeps the order in which the nodes were inserted (the shape `Refs`) |
+| Eight threads add to one value, while other threads read and follow, and the store waits for a slow disk. | No addition is lost, a reader sees each commit completely or not at all, copies end up equal to the view, and commits are stored in their order (S1 to S3, D1) |
+| Commits are made for accounts, as the server, by actions and by the server itself: commits of values, secrets, deletes and removed elements, and the commit that forgets a module. | For each commit, the store is told when it was made, for whom, by which action, and what its cells held before (never a value that may be a secret), and which properties hold secrets; the store is given no commit that stores nothing |
+| Statements are removed from the kernel's code, one at a time (mutation testing). | At least one test fails for each |
 
-The laws were first tried in this way in a small model, and changed where they failed. The kernel in `Strom` passes the same tests, in `Strom.Tests`. Of 140 statements taken out of it or changed, one at a time, each made at least one test fail but five, which did nothing that anyone could see; they are no longer in the kernel.
+The laws were first tested in this way on a small model, and changed where they failed. The kernel in `Strom` passes the same tests, in `Strom.Tests`. Of 140 statements removed from the kernel's code or changed, one at a time, all but five made at least one test fail. Those five had no observable effect, and have been removed from the kernel.
 
-The kernel's tests use an `IStore` that keeps the facts in memory. The database is tested with [Persistence](strom_persistence.md#testing-the-laws)'s store, in `Strom.Sqlite.Tests`. The network is not in the core.
+The kernel's tests use an in-memory `IStore`. The database is tested with the store of [Persistence](strom_persistence.md#testing-the-laws), in `Strom.Sqlite.Tests`. The network is not part of the core.
 
 ---
 
 ## Decisions
 
-Most of these differ from Strom 4. All were confirmed before the kernel was built on them.
+Most of these decisions differ from Strom 4. All of them were confirmed before the kernel was built on them.
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
-| **Followers get states, not histories.** | No queues that overflow, no order of events, nothing to load again. | A door that opens and closes between two messages was never open for that client. What must not be missed is a fact, such as a counter. A signal reaches everyone but those too far behind. A full history would be an eighth part. |
-| **A follower follows its account's whole view.** In Strom 4, and in the Gateway as first built, a client chose the nodes and properties it followed. | One kind of follower and no request to say what to follow. Nothing is loaded on demand, every reference in a copy resolves, and a client can search its copy itself. After a lost connection, the client only connects again. | Every connection receives the whole view first, and again after each reconnect: in the core's example world, an account that may do everything receives 110 000 facts, which is 6.5 MB of JSON (0.76 MB compressed), computed in about 330 ms. Every commit that changes something an account sees makes a message for each of its connections, and a service wakes after every commit that changes anything. Each signal reaches everyone who holds its permission, so what happens often is kept as a `Memory` fact. Choosing what to follow again would bring parts back, each with a depth and a list of properties. |
-| **A world is kept in memory** as a whole. | Scopes and followers read worlds that no one changes under them, and reading is an ordinary call. | Memory grows with the number of facts: in the kernel, 1 000 recorders with 20 channels each (88 000 facts) take 21 MB, with rules and indexes. Loading parts on demand would change the API: reading would be asynchronous everywhere. |
-| **A handler reads one world,** and calls `Renew` after it has waited for a device. | What it read is either still so, or its commit is refused. | A handler that forgets `Renew` often gets a `Conflict`, which tests show. |
-| **Who writes a role or account can do all it can** (A3). Strom 4 compares only what an edit adds or takes away. | One statement instead of the delegation rule, the rules about credentials and those about what has no effect. | A manager cannot even rename, disable or delete an account that can do more than they can, nor delete an ambit that holds one, which Strom 4's `RemoveSite` does without asking. An exception for taking away would need a list of what takes away. |
-| **Deletes are final,** as in Strom 4. A delete takes out the node, what cannot exist without it and the references to all of it, in its own commit. | Nothing stays on the disk that no one sees, and nothing has to be cleaned up later. The record of the delete holds what it took out, secrets aside, as the record of every commit holds what was before. | A delete cannot be undone, but by hand, from the audit log or a backup. A large delete is a large commit, which the store keeps in one transaction. Undoing would need what was deleted to be kept, as an earlier draft did for 30 days, with a cleanup, a setting, and restores judged like creations. |
-| **There is no `Visible` permission.** A node is seen by whoever can do something there. | One way to be seen, and roles and accounts need no rules of their own to stay hidden. | A role that only shows needs a permission that only reads, which modules have anyway (`LiveView`, `DeviceInfo`). |
-| **What is not loaded protects nothing.** In Strom 4, a delete fails if it would take along nodes of a module that is not loaded. | Nothing can block a delete that no one can see, and no tool is needed to unblock it. | While a module is missing, what it has in an ambit is deleted with the ambit, for good, and the record of the delete lacks what that held, as no loaded module declares it (see the row on secrets). Refusing that would be a statement more. |
-| **The server writes only what is there** (N3). | No stray facts, and the same statement for everyone. | A service that reports on a node deleted a moment ago is refused, and asks first or ignores it. |
-| **A node under a parent it may no longer be under is not there.** | Whoever sees a node can then always see the way to it. | Who takes a type out of `Under` hides the nodes under it, until it is back. |
-| **Names are ids.** Strom 4 derives UUIDs from names. | One identifier less. A name could not change there either. | Names are chosen once. `DisplayName` and translations can change. |
-| **No versions, no migrations.** | Initial values and `Old` cover new, renamed and converted properties, in both directions of an update. | A property's value never gets another type under the same name. What turns one node into several is a service. |
-| **Initial values are written.** They are not looked up in the declaration when someone reads. | Rules, searches and followers know one kind of fact. | A new property writes one fact for every node at the first start, and a changed default reaches only new nodes. |
-| **Arguments, results and payloads are properties,** not classes. | One way for limits, references, secrets, defaults and forms. | Handlers write `c.Arguments.Get(From)` instead of `p.From`. References are never inside records: an answer that says something about each of several nodes is a `Refs<T>`. |
-| **Clients create, edit and delete directly.** In Strom 4, creating and deleting are actions of each module. | No `AddRecorder` and `RemoveRecorder` for every type, and forms work for all. | What creating must do besides writing nodes, such as asking a device, is an action (see [Recipes](#recipes)). |
-| **`When` is data,** about the node's own properties, and checked once. | Clients can say why an action is not available. | Other conditions are checked by the handler (`NotNow`), and the client learns of them by trying. |
-| **Handlers act for their caller** unless the action says `AsServer`. In Strom 4 they may write everything. | Forgetting a check gives no one anything. | Actions that write what their caller may not are marked, and reviewed. |
-| **Modules extend types of others.** In Strom 4 each has a node of its own in every site. | No nodes to create, hide or repair when a module comes or goes. | An ambit has the properties of all modules. The prefix keeps them apart. |
-| **Seeing access is a permission of its own** (`SeeAccess`), and roles and accounts are managed with two others. | Auditors, and a help desk that only resets passwords. | Four permissions where there were two. One `ManageAccess` would do for most servers. |
-| **The type says who writes names and tags.** Strom 4 has `MetaData` for all nodes. | One way for all properties. | Modules that want users to tag what they may not manage say so. |
-| **Limits:** 64 KiB for a value, 10 000 elements, 100 levels, 255 characters for a key. | Every commit, message and walk up the tree is bounded. | All four can be raised. Pictures and the like are kept elsewhere, as in Strom 4. |
-| **The node that holds accounts and roles is an ambit,** the extent of an authority. Strom 4 calls it a site. | Strom is not only for places: an ambit is a region, a site, a customer or a department, and holds ambits. | A word fewer people know. Site and Region suit places only, Section says nothing of accounts. Renaming it later is a migration, as a type's name is kept (M1). |
-| **The store is told who, when and why, and what was before.** Strom 4 writes an audit record in the transaction of each call. | A commit that keeps something is kept with its record in one transaction, so no kept change is without one, and Audit needs nothing more from the core. A follower could not serve, as it skips commits (D1), nor could nodes, as the world is kept in memory as a whole. | Each commit gives the store the old values of what it writes, secrets aside (see the next row). What keeps nothing, such as a `Memory` write, a signal or a PTZ move, has no record of its commit: the Gateway and sign-in record the calls they receive, refused ones included, and what is called inside the server for an account is recorded only by what it keeps. |
-| **The audit log keeps no secret.** It records that one changed, not its value, as in Strom 4. | Whoever may read the log would otherwise read every device password, the old ones too, which a change was meant to retire. No one needs the value: the store is told only of cells that changed. Encrypting it would not help, as it is of use only to whoever can decrypt it. | The store is never given what a secret held before, nor what a cell held whose property no loaded module declares, as that may be a secret. So the record of forgetting a module, and of a delete that takes out what no loaded module declares, lacks those old values; the records of the commits that wrote them have them. The Gateway and sign-in leave secrets out of the calls they record. Keeping secrets in the log, encrypted, would need a key for the log and readers who may use it. |
-| **Tags and keys tell capitals apart.** In Strom 4 `entrance` and `Entrance` are one tag. | A key is a key. | A rule could forbid two that differ only in that. |
+| **Followers deliver states, not histories.** | No queues that can overflow, no ordering of events, and nothing to load again. | For a client, a door that opens and closes between two messages was never open. Information that must not be missed is held as a fact, such as a counter. A signal is delivered to everyone except those who are too far behind. A full history would be an eighth part of the core. |
+| **A follower follows its account's whole view.** In Strom 4, and in the Gateway as first built, a client chose the nodes and properties it followed. | One kind of follower, and no request that says what to follow. Nothing is loaded on demand, every reference in a copy resolves, and a client can search its own copy. After a lost connection, the client only needs to connect again. | Every connection receives the whole view first, and again after each reconnect: in the core's example world, an account that may do everything receives 110 000 facts, which is 6.5 MB of JSON (0.76 MB compressed) and takes about 330 ms to compute. Every commit that changes something an account sees produces a message for each of the account's connections, and a service wakes after every commit that changes anything. Each signal is delivered to everyone who holds its permission, so what happens often is held as a `Memory` fact. Letting clients choose what to follow again would bring back parts, each with a depth and a list of properties. |
+| **A world is in memory** as a whole. | Scopes and followers read worlds that no one changes while they read them, and reading is an ordinary method call. | Memory use grows with the number of facts: in the kernel, 1 000 recorders with 20 channels each (88 000 facts) take 21 MB, including rules and indexes. Loading parts of the world on demand would change the API: reading would be asynchronous everywhere. |
+| **A handler reads one world,** and calls `Renew` after it has waited for a device. | What the handler has read is either still true, or its commit is refused. | A handler that forgets `Renew` often has its commit refused with `Conflict`, which tests reveal. |
+| **Whoever writes a role or account can do everything it can** (A3). Strom 4 compares only what an edit adds or takes away. | One law instead of the delegation rule, the rules about credentials, and the rules about what has no effect. | A manager cannot even rename, disable or delete an account that can do more than the manager can, nor delete an ambit that contains such an account, which Strom 4's `RemoveSite` does without asking. An exception for edits that only take something away would need a list of what takes something away. |
+| **Deletes are final,** as in Strom 4. A delete removes the node, everything that cannot exist without it, and all references to the nodes it removes, in its own commit. | Nothing that no one sees remains on disk, and nothing has to be cleaned up later. The audit record of the delete holds what it removed, except for secrets, just as the record of every commit holds what its cells held before. | A delete can be undone only by hand, from the audit log or a backup. A large delete is a large commit, which the store writes in one transaction. Undoing deletes would require deleted data to be stored, as an earlier draft did for 30 days, with a cleanup, a setting, and restores judged like creations. |
+| **There is no `Visible` permission.** A node is seen by whoever can do something there. | There is one way to be seen, and roles and accounts need no special rules to stay hidden. | A role that only makes nodes visible needs a permission that only reads, which modules have anyway (`LiveView`, `DeviceInfo`). |
+| **What is not loaded protects nothing.** In Strom 4, a delete fails if it would remove nodes of a module that is not loaded. | The data of a module that is not loaded are not there for anyone (N3), so they cannot block a delete, and no tool is needed to unblock one. | While a module is not loaded, for example because it is not licensed, its nodes in an ambit are permanently deleted with the ambit, and the audit record of the delete lacks what they held, because no loaded module declares it (see the row on secrets). Refusing such a delete would take one more law. This applies to the data that a module has left in the tree, not to the rights it grants: A3 still counts the permissions of modules that are not loaded. |
+| **The server writes only what is there** (N3). | No stray facts, and the same law for everyone. | A service that reports on a node deleted a moment ago is refused, so it checks first or ignores the refusal. |
+| **A node under a parent it may no longer be under is not there.** | Whoever sees a node can therefore always see the path to it. | Removing a type from a `Under` list hides the nodes under nodes of that type, until the type is added back. |
+| **Names are ids.** Strom 4 derives UUIDs from names. | One identifier fewer. In Strom 4, a name could not change either. | Names are chosen once. `DisplayName` and translations can change. |
+| **No versions, no migrations.** | Initial values and `Old` cover new, renamed and converted properties, both when a module is upgraded and when it is downgraded. | A property's value never changes its type under the same name. Turning one node into several is the job of a service. |
+| **Initial values are written.** They are not looked up in the declaration when someone reads. | Rules, searches and followers deal with only one kind of fact. | A new property writes one fact for every node at the first startup, and a changed default reaches only new nodes. |
+| **Arguments, results and payloads are properties,** not classes. | One mechanism for limits, references, secrets, defaults and forms. | Handlers write `c.Arguments.Get(From)` instead of `p.From`. References are never inside records: a result that says something about each of several nodes is a `Refs<T>`. |
+| **Clients create, edit and delete directly.** In Strom 4, creating and deleting are actions of each module. | No `AddRecorder` and `RemoveRecorder` for every type, and forms work for every type. | Anything that creating a node must do besides writing nodes, such as querying a device, is an action (see [Recipes](#recipes)). |
+| **`When` is data,** about the node's own properties, and is checked once. | Clients can explain why an action is not available. | Other conditions are checked by the handler (`NotNow`), and the client learns of them by trying. |
+| **Handlers act for their caller** unless the action specifies `AsServer`. In Strom 4, handlers may write everything. | A forgotten check gives no one anything. | Actions that write what their caller may not write are marked, and reviewed. |
+| **Modules extend the types of other modules.** In Strom 4, each module has a node of its own in every site. | No nodes to create, hide or repair when a module is added or removed. | An ambit has the properties of all modules. The name prefix keeps them apart. |
+| **Seeing access is a separate permission** (`SeeAccess`), and roles and accounts are managed with two further permissions. | This allows auditors, and a help desk that only resets passwords. | Four permissions where there were two. A single `ManageAccess` would be enough for most servers. |
+| **The type decides who writes names and tags.** Strom 4 has `MetaData` for all nodes. | One mechanism for all properties. | Modules that want users to tag nodes they may not manage declare this in the type. |
+| **Limits:** 64 KiB for a value, 10 000 elements, 100 levels, 255 characters for a key. | Every commit, every message and every walk up the tree is bounded. | All four can be raised. Pictures and similar data are stored elsewhere, as in Strom 4. |
+| **The node that contains accounts and roles is an ambit,** the extent of an authority. Strom 4 calls it a site. | Strom is not only for places: an ambit can be a region, a site, a customer or a department, and can contain other ambits. | Fewer people know the word. Site and Region suit only places, and Section says nothing about accounts. Renaming it later would be a migration, because a type's name keeps its meaning (M1). |
+| **The store is told who made each commit, when and why, and what its cells held before.** Strom 4 writes an audit record in the transaction of each call. | A commit that stores something is stored together with its audit record in one transaction, so no stored change lacks a record, and Audit needs nothing more from the core. A follower could not provide this, because it skips commits (D1), and neither could nodes, because the whole world is in memory. | Each commit gives the store the old values of the cells it writes, except for secrets (see the next row). An operation that stores nothing, such as a `Memory` write, a signal or a PTZ move, has no audit record of a commit: the Gateway and sign-in record the calls they receive, including refused ones, and an action invoked inside the server for an account is recorded only through what it stores. |
+| **The audit log stores no secret.** It records that a secret changed, not its value, as in Strom 4. | Otherwise, anyone allowed to read the log would read every device password, including the old ones that a change was meant to retire. The record needs no value to show a change: the store is told only about cells that changed, so a secret that appears in a commit's record changed in that commit. Encrypting it would not help, because an encrypted value is useful only to whoever can decrypt it. | The store is never given what a secret held before, nor what a cell held whose property no loaded module declares, because that value may be a secret. The audit record of forgetting a module, and that of a delete that removes cells no loaded module declares, therefore lack those old values; the records of the commits that wrote them contain them. The Gateway and sign-in leave secrets out of the calls they record. Storing secrets in the log, encrypted, would require a key for the log and readers who are allowed to use it. |
+| **Tags and keys are case-sensitive.** In Strom 4, `entrance` and `Entrance` are the same tag. | One way to compare text, as in [Values and names](strom_values_and_names.md). | A rule could forbid two keys that differ only in case. |
 
 ---
 
 ## Not in the core
 
-**The next documents,** each of which adds to the core and changes nothing in it. A change to the core that one of them needs belongs to the core, and this document describes it:
+**The next documents** each build on the core. A change to the core that one of them needs belongs to the core, and this document describes it:
 
 | Document | Settles |
 |---|---|
-| [Values and names](strom_values_and_names.md) (written) | How names are made, ids and values as text, and facts as they are kept and sent. The others use it. |
+| [Values and names](strom_values_and_names.md) (written) | How names are formed, how ids and values are serialized, and what facts look like when they are stored and sent. The other documents use it. |
 | [Sign-in](strom_sign_in.md) (written) | Passwords, tokens, sessions, limits on attempts |
-| [Gateway](strom_gateway.md) (written) | Messages for what clients can do, limits for each connection, what the client library offers, answers that wait for the copy |
+| [Gateway](strom_gateway.md) (written) | The messages for what clients can do, the limits for each connection, what the client library offers, and answers that wait for the copy |
 | Hosting | Starting and stopping the server, handlers and services with dependency injection, licences |
-| [Persistence](strom_persistence.md) (written) | Facts and commits in SQLite, with the record of each commit for the audit log in the same transaction, backup, secrets on disk |
-| Audit | The log of commits, from what the store is told with them (who, when, by which action, which facts from what to what), and of the calls that the Gateway and sign-in receive, refused ones included, never with the value of a secret; who may read it, through an operation of its own, as the log is not in the world |
+| [Persistence](strom_persistence.md) (written) | Facts and commits in SQLite, with each commit's audit record in the same transaction; backups; secrets on disk |
+| Audit | The log of commits, built from what the store is told with them (who, when, by which action, which facts changed from what to what), and of the calls that the Gateway and sign-in receive, including refused ones, never with the value of a secret; who may read the log, through an operation of its own, because the log is not in the world |
 | Type descriptions | How declarations are sent to clients, and what a generic client does with them |
-| Drivers | As in Strom 4, a matter of the VMS server, which uses the core like any other service |
 
-**Not in Strom 5 either,** as in Strom 4: rules that deny access, nodes that move to another parent, undoing a delete, a history of nodes besides the audit log, translations, and bulk or binary data such as video.
+**Not in Strom 5 either,** just as in Strom 4: rules that deny access, moving a node to another parent, undoing a delete, a history of nodes other than the audit log, translations, and bulk or binary data such as video.
 
 **Open questions:**
 
-1. **Computed properties:** whether a property can be a formula that followers and rules see like a fact, or whether a service that writes it is enough.
-2. **Queries** beyond exact values: text, ranges, several conditions, pages.
-3. **Coming back after a lost connection:** settled by the [Gateway](strom_gateway.md)'s G11 (2026-12-08). A follower does not go on from the number of a commit: a client that connects again begins anew, and the first message of its new follower is everything there is to see.
-4. **Many followers of the same thing:** whether they share the work when their accounts may do the same.
+1. **Computed properties:** whether a property can be a formula that followers and rules see as a fact, or whether a service that writes the property is enough.
+2. **Queries** beyond exact values: text search, ranges, multiple conditions, and paging.
+3. **Coming back after a lost connection:** settled by the [Gateway](strom_gateway.md)'s G11 (2026-12-08). A follower does not resume from a commit number: a client that reconnects starts anew, and the first message of its new follower contains everything there is to see.
+4. **Many followers of the same thing:** whether followers share the work of computing messages when their accounts may do the same.
 
 ---
 
@@ -695,5 +693,5 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 | `RemoveSite`, cascades, the order of `Deleted` events | One write (N4), one entry (D1) |
 | Retrying a creation safely | N1 |
 | State flags (an open question there) | `Memory` properties that `Anyone` reads |
-| Audit records written in the transaction of their call, without `[Sensitive]` values | What the store is told with each commit (`StoredCommit`), never what a secret held before; calls are recorded by the Gateway and sign-in, without secrets |
+| Audit records written in the transaction of their call, without `[Sensitive]` values | What the store is told with each commit (`StoredCommit`), never the previous value of a secret; calls are recorded by the Gateway and sign-in, without secrets |
 | Users and sign-in, persistence, client transport, type descriptions, audit | [The next documents](#not-in-the-core) |
