@@ -37,7 +37,7 @@ public sealed class Schema
 
     public IReadOnlyList<NotLoaded> NotLoaded { get; }
 
-    /// <summary>Takes the modules that fit. One that does not is left out, and so is each that uses what it declares (M3).</summary>
+    /// <summary>Takes the modules that fit. A module that does not fit is left out, and so is every module that uses what it declares (M3).</summary>
     public static Schema Of(params IEnumerable<Module> modules) => Of(modules, _ => true);
 
     internal static Schema Of(IEnumerable<Module> modules, Func<NodeAction, bool> isHandled)
@@ -52,7 +52,7 @@ public sealed class Schema
         return new Schema(fit, notLoaded);
     }
 
-    // ---- by name: what clients send and are sent names, as text ----
+    // ---- by name: clients send and receive names as text ----
 
     public NodeType? FindType(string name) => FindMembers(name)?.Type;
 
@@ -67,7 +67,7 @@ public sealed class Schema
 
     internal IReadOnlyCollection<Members> Types => _types.Values;
 
-    /// <summary>The names of the properties that name nodes.</summary>
+    /// <summary>The names of the properties that refer to nodes.</summary>
     internal IReadOnlyList<string> References { get; }
 
     /// <summary>Those that are essential to a type.</summary>
@@ -83,7 +83,7 @@ public sealed class Schema
         foreach (var type in Types)
             type.Meaning.UnionWith(type.Uses().Select(p => p.Name));
 
-        // what is needed on a node to name it
+        // what is needed on a node to refer to it
         var references = Types.SelectMany(t => t.Properties).Select(p => (Reference: p as IReference, Otherwise: (Permission?)null))
             .Concat(Types.SelectMany(t => t.Actions).SelectMany(a => a.Arguments.Select(p => (p as IReference, (Permission?)a.Permission))));
         foreach (var (reference, otherwise) in references)
@@ -97,7 +97,7 @@ public sealed class Schema
         foreach (var type in Types)
             type.Here = [.. type.Meaning.Concat(Types.Where(t => t.MayBeUnder(type.Type)).Select(t => t.Type.Manage.Name)).Distinct().Order(StringComparer.Ordinal).Select(FindPermission).OfType<Permission>()];
 
-        // what does something on a node is of use on all that it may be under
+        // a permission that does something on a node is also of use on every node that it may be under
         for (var grew = true; grew;)
         {
             grew = false;

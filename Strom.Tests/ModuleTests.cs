@@ -32,33 +32,33 @@ public sealed class ModuleTests
     {
         foreach (var (module, problem) in new (Module, string)[]
         {
-            (With("X.T"), "what M declares starts with M."),
+            (With("X.T"), "a name that M declares starts with M and a dot"),
             (With("M.P"), "the name is used twice"),
             (With("M.T", [new Property<int>("M.A"), new Property<int>("M.A")]), "has M.A twice"),
             (With("M.T", [new Property<int>("Strom.Name")]), "for different things"),
             (With("M.T", [new Property<int>("N.A")]), "its module is not loaded"),
-            (With("M.T", [new Property<int>("M.A b")]), "a name is made of letters and digits"),
-            (With("M.T", [new Property<int>("M.lower")]), "in parts that start with a capital"),
+            (With("M.T", [new Property<int>("M.A b")]), "a name consists of parts of letters and digits"),
+            (With("M.T", [new Property<int>("M.lower")]), "each starting with a capital letter"),
             (With("M.T", under: Recorder), "Cctv.Recorder is not loaded"),
             (With("M.T", [new Ref("M.R") { To = () => [Recorder] }]), "Cctv.Recorder is not loaded"),
             (With("M.T", manage: Elsewhere), "N.P is not loaded"),
             (new Module("M") { Permissions = [new Permission("M.Q", Core.SeeAccess)] }, "implies Strom.SeeAccess"),
-            (new Module("M.N"), "a module's name is made of letters and digits"),
+            (new Module("M.N"), "a module's name consists of letters and digits"),
             (new Module("m"), "and starts with a capital"),
             (With("M.T", [new Ref("M.R") { Essential = true, Memory = true, To = () => [Core.Ambit] }]), "Memory is not"),
-            (With("M.T", [new Ref("M.R") { Essential = true }]), "what is essential says what it may be"),
-            (With("M.T", [new Property<object>("M.A")]), "Object is no type of value"),
+            (With("M.T", [new Ref("M.R") { Essential = true }]), "what is essential says which types it can refer to"),
+            (With("M.T", [new Property<object>("M.A")]), "Object is not a type of value"),
             (With("M.T", [new Property<string>("M.A") { Min = "a" }]), "Min and Max are for numbers"),
             (With("M.T", [new Property<int>("M.A") { MaxLength = 3 }]), "MaxLength is for strings"),
             (With("M.T", [new Property<int>("M.A") { Pattern = "[0-9]" }]), "Pattern is for strings"),
-            (With("M.T", [new Property<string>("M.A") { Pattern = "(" }]), "( is no pattern"),
-            (With("M.T", extension: new Extension(Core.Ambit) { Read = P, Manage = P, Properties = [new Property<int>("M.A") { Required = true }] }), "is required, and has no initial value"),
+            (With("M.T", [new Property<string>("M.A") { Pattern = "(" }]), "( is not a valid pattern"),
+            (With("M.T", extension: new Extension(Core.Ambit) { Read = P, Manage = P, Properties = [new Property<int>("M.A") { Required = true }] }), "is required, but has no initial value"),
         })
             StringAssert.Contains(Problems(module), problem, Problems(module));
 
         var passing = new NodeType("M.Passing") { Under = () => [Core.Ambit], Manage = P, Memory = true };
-        StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [passing, new NodeType("M.T") { Under = () => [passing], Manage = P }] }), "M.Passing, which it cannot be without, is gone after a restart");
-        StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [passing, new NodeType("M.T") { Under = () => [Core.Ambit], Manage = P, Properties = [new Ref("M.R") { Essential = true, To = () => [passing] }] }] }), "is gone after a restart");
+        StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [passing, new NodeType("M.T") { Under = () => [passing], Manage = P }] }), "M.Passing, which it cannot exist without, is not stored");
+        StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [passing, new NodeType("M.T") { Under = () => [Core.Ambit], Manage = P, Properties = [new Ref("M.R") { Essential = true, To = () => [passing] }] }] }), "is not stored");
         var level = new Property<int>("M.Level");
         var act = new NodeAction("M.Act", P) { When = [level.Is(1)] };
         StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [new NodeType("M.T") { Under = () => [Core.Ambit], Manage = P, Actions = [act] }] }), "depends on M.Level, which M.T does not have");

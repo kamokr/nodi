@@ -74,7 +74,7 @@ public sealed class ScopeTests
         var s = t.Begin("olga");
         Assert.DoesNotContain(Ptz, s.Get(Id("a1")).May);
         s.Put(Id("a1"), Core.Tags, "Turns", new Tag("not here"));
-        await t.Do(null, o => o.Put(Id("operator"), Core.Permissions, DeviceInfo.Name, true));   // which does nothing on channels, unlike Playback, which names them in exports
+        await t.Do(null, o => o.Put(Id("operator"), Core.Permissions, DeviceInfo.Name, true));   // which does nothing on channels, unlike Playback, which refers to them in exports
         await s.CommitAsync();
 
         s = t.Begin("olga");
@@ -229,7 +229,7 @@ public sealed class ScopeTests
             AddAccount(s, "north", "watcher", "wes", ["gi", "a1"], LiveView.Name);
         });
         var s = t.Begin("wes");
-        Assert.IsEmpty(s.Get(Id("go")).Get(Channels));   // it is on the way to gi, and wes may not read there
+        Assert.IsEmpty(s.Get(Id("go")).Get(Channels));   // it is on the path to gi, and wes may not read there
         s.Put(Id("a1"), Core.Tags, "Turns", new Tag("left"));
         await t.Do(null, o => o.Put(Id("watcher"), Core.Nodes, Id("go")));
         await Fails(Why.Conflict, () => s.CommitAsync());
@@ -262,7 +262,7 @@ public sealed class ScopeTests
         var t = await StartAsync();
         await t.Do(null, s => AddAccount(s, "north", "watcher", "wes", ["ga", "a1", "b1"], Management.Name));
 
-        // ga holds a2 and a1, and wes sees only a1: b1 goes to the place of a2, before or after it
+        // ga holds a2 and a1, and wes sees only a1: b1 goes to the position of a2, before or after it
         await t.Do("wes", s => s.Put(Id("ga"), Channels, Id("b1"), before: Id("a1")));
         var order = t.Read().Get(Id("ga")).Get(Channels);
         Assert.AreEqual(Id("a1"), order[2]);
@@ -300,7 +300,7 @@ public sealed class ScopeTests
 
         var renewed = s.Renew();
         Assert.AreEqual("Recorder 3", renewed.Get(Id("r2")).Get(Core.Name));
-        Assert.AreEqual(8001, renewed.Get(Id("ra")).Get(Port));   // a write, which is not done again
+        Assert.AreEqual(8001, renewed.Get(Id("ra")).Get(Port));   // a write, which is not repeated
         var follower = t.Follow("ada");
         follower.Next();
         await renewed.CommitAsync();

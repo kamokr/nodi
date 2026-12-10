@@ -6,18 +6,18 @@ using System.Text.Json.Serialization;
 namespace Strom;
 
 /// <summary>
-/// The JSON in which values are kept and sent: snake_case keys, enums as snake_case strings, a <see cref="Uuid"/> as its 22
-/// characters. Keys that a record does not declare are ignored; what it needs and does not find, or finds to be null, makes
-/// the value unreadable.
+/// The JSON in which values are stored and sent: snake_case keys, enums as snake_case strings, a <see cref="Uuid"/> as its 22
+/// characters. Keys that a record does not declare are ignored; a required member that is missing or null makes the value
+/// impossible to deserialize.
 /// </summary>
 public static class StromJson
 {
     public static JsonSerializerOptions Options { get; } = CreateOptions();
 
-    /// <summary>For JSON from outside the server (W9): a member that a record does not declare, or one given twice, makes the value unreadable too.</summary>
+    /// <summary>For JSON from outside the server (W9): a member that a record does not declare, or one given twice, also makes the value impossible to deserialize.</summary>
     internal static JsonSerializerOptions Strict { get; } = CreateStrict();
 
-    /// <summary>A value, if the JSON can be read as one.</summary>
+    /// <summary>A value, if the JSON can be deserialized as one.</summary>
     internal static bool TryRead<T>(string json, JsonSerializerOptions options, [MaybeNullWhen(false)] out T value)
     {
         try

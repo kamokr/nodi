@@ -1,8 +1,8 @@
 namespace Strom;
 
 /// <summary>
-/// Reads a world: all of it for the server, and an account's view for an account. What is not there for whoever reads is
-/// neither found nor named by anything. Everything that is computed from a world reads it here, so the kernel knows what it
+/// Reads a world: all of it for the server, and an account's view for an account. What is not there for the reader is never
+/// found, and nothing refers to it. Everything that is computed from a world reads it here, so that the kernel knows what it
 /// was computed from.
 /// </summary>
 public abstract class Reader
@@ -19,34 +19,34 @@ public abstract class Reader
     /// <summary>The number of the commit that it reads.</summary>
     public long Sequence => World.Sequence;
 
-    /// <summary>What the account that reads may do. Null: the server reads, which may do everything.</summary>
+    /// <summary>What the reading account may do. Null: the server reads, and it may do everything.</summary>
     internal virtual Access? Access => null;
 
-    /// <summary>Told of every cell that is read.</summary>
+    /// <summary>Called with every cell that is read.</summary>
     internal virtual void Note(Cell cell) { }
 
     // ---- nodes ----
 
-    /// <returns>Null if the node is not there for whoever reads.</returns>
+    /// <returns>Null if the node is not there for the reader.</returns>
     public Node? Find(Uuid id)
     {
         Note(Cell.Existence(id));
         return Contains(id) ? new Node(this, id, MembersOf(id)!) : null;
     }
 
-    /// <exception cref="Refused"><see cref="Why.NotFound"/>: the node is not there for whoever reads.</exception>
+    /// <exception cref="Refused"><see cref="Why.NotFound"/>: the node is not there for the reader.</exception>
     public Node Get(Uuid id) => Find(id) ?? throw new Refused(Refusals.NotFound(id));
 
     public IEnumerable<Node> OfType(NodeType type) => Schema.Find(type) is { } members ? Found(EveryNode.Type, members.TypeJson) : [];
 
-    /// <summary>The nodes that hold exactly this value, if whoever reads may read it there.</summary>
+    /// <summary>The nodes that hold exactly this value, if the reader may read it there.</summary>
     public IEnumerable<Node> Where<T>(Property<T> property, T? value)
         => !ValueTypes.IsSimple(typeof(T)) ? throw new Refused(Refusals.NotLookedUp(property)) : value is null ? [] : Found(property.Name, property.Hold(value).Json!);
 
     /// <summary>The nodes that have an element with this key.</summary>
     public IEnumerable<Node> Where<T>(Map<T> map, string key) => Found(map.Name, key);
 
-    /// <summary>The nodes that name this one.</summary>
+    /// <summary>The nodes that refer to this one.</summary>
     public IEnumerable<Node> Where(Ref reference, Uuid target) => Found(reference.Name, target);
 
     /// <inheritdoc cref="Where(Ref, Uuid)"/>
@@ -61,8 +61,8 @@ public abstract class Reader
     /// <exception cref="Refused"><see cref="Why.Invalid"/>: no loaded module declares it.</exception>
     public IEnumerable<Node> OfType(string type) => Schema.FindMembers(type) is { } members ? Found(EveryNode.Type, members.TypeJson) : throw new Refused(Refusals.NoType(type));
 
-    /// <summary>The nodes that hold exactly this value, read strictly as the declared type, if whoever reads may read it there. Null finds none.</summary>
-    /// <exception cref="Refused"><see cref="Why.Invalid"/>: no loaded module declares the property, nodes cannot be looked up by what it holds, or it is no value.</exception>
+    /// <summary>The nodes that hold exactly this value, deserialized strictly as the declared type, if the reader may read it there. Null finds none.</summary>
+    /// <exception cref="Refused"><see cref="Why.Invalid"/>: no loaded module declares the property, nodes cannot be looked up by what it holds, or it is not a valid value.</exception>
     public IEnumerable<Node> Where(string property, string? json)
     {
         var declared = Named(property);
@@ -76,7 +76,7 @@ public abstract class Reader
         return declared is IReference || !declared.HasElements ? throw new Refused(Refusals.NotLookedUp(declared)) : Found(declared.Name, key);
     }
 
-    /// <summary>The nodes whose <see cref="Ref"/>, <see cref="Refs"/> or <see cref="Refs{T}"/> with this name names this node.</summary>
+    /// <summary>The nodes whose <see cref="Ref"/>, <see cref="Refs"/> or <see cref="Refs{T}"/> with this name refers to this node.</summary>
     public IEnumerable<Node> WhereNode(string property, Uuid node)
     {
         var declared = Named(property);
@@ -101,11 +101,11 @@ public abstract class Reader
 
     internal Members? MembersOf(Uuid id) => Schema.Find(World.Find(id));
 
-    // ---- what is there for whoever reads (N3, V1, V2) ----
+    // ---- what is there for the reader (N3, V1, V2) ----
 
     internal virtual bool Contains(Uuid id) => Existence.Of(id) && (Access is null || Access.Sees(this, id));
 
-    /// <summary>V4, and of the server's own permissions who holds them.</summary>
+    /// <summary>V4, and who holds the server's own permissions.</summary>
     internal bool Holds(Uuid id, Permission permission)
         => Access is null || (permission == Permission.Anyone ? Contains(id) : permission != Permission.Nobody && Access.On(World, id).Holds(permission.Name));
 
@@ -118,7 +118,7 @@ public abstract class Reader
 
     // ---- what it holds (V3): everything that is read of a node comes through here ----
 
-    /// <remarks>What may not be read is noted too, as it is read when access changes.</remarks>
+    /// <remarks>What may not be read is recorded too, because it is read when access changes.</remarks>
     internal Held? HeldIn(Node node, Property property, Key key = default)
     {
         if (node.Members.Find(property.Name) is not { } declared)
@@ -141,13 +141,13 @@ public abstract class Reader
         }
     }
 
-    /// <summary>What a cell says to whoever may read it: not what its type cannot hold, no reference to what is not there for them, and of a secret accounts learn only that it is set.</summary>
+    /// <summary>What a cell shows to a reader that may read it: nothing that its type cannot hold, no reference to what is not there for the reader, and of a secret, accounts learn only that it is set.</summary>
     internal Held? Shown(Property declared, Key key, Held? held)
         => held is null or { IsNothing: true } || !declared.CanHold(held) || (declared is IReference reference && !IsThere(reference, key.IsNone ? held.Target : key.Node)) ? null
             : held.IsSecret && Access is not null ? Held.Withheld
             : held;
 
-    /// <summary>Only what no declaration speaks of, and only for the server: no one says who may read it.</summary>
+    /// <summary>Only what no declaration covers, and only for the server: no declaration says who may read it.</summary>
     internal Held? Old(Node node, string name) => Access is null && node.Members.Find(name) is null ? World.Find(node.Id)?[name] : null;
 
     /// <summary>V5.</summary>
@@ -163,7 +163,7 @@ public abstract class Reader
 
 /// <summary>Reads one world.</summary>
 /// <param name="access">Null: for the server.</param>
-/// <param name="reads">Gets every cell that is read.</param>
+/// <param name="reads">Receives every cell that is read.</param>
 internal sealed class WorldReader(Schema schema, Existence existence, Access? access = null, ICollection<Cell>? reads = null) : Reader(schema)
 {
     public WorldReader(Schema schema, World world, Access? access = null, ICollection<Cell>? reads = null) : this(schema, new Existence(schema, world), access, reads) { }

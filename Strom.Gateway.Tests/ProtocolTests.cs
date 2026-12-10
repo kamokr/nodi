@@ -10,7 +10,7 @@ internal sealed class Gate
     private readonly TaskCompletionSource _open = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _waiting;
 
-    /// <summary>Handlers that have come to it, also after it opened.</summary>
+    /// <summary>Handlers that have reached it, including after it opened.</summary>
     public int Reached => Volatile.Read(ref _waiting);
 
     public async Task PassAsync()
@@ -25,7 +25,7 @@ internal sealed class Gate
     {
         for (var waited = 0; Reached < handlers; waited += 5)
         {
-            Assert.IsLessThan(10_000, waited, $"{Reached} of {handlers} handlers came to the gate");
+            Assert.IsLessThan(10_000, waited, $"{Reached} of {handlers} handlers reached the gate");
             await Task.Delay(5);
         }
     }
@@ -48,7 +48,7 @@ internal static class Signing
     public static string Identify(long id, string node) => $$$"""{"id": {{{id}}}, "op": "invoke", "node": "{{{Id(node)}}}", "action": "Cctv.Identify"}""";
 }
 
-/// <summary>G3, G4, G7 and G9: hello and tokens, requests and their ids, and strict reading.</summary>
+/// <summary>G3, G4, G7 and G9: hello and tokens, requests and their ids, and strict parsing.</summary>
 [TestClass]
 public sealed class ProtocolTests
 {
@@ -161,7 +161,7 @@ public sealed class ProtocolTests
             Assert.AreEqual((WebSocketCloseStatus)4401, max.CloseStatus);
             await OthersAreOpen(olga1, olga2, max);
 
-            // an account is disabled, and another one taken out: each on its own, as a delete has the Gateway check every account
+            // an account is disabled, and another one deleted: each separately, because a delete makes the Gateway check every account
             await test.Do("boss", s => s.Set(Id("tom"), Core.Enabled, false));
             Assert.IsEmpty(await tom.ClosedAsync());
             Assert.AreEqual((WebSocketCloseStatus)4401, tom.CloseStatus);
@@ -171,7 +171,7 @@ public sealed class ProtocolTests
             Assert.AreEqual((WebSocketCloseStatus)4401, gus.CloseStatus);
             await OthersAreOpen(olga1, olga2, max, tom, gus);
 
-            // a request runs when the password is set: its answer comes before the close frame
+            // a request runs when the password is set: its answer arrives before the close frame
             await ada1.SendAsync(Signing.Identify(3, "ra"));
             await gate.ReachedByAsync(1);
             await test.SetPassword("boss", "ada");
@@ -324,7 +324,7 @@ public sealed class ProtocolTests
         Assert.AreEqual(sequence, test.Engine.Sequence, "something was written");
         Assert.IsNull(test.Read().Find(fresh));
 
-        // the same, written as the protocol says, is done
+        // the same, written as the protocol specifies, succeeds
         var done = await boss.AskAsync($$$"""{"id": 2, "op": "write", "writes": [{"do": "create", "type": "Strom.Ambit", "parent": "{{{a}}}", "node": "{{{fresh}}}", "values": {"Strom.Name": "x", "Strom.Tags": {"k": {"value": "v", "description": null} } } }, {"do": "set", "node": "{{{ra}}}", "property": "Cctv.Port", "value": 8080}]}""");
         Assert.IsTrue(done.TryGetProperty("sequence", out _), done.ToString());
         Assert.AreEqual("x", test.Read().Get(fresh).Get(Core.Name));

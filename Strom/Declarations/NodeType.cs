@@ -6,16 +6,16 @@ public sealed class NodeType(string name)
     public string Name => name;
     public string DisplayName { get => field ?? Names.Display(name); init; }
 
-    /// <summary>The types of its nodes' parents. A function, as types may name each other.</summary>
+    /// <summary>The types of its nodes' parents. A function, because types can refer to each other.</summary>
     public required Func<NodeType[]> Under { get; init; }
 
-    /// <summary>The permission that creates and deletes its nodes, and writes the properties that name no other one.</summary>
+    /// <summary>The permission that creates and deletes its nodes, and writes the properties that name no other permission.</summary>
     public required Permission Manage { get; init; }
 
-    /// <summary>The permission that reads the properties that name no other one.</summary>
+    /// <summary>The permission that reads the properties that name no other permission.</summary>
     public Permission Read { get; init; } = Permission.Anyone;
 
-    /// <summary>Its nodes are gone after a restart.</summary>
+    /// <summary>Its nodes are not stored.</summary>
     public bool Memory { get; init; }
 
     public IReadOnlyList<Property> Properties { get; init; } = [];
@@ -26,15 +26,15 @@ public sealed class NodeType(string name)
     public override string ToString() => name;
 }
 
-/// <summary>What a module adds to a type of another one.</summary>
+/// <summary>What a module adds to a type of another module.</summary>
 public sealed class Extension(NodeType of)
 {
     public NodeType Of => of;
 
-    /// <summary>The permission that reads the properties it adds, if they name no other one.</summary>
+    /// <summary>The permission that reads the properties it adds, if they name no other permission.</summary>
     public required Permission Read { get; init; }
 
-    /// <summary>The permission that writes the properties it adds, if they name no other one.</summary>
+    /// <summary>The permission that writes the properties it adds, if they name no other permission.</summary>
     public required Permission Manage { get; init; }
 
     public IReadOnlyList<Property> Properties { get; init; } = [];
@@ -44,10 +44,10 @@ public sealed class Extension(NodeType of)
 }
 
 /// <summary>
-/// Says how badly it is broken on a node, or 0 if it holds. No commit makes that worse (R2). It is a pure function of the node
-/// and of what can be reached from it: no time, no device, no file. It reads everything, whoever commits.
+/// Returns how badly the rule is broken on a node, or 0 if it holds. No commit makes that worse (R2). It is a pure function of the node
+/// and of what can be reached from it: it uses no clock, no device and no file. It reads everything, whoever commits.
 /// </summary>
-/// <param name="text">What holds, for "The node ... .": "has a host and port of its own".</param>
+/// <param name="text">What is true when the rule holds, completing "The node ... .": "has a host and port of its own".</param>
 public sealed class Rule(string name, string text, Func<Node, int> broken)
 {
     public string Name => name;
@@ -56,13 +56,13 @@ public sealed class Rule(string name, string text, Func<Node, int> broken)
     public override string ToString() => name;
 }
 
-/// <summary>Something to do with a node that is more than writing it. The server has a handler for it.</summary>
+/// <summary>An operation on a node that does more than write it. The server has a handler for it.</summary>
 public sealed class NodeAction(string name, Permission permission)
 {
     public string Name => name;
     public string DisplayName { get => field ?? Names.Display(name); init; }
 
-    /// <summary>Invokes it on a node. It is also needed on each node that an argument names, unless the argument has its own <c>Needs</c>.</summary>
+    /// <summary>The permission that invokes it on a node. It is also needed on each node that an argument refers to, unless the argument has its own <c>Needs</c>.</summary>
     public Permission Permission => permission;
 
     public IReadOnlyList<Property> Arguments { get; init; } = [];
@@ -77,7 +77,7 @@ public sealed class NodeAction(string name, Permission permission)
     public override string ToString() => name;
 }
 
-/// <summary>That a node holds one of some values in a property of its own. It is data, so that clients can say why an action is not available.</summary>
+/// <summary>A condition that a node holds one of several values in one of its own properties. It is data, so that clients can show why an action is not available.</summary>
 public sealed class Condition
 {
     internal Condition(Property property, IReadOnlyList<string> values) => (Property, Values) = (property, values);
@@ -90,22 +90,22 @@ public sealed class Condition
     internal bool Holds(Held? held) => held?.Json is { } json && Values.Contains(json);
 }
 
-/// <summary>Something that happens to a node. It is told to those who follow the node, and not kept.</summary>
+/// <summary>Something that happens to a node. Followers of the node deliver it, and it is not stored.</summary>
 public sealed class Signal(string name, Permission permission)
 {
     public string Name => name;
     public string DisplayName { get => field ?? Names.Display(name); init; }
 
-    /// <summary>It is told to those who hold this on the node.</summary>
+    /// <summary>A follower delivers it only if the follower's account holds this permission on the node.</summary>
     public Permission Permission => permission;
 
-    /// <summary>What it tells.</summary>
+    /// <summary>Its payload.</summary>
     public IReadOnlyList<Property> Payload { get; init; } = [];
 
     public override string ToString() => name;
 }
 
-/// <summary>What is loaded together. The names of all that it declares start with its own and a dot.</summary>
+/// <summary>What is loaded together. The name of everything it declares starts with the module's name and a dot.</summary>
 public sealed class Module(string name)
 {
     public string Name => name;

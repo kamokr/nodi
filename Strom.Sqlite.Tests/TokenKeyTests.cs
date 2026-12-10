@@ -7,7 +7,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>Sign-in's L4 with the store: the token key is kept in the file, sealed like a secret, and in no backup. And L1 on disk: a password is there only as a sealed hash.</summary>
+/// <summary>Sign-in's L4 with the store: the token key is stored in the file, sealed like a secret, and in no backup. And L1 on disk: a password is there only as a sealed hash.</summary>
 [TestClass]
 public sealed class TokenKeyTests
 {
@@ -88,7 +88,7 @@ public sealed class TokenKeyTests
 
         await using (var server = await StartAsync(path, [other], setup: noSecrets, forgetLost: true))
         {
-            Assert.IsEmpty(server.Store.Lost, "which is no fact");
+            Assert.IsEmpty(server.Store.Lost, "which is not a fact");
             CollectionAssert.AreNotEqual(key, server.Store.TokenKey);
             key = server.Store.TokenKey;
         }

@@ -15,14 +15,14 @@ public sealed partial class Engine
         return engine;
     }
 
-    /// <summary>F4, for what was kept until a module said that it is <c>Memory</c>.</summary>
+    /// <summary>F4, for what was stored before a module declared it <c>Memory</c>.</summary>
     private async Task TakeOutMemoryAsync()
     {
         var transition = new Transition(Schema, _world, [.. _world.Nodes.SelectMany(n => n.Value.All.Select(f => Cell.Fact(n.Key, f.Property, f.Key))).Where(c => !IsKept(_world, c)).Select(c => new Write(c, null))]);
         await HappenAsync(transition, [], [], isKept: _ => true).ConfigureAwait(false);
     }
 
-    /// <summary>F3: also of what does not exist, as it may again. Each formula reads everything, the values of those before it included.</summary>
+    /// <summary>F3: also for what does not exist, because it may exist again. Each formula reads everything, including the values of the formulas before it.</summary>
     private async Task WriteInitialValuesAsync()
     {
         var (world, writes) = (_world, new List<Write>());
@@ -48,7 +48,7 @@ public sealed partial class Engine
         }
     }
 
-    /// <summary>R2: all rules are evaluated once, to know what they read. What they say is accepted.</summary>
+    /// <summary>R2: every rule is evaluated once, to learn what it reads. Its result is accepted.</summary>
     private void AcceptWhatIsBroken()
     {
         var existence = new Existence(Schema, _world);

@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Strom.Tests;
 
-/// <summary>How ids are written (W4 to W6 of the document on values and names).</summary>
+/// <summary>How ids are serialized (W4 to W6 of the document on values and names).</summary>
 [TestClass]
 public sealed class IdTests
 {

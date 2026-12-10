@@ -12,7 +12,7 @@ internal enum Mode { Day, Night }
 
 internal enum OldMode { Day, Night, Dusk }
 
-/// <summary>What properties hold, and the limits of it.</summary>
+/// <summary>What properties hold, and the limits on it.</summary>
 [TestClass]
 public sealed class ValueTests
 {

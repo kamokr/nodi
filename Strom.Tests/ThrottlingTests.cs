@@ -10,7 +10,7 @@ public sealed class ThrottlingTests
 {
     private static readonly TimeSpan Tick = TimeSpan.FromTicks(1);
 
-    /// <summary>The first row of L5's table, and what a refused attempt is.</summary>
+    /// <summary>The first row of L5's table, and what a throttled attempt is.</summary>
     [TestMethod]
     public async Task A_login_and_an_address_are_refused_after_5_failures_in_a_row_for_a_second_that_doubles_up_to_15_minutes()
     {
@@ -22,7 +22,7 @@ public sealed class ThrottlingTests
             var period = TimeSpan.FromSeconds(Math.Min(1 << further, 900));
             Assert.AreEqual(period, await Throttled(t, () => t.SignInAsync("olga")), "the right password too");
             t.Time.Now += period - Tick;
-            Assert.AreEqual(Tick, await Throttled(t, () => t.SignInAsync("Olga")), "the login made small; and the refused attempt before was not counted");
+            Assert.AreEqual(Tick, await Throttled(t, () => t.SignInAsync("Olga")), "the login converted to lower case; and the throttled attempt before was not counted");
             if (further == 0)
             {
                 await t.SignInAsync("olga", address: "192.0.2.2");   // the login from another address
@@ -37,7 +37,7 @@ public sealed class ThrottlingTests
         await FailsFiveTimesAndIsRefusedForASecond(t);
         t.Time.Now += TimeSpan.FromHours(24);
         await NotSignedIn(t.SignInAsync("olga", Wrong));
-        await NotSignedIn(t.SignInAsync("olga", Wrong));   // not refused: the count began anew
+        await NotSignedIn(t.SignInAsync("olga", Wrong));   // not throttled: the count was reset
     }
 
     [TestMethod]
@@ -53,7 +53,7 @@ public sealed class ThrottlingTests
         {
             var period = TimeSpan.FromSeconds(1 << further);
             Assert.AreEqual(period, await Throttled(t, () => t.SignInAsync("olga", address: at)));
-            await t.SignInAsync("ada", address: at);   // known: not refused, and a success changes nothing
+            await t.SignInAsync("ada", address: at);   // known: not throttled, and a success changes nothing
             Assert.AreEqual(period, await Throttled(t, () => t.SignInAsync("olga", address: at)));
             t.Time.Now += period;
             await NotSignedIn(t.SignInAsync($"other{further}", Wrong, at));
@@ -75,11 +75,11 @@ public sealed class ThrottlingTests
         t.Time.Now += TimeSpan.FromDays(30) - TimeSpan.FromSeconds(30);
         for (var i = 0; i < 45; i++)
             await NotSignedIn(t.SignInAsync("olga", Wrong, $"10.2.0.{i}"));
-        for (var i = 0; i < 5; i++)   // the last of which makes this address refuse for a second too
+        for (var i = 0; i < 5; i++)   // the last of which makes the count of this address throttle for a second too
             await NotSignedIn(t.SignInAsync("olga", Wrong, "10.2.0.99"));
 
         Assert.AreEqual(TimeSpan.FromMinutes(1), await Throttled(t, () => t.SignInAsync("olga", address: "10.2.1.0")));
-        Assert.AreEqual(TimeSpan.FromMinutes(1), await Throttled(t, () => t.SignInAsync("olga", address: "10.2.0.99")), "until both counts stop refusing");
+        Assert.AreEqual(TimeSpan.FromMinutes(1), await Throttled(t, () => t.SignInAsync("olga", address: "10.2.0.99")), "until both counts stop throttling");
         await t.SignInAsync("olga", address: "192.0.2.1");   // known within the last 30 days
         await t.SignInAsync("ada", address: "10.2.0.0");     // another login
         t.Time.Now += TimeSpan.FromSeconds(30);
@@ -121,7 +121,7 @@ public sealed class ThrottlingTests
         t.Time.Now += TimeSpan.FromSeconds(1);
         await Change(current);
 
-        for (var i = 0; i < 5; i++)   // anew after a success
+        for (var i = 0; i < 5; i++)   // reset after a success
             await Fails(Why.Forbidden, () => Change(Wrong));
         Assert.AreEqual(TimeSpan.FromSeconds(1), await Throttled(t, () => Change(current)));
 
@@ -185,7 +185,7 @@ public sealed class ThrottlingTests
         Assert.AreEqual(TimeSpan.FromSeconds(1), await Throttled(t, () => t.SignInAsync("olga")));
     }
 
-    /// <summary>One count has a failure fewer than refuses, and 99 999 others one each. That one is used, and one more count forgets the one unused for longest.</summary>
+    /// <summary>One count is one failure short of throttling, and 99 999 others have one failure each. That one is used, and one more count makes the least recently used one forgotten.</summary>
     /// <param name="fail">The <c>j</c>th failure of the <c>i</c>th count.</param>
     private static void ForgetsTheLeastRecentlyUsed(int enough, Action<int, int> fail, Func<int, bool> refuses)
     {
@@ -196,9 +196,9 @@ public sealed class ThrottlingTests
         Assert.IsFalse(refuses(0));
         fail(Counts.Most, 0);
         fail(0, enough - 1);
-        Assert.IsTrue(refuses(0), "not forgotten, as it was used");
+        Assert.IsTrue(refuses(0), "not forgotten, because it was used");
         for (var j = 1; j < enough; j++)
             fail(1, j);
-        Assert.IsFalse(refuses(1), "it began anew, as it was forgotten");
+        Assert.IsFalse(refuses(1), "it was reset, because it was forgotten");
     }
 }

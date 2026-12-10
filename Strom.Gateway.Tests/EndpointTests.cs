@@ -8,7 +8,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>G1 and G2: the endpoints and the client's address; and how connections end: when the server stops, when the Gateway or the client closes them, and when nothing arrives (G11).</summary>
+/// <summary>G1 and G2: the endpoints and the client's IP address; and how connections end: when the server stops, when the Gateway or the client closes them, and when nothing arrives (G11).</summary>
 [TestClass]
 public sealed class EndpointTests
 {
@@ -60,7 +60,7 @@ public sealed class EndpointTests
         await test.Do(null, s => s.Set(Id("tom"), Core.Enabled, false));
         await using var host = await GatewayHost.StartAsync(test.Engine);
         using var http = host.Http();
-        test.Time.Now += TimeSpan.FromMilliseconds(500);   // a token expires on a whole second, so one made now has 8 hours less half a second
+        test.Time.Now += TimeSpan.FromMilliseconds(500);   // a token expires on a whole second, so one issued now has 8 hours minus half a second
 
         var (status, body, retryAfter) = await SignInAsync(http, SignIn("olga", Passphrase), "198.51.100.1");
         Assert.AreEqual(HttpStatusCode.OK, status, body);
@@ -71,7 +71,7 @@ public sealed class EndpointTests
             Assert.AreEqual(Id("olga"), test.Engine.AccountOf(document.RootElement.GetProperty("token").GetString()!));
         }
         Assert.IsNull(retryAfter);
-        Assert.AreEqual(IPAddress.Parse("198.51.100.1"), test.Records.Last().Address, "the address that the trusted proxy forwarded (G2)");
+        Assert.AreEqual(IPAddress.Parse("198.51.100.1"), test.Records.Last().Address, "the IP address that the trusted proxy forwarded (G2)");
 
         foreach (var malformed in new[]
         {
@@ -110,11 +110,11 @@ public sealed class EndpointTests
         for (var i = 0; i < 5; i++)
             Assert.AreEqual(HttpStatusCode.Unauthorized, (await SignInAsync(http, SignIn("max", "wrong"), "198.51.100.2")).Status);
         (status, body, retryAfter) = await SignInAsync(http, SignIn("max", Passphrase), "198.51.100.2");
-        Assert.AreEqual(HttpStatusCode.TooManyRequests, status, "5 failures in a row refuse for a second (L5)");
+        Assert.AreEqual(HttpStatusCode.TooManyRequests, status, "5 consecutive failures throttle for a second (L5)");
         Assert.AreEqual("not_now Strom.Throttled", Refusal(body));
         Assert.AreEqual("1", retryAfter);
         Assert.AreEqual("1", RetryAfter(body));
-        Assert.AreEqual(HttpStatusCode.OK, (await SignInAsync(http, SignIn("max", Passphrase), "198.51.100.3")).Status, "from another address");
+        Assert.AreEqual(HttpStatusCode.OK, (await SignInAsync(http, SignIn("max", Passphrase), "198.51.100.3")).Status, "from another IP address");
 
         var hashing = test.Engine.SignIns.Hashing;
         var open = new TaskCompletionSource();
@@ -122,7 +122,7 @@ public sealed class EndpointTests
         (status, body, retryAfter) = await SignInAsync(http, SignIn("olga", Passphrase), "198.51.100.4");
         open.SetResult();
         await Task.WhenAll(held);
-        Assert.AreEqual(HttpStatusCode.ServiceUnavailable, status, "100 attempts wait to be hashed (L6)");
+        Assert.AreEqual(HttpStatusCode.ServiceUnavailable, status, "100 attempts are waiting to be hashed (L6)");
         Assert.AreEqual("not_now Strom.Busy", Refusal(body));
         Assert.IsTrue(long.TryParse(retryAfter, out var seconds) && seconds > 0, retryAfter);
         Assert.AreEqual(retryAfter, RetryAfter(body));
@@ -144,7 +144,7 @@ public sealed class EndpointTests
             await Assert.ThrowsExactlyAsync<WebSocketException>(() => socket.ConnectAsync(new UriBuilder(untrusting.Address) { Scheme = "ws", Path = "/connect" }.Uri, CancellationToken.None));
             Assert.AreEqual(HttpStatusCode.Forbidden, socket.HttpStatusCode);
         }
-        Assert.IsEmpty(test.Records, "a password that came over plain HTTP was handed on");
+        Assert.IsEmpty(test.Records, "a password that arrived over plain HTTP was passed on");
 
         await using var secure = await GatewayHost.StartAsync(test.Engine, new() { TrustedProxies = [] }, GatewayHost.SelfSigned());
         StringAssert.StartsWith(secure.Address.ToString(), "https://");
@@ -152,7 +152,7 @@ public sealed class EndpointTests
         {
             Assert.AreEqual(HttpStatusCode.OK, (await http.GetAsync("health")).StatusCode);
             Assert.AreEqual(HttpStatusCode.OK, (await SignInAsync(http, SignIn("olga", Passphrase), "198.51.100.1")).Status);
-            Assert.AreEqual(IPAddress.Loopback, test.Records.Last().Address, "X-Forwarded-For from a client that is no trusted proxy (G2)");
+            Assert.AreEqual(IPAddress.Loopback, test.Records.Last().Address, "X-Forwarded-For from a client that is not a trusted proxy (G2)");
         }
 
         // the library, over wss://
@@ -179,7 +179,7 @@ public sealed class EndpointTests
             return gateway.ClientAddress(context).ToString();
         }
 
-        Assert.AreEqual("203.0.113.5", Of("203.0.113.5", "198.51.100.1"), "from a client that is no trusted proxy, the header is ignored");
+        Assert.AreEqual("203.0.113.5", Of("203.0.113.5", "198.51.100.1"), "from a client that is not a trusted proxy, the header is ignored");
         Assert.AreEqual("10.0.0.1", Of("10.0.0.1"), "a trusted proxy that forwards nothing");
         Assert.AreEqual("198.51.100.1", Of("10.0.0.1", "198.51.100.1"));
         Assert.AreEqual("198.51.100.1", Of("10.0.0.1", "192.0.2.66, 198.51.100.1, 10.0.0.2"), "entries further left may be the client's own");
@@ -190,7 +190,7 @@ public sealed class EndpointTests
         Assert.AreEqual("2001:db8::1", Of("10.0.0.1", "[2001:db8::1]:443"));
         Assert.AreEqual("2001:db8::1", Of("fd00::1", "2001:db8::1, fd00::2"));
         Assert.AreEqual("198.51.100.1", Of("::ffff:10.0.0.1", "::ffff:198.51.100.1"), "IPv4 addresses written as IPv6");
-        Assert.AreEqual("10.0.0.2", Of("10.0.0.1", "198.51.100.1, unknown, 10.0.0.2"), "what is not an address ends the walk");
+        Assert.AreEqual("10.0.0.2", Of("10.0.0.1", "198.51.100.1, unknown, 10.0.0.2"), "what is not an IP address ends the walk");
         Assert.AreEqual("10.0.0.1", Of("10.0.0.1", "unknown"));
     }
 
@@ -300,7 +300,7 @@ public sealed class EndpointTests
         await using var ada = await RawClient.HelloAsync(host, await test.Token("ada"));
         await ada.SendAsync(Signing.Identify(1, "ra"));
         await gate.ReachedByAsync(1);
-        await test.SetPassword("boss", "ada");   // the token is no longer valid: the Gateway closes the connection after the answer of 1
+        await test.SetPassword("boss", "ada");   // the token is no longer valid: the Gateway closes the connection after the answer to 1
         await ProtocolTests.WaitAsync(() => host.Gateway.Closing is [Codes.NotSignedIn]);
         await ada.SendAsync(Signing.Ping(2));
         await ada.SendAsync("not json");
@@ -324,7 +324,7 @@ public sealed class EndpointTests
         var watch = System.Diagnostics.Stopwatch.StartNew();
         for (var id = 1; host.Gateway.Connections > 1; id++)
         {
-            Assert.IsLessThan(5_000, watch.ElapsedMilliseconds, "the silent connection is kept");
+            Assert.IsLessThan(5_000, watch.ElapsedMilliseconds, "the silent connection is kept open");
             Assert.IsFalse((await alive.AskAsync(Signing.Ping(id))).TryGetProperty("refused", out _));
             await Task.Delay(50);
         }
@@ -334,6 +334,6 @@ public sealed class EndpointTests
             Assert.IsFalse((await alive.AskAsync(Signing.Ping(id))).TryGetProperty("refused", out _));
             await Task.Delay(50);
         }
-        Assert.AreEqual(1, host.Gateway.Connections, "a connection that answers ping frames is kept");
+        Assert.AreEqual(1, host.Gateway.Connections, "a connection that answers ping frames is kept open");
     }
 }

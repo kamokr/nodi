@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace Strom;
 
-/// <summary>A value that only the server reads. Accounts may write it, and read only that there is one.</summary>
+/// <summary>A value that only the server reads. Accounts may write it, and can read only that there is one.</summary>
 [JsonConverter(typeof(SecretJsonConverter))]
 public sealed class Secret : IEquatable<Secret>
 {

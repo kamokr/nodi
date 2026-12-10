@@ -1,6 +1,6 @@
 namespace Strom;
 
-/// <summary>What an element is found by: the key in a map, or the node that a list names. Also what nodes are looked up by: a value as JSON, or a node.</summary>
+/// <summary>What an element is found by: the key in a map, or the node that a list refers to. Also what nodes are looked up by: a value as JSON, or a node.</summary>
 internal readonly struct Key : IEquatable<Key>, IComparable<Key>
 {
     private Key(string? text, Uuid node) => (Text, Node) = (text, node);
@@ -33,11 +33,11 @@ internal enum CellKind : byte
     /// <summary>Whether a node exists.</summary>
     Existence,
 
-    /// <summary>What whoever reads may do on a node (V5).</summary>
+    /// <summary>What the reader may do on a node (V5).</summary>
     May,
 }
 
-/// <summary>Something a world can be asked, and a commit can change the answer to. Facts are cells, and the other kinds follow from them.</summary>
+/// <summary>A question that a world answers, and whose answer a commit can change. Facts are cells, and the other kinds are derived from them.</summary>
 internal readonly record struct Cell(CellKind Kind, Uuid Node, string Property, Key Key)
 {
     public static Cell Fact(Uuid node, string property, Key key = default) => new(CellKind.Fact, node, property, key);
@@ -50,10 +50,10 @@ internal readonly record struct Cell(CellKind Kind, Uuid Node, string Property, 
     public override int GetHashCode() => HashCode.Combine(Kind, Node, Property, Key);
 }
 
-/// <summary>What is written to a cell. Null: it is taken out, as if nothing had ever been written there.</summary>
+/// <summary>What is written to a cell. Null: the cell is removed, as if nothing had ever been written there.</summary>
 internal readonly record struct Write(Cell Cell, Held? Held)
 {
-    /// <summary>A fact that was kept or sent. What no declaration speaks of stays as it is.</summary>
+    /// <summary>A fact that was stored or sent. What no declaration covers stays as it is.</summary>
     public static Write Of(Fact fact, Schema schema)
     {
         var (id, name, key, json) = fact;
@@ -64,7 +64,7 @@ internal readonly record struct Write(Cell Cell, Held? Held)
         return new(Cell.Fact(id, string.Intern(name), key is null ? default(Key) : key), json is null ? Held.Nothing : new Held(json));
     }
 
-    /// <summary>A fact that was kept. A value counts as the JSON written for what it reads as now (W8).</summary>
+    /// <summary>A stored fact. A value counts as the JSON serialized from what it deserializes to now (W8).</summary>
     public static Write Kept(Fact fact, Schema schema)
     {
         var write = Of(fact, schema);

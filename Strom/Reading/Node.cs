@@ -1,6 +1,6 @@
 namespace Strom;
 
-/// <summary>A node as whoever reads sees it. Of a scope, it shows what the scope has written to it.</summary>
+/// <summary>A node as the reader sees it. In a scope, it shows what the scope has written to it.</summary>
 public sealed class Node : Holder, IEquatable<Node>
 {
     private readonly Reader _reader;
@@ -10,13 +10,13 @@ public sealed class Node : Holder, IEquatable<Node>
     public Uuid Id { get; }
     public NodeType Type => Members.Type;
 
-    /// <summary>Null for the root, and at the top of a client's copy.</summary>
+    /// <summary>Null for the root.</summary>
     public Node? Parent => _reader.Find(ParentId);
 
     /// <summary>In no particular order.</summary>
     public IEnumerable<Node> Children => _reader.Found(EveryNode.Parent, Id);
 
-    /// <summary>The permissions that whoever reads holds on it, of those that do something on it or create something under it (V5).</summary>
+    /// <summary>The permissions that the reader holds on it, of those that do something on it or create something under it (V5).</summary>
     public IReadOnlyCollection<Permission> May => _reader.MayOn(this);
 
     internal Members Members { get; }
@@ -26,10 +26,10 @@ public sealed class Node : Holder, IEquatable<Node>
     /// <summary>What it holds in a property that its type no longer declares. For initial values.</summary>
     public T? Old<T>(string name) => _reader.Old(this, name) is { } held && held.TryRead<T>(out var value) ? value : default;
 
-    /// <summary>All that a copy holds of it, as change messages carry it: its type, its parent, what an account that reads may do on it (V5), and all that whoever reads may read of it.</summary>
+    /// <summary>Everything that a copy holds of it, as change messages carry it: its type, its parent, what a reading account may do on it (V5), and everything that the reader may read of it.</summary>
     public IReadOnlyList<Fact> Facts() => [.. Writes(withMay: true).Select(w => w.ToFact())];
 
-    /// <param name="withMay">With what an account that reads may do on it.</param>
+    /// <param name="withMay">Including what a reading account may do on it.</param>
     internal IEnumerable<Write> Writes(bool withMay)
     {
         var facts = _reader.World.Find(Id)!;
@@ -47,7 +47,7 @@ public sealed class Node : Holder, IEquatable<Node>
         }
     }
 
-    // ---- other nodes: the same as from whom the node was read ----
+    // ---- other nodes: read by the same reader as this node ----
 
     public Node? Find(Uuid id) => _reader.Find(id);
     public IEnumerable<Node> OfType(NodeType type) => _reader.OfType(type);

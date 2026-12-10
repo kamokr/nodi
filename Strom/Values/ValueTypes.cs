@@ -21,12 +21,12 @@ internal static class ValueTypes
 
     public static bool HasLength(Type type) => type == typeof(string) || type == typeof(Secret) || IsArray(type);
 
-    /// <summary>Whether nodes can be looked up by it: it is one thing, and no secret.</summary>
+    /// <summary>Whether nodes can be looked up by it: it is a single value, and not a secret.</summary>
     public static bool IsSimple(Type type) => Ordered.Contains(type) || type.IsEnum || type == typeof(string) || type == typeof(bool) || type == typeof(Uuid);
 
     private static bool IsArray(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableArray<>);
 
-    /// <param name="asked">Records that are being looked at: one may hold others of its type.</param>
+    /// <param name="asked">Records that are being examined: one may hold others of its type.</param>
     private static bool IsPlain(Type type, HashSet<Type> asked)
         => IsSimple(type)
         || (IsArray(type) && IsPart(type.GetGenericArguments()[0], asked))

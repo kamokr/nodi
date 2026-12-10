@@ -1,8 +1,8 @@
 namespace Strom;
 
 /// <summary>
-/// L6: at most so many passwords are hashed at a time. The others wait, those that go first before the rest, and while
-/// <see cref="MostWaiting"/> wait, a hash that may be refused is.
+/// L6: at most a given number of passwords are hashed at a time. The others wait, with those that go first ahead of the rest,
+/// and while <see cref="MostWaiting"/> are waiting, a hash that may be refused is refused.
 /// </summary>
 internal sealed class Hashing(int atOnce)
 {
@@ -12,16 +12,16 @@ internal sealed class Hashing(int atOnce)
     private readonly Queue<TaskCompletionSource> _first = new(), _rest = new();
     private int _running, _hashing, _done;
 
-    /// <summary>For tests: how many hashes ran at the same time at most.</summary>
+    /// <summary>For tests: the greatest number of hashes that ran at the same time.</summary>
     internal int MostAtOnce { get; private set; }
 
     /// <summary>For tests: how many hashes have run.</summary>
     internal int Done => Volatile.Read(ref _done);
 
-    /// <returns>Null: it is refused, as too many wait.</returns>
+    /// <returns>Null: it is refused, because too many are waiting.</returns>
     public Task<T>? TryRun<T>(Func<T> hash, bool first) => Run(hash, first, mayRefuse: true);
 
-    /// <summary>Waits for its turn, however many wait.</summary>
+    /// <summary>Waits for its turn, however many are waiting.</summary>
     public Task<T> Run<T>(Func<T> hash, bool first) => Run(hash, first, mayRefuse: false)!;
 
     private Task<T>? Run<T>(Func<T> hash, bool first, bool mayRefuse)
@@ -74,7 +74,7 @@ internal sealed class Hashing(int atOnce)
             lock (_lock)
             {
                 if (_first.TryDequeue(out var next) || _rest.TryDequeue(out next))
-                    next.SetResult();   // its turn is that of this one
+                    next.SetResult();   // it takes over this one's turn
                 else
                     _running--;
             }

@@ -4,7 +4,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>P3 and P5: what is kept is what the server starts with again.</summary>
+/// <summary>P3 and P5: what is stored is what the server starts with again.</summary>
 [TestClass]
 public sealed class RoundTripTests
 {
@@ -23,7 +23,7 @@ public sealed class RoundTripTests
                 var account = random.Next(4) == 0 ? Pick(random, Accounts(reader).Order()) : (Uuid?)null;
                 kept += await Try(server.Engine, account, s =>
                 {
-                    Writes(random, reader, s);   // values, nothing, deletes, elements put and taken out
+                    Writes(random, reader, s);   // values, nothing, deletes, elements put and removed
                     if (random.Next(3) == 0)
                         Secret(random, reader, s);
                 }) ? 1 : 0;
@@ -51,7 +51,7 @@ public sealed class RoundTripTests
         }
     }
 
-    /// <summary>Every fact, also of what is not there, and those that hold nothing, but for what is <c>Memory</c>.</summary>
+    /// <summary>Every fact, including those of what is not there and those that hold nothing, except what is <c>Memory</c>.</summary>
     private static HashSet<string> World(Engine engine)
     {
         var memory = engine.Read().OfType(Cctv.Session).Select(n => n.Id).ToHashSet();

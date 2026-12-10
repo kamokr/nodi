@@ -3,8 +3,8 @@ using System.Text;
 
 namespace Strom;
 
-/// <summary>P5 and P6: secrets sealed in their cells with AES-256-GCM, under the newest of the server's keys, and opened with any of them.</summary>
-/// <remarks>A sealed value is the key's id, the nonce, the secret's JSON encrypted, and the tag. The id finds what a key sealed, to seal it again or forget it.</remarks>
+/// <summary>P5 and P6: secrets sealed in their cells with AES-256-GCM, under the newest of the server's keys, and unsealed with any of them.</summary>
+/// <remarks>A sealed value consists of the key's id, the nonce, the encrypted JSON of the secret, and the tag. The id identifies what a key sealed, so that it can be sealed again or forgotten.</remarks>
 internal sealed class Sealing : IDisposable
 {
     private const int IdLength = 4, NonceLength = 12, TagLength = 16;
@@ -15,7 +15,7 @@ internal sealed class Sealing : IDisposable
     public Sealing(IReadOnlyList<byte[]> keys)
     {
         if (keys.Count == 0 || keys.Any(k => k.Length != 32))
-            throw new ArgumentException("A server has one or more keys of 256 bits.", nameof(keys));
+            throw new ArgumentException("A server has one or more 256-bit keys.", nameof(keys));
         _keys = [.. keys.Select(k => (SHA256.HashData(k)[..IdLength], new AesGcm(k, TagLength)))];
     }
 
@@ -26,7 +26,7 @@ internal sealed class Sealing : IDisposable
 
     public static byte[] IdOf(string name) => Convert.FromHexString(name.AsSpan("Key.".Length));
 
-    /// <summary>What a cell's secret is bound to: the node's 16 bytes, the property's name and the key. No name holds the zero byte that comes between them.</summary>
+    /// <summary>What a cell's secret is bound to: the node's 16 bytes, the property's name and the key. No name contains the zero byte that separates them.</summary>
     public static byte[] Cell(Uuid node, string property, string key)
     {
         var bytes = new byte[16 + Encoding.UTF8.GetByteCount(property) + 1 + Encoding.UTF8.GetByteCount(key)];
@@ -49,7 +49,7 @@ internal sealed class Sealing : IDisposable
         return sealedValue;
     }
 
-    /// <returns>Null: none of the keys opens it, as it was sealed with another key, changed, or bound to another cell.</returns>
+    /// <returns>Null: none of the keys unseals it, because it was sealed with another key, altered, or bound to another cell.</returns>
     public string? Open(byte[] sealedValue, ReadOnlySpan<byte> boundTo)
     {
         if (sealedValue.Length < IdLength + NonceLength + TagLength)
@@ -69,10 +69,10 @@ internal sealed class Sealing : IDisposable
         return null;
     }
 
-    /// <summary>The newest key's check value: nothing, sealed and bound to its name, which only that key opens.</summary>
+    /// <summary>The newest key's check value: an empty value, sealed and bound to its name, which only that key unseals.</summary>
     public byte[] Check() => Seal("", Encoding.UTF8.GetBytes(Newest));
 
-    /// <summary>Whether one of the keys opens the check value of that name.</summary>
+    /// <summary>Whether one of the keys unseals the check value of that name.</summary>
     public bool Opens(string name, byte[] check) => Open(check, Encoding.UTF8.GetBytes(name)) is not null;
 
     public void Dispose()

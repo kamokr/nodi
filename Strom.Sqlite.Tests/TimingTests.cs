@@ -4,21 +4,21 @@ using static Strom.Tests.Folder;
 
 namespace Strom.Tests;
 
-/// <summary>The times and room that Persistence states, measured on an NVMe SSD under Windows 11. Each run alone, as other tests would slow it down.</summary>
+/// <summary>The times and sizes that Persistence states, measured on an NVMe SSD under Windows 11. Each runs alone, because other tests would slow it down.</summary>
 [TestClass]
 public sealed class TimingTests
 {
     public TestContext TestContext { get; set; } = null!;
 
-    /// <param name="commit">Of a commit that sets one port, in milliseconds.</param>
-    /// <param name="start">Of a start, in seconds.</param>
+    /// <param name="commit">The time of a commit that sets one port, in milliseconds.</param>
+    /// <param name="start">The time of a startup, in seconds.</param>
     [TestMethod, DoNotParallelize]
     [DataRow(1_000, 2.5, 0.5, DisplayName = "the example world")]
     [DataRow(10_000, 3.0, 6.6, DisplayName = "the larger world")]
     public async Task A_commit_a_start_a_fact_and_a_change_take_the_time_and_room_that_the_document_states(int recorders, double commit, double start)
     {
         if (recorders > 1_000 && Environment.GetEnvironmentVariable("STROM_LARGER_WORLD") is null)
-            Assert.Inconclusive("The larger world takes minutes to make: set STROM_LARGER_WORLD to measure it.");
+            Assert.Inconclusive("The larger world takes minutes to create: set STROM_LARGER_WORLD to measure it.");
         using var folder = new Folder();
         var (path, keys, random) = (folder.File("strom.db"), new[] { NewKey() }, new Random(5));
         List<Uuid> ids = [];

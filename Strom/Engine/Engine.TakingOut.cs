@@ -2,7 +2,7 @@ namespace Strom;
 
 public sealed partial class Engine
 {
-    /// <summary>Takes out for good what a module that is not loaded has left: its nodes, as a delete takes them out, and its properties of other nodes (N6). No one's view changes.</summary>
+    /// <summary>Permanently removes what a module that is not loaded has left: its nodes, as a delete removes them, and its properties of other nodes (N6). No one's view changes.</summary>
     /// <returns>The number of nodes.</returns>
     public async Task<int> ForgetAsync(string module)
     {
@@ -24,8 +24,8 @@ public sealed partial class Engine
         }
     }
 
-    /// <summary>N4: the nodes, what cannot exist without them, and the references to all of it, taken out for good.</summary>
-    /// <returns>The writes that take them out, and the number of nodes.</returns>
+    /// <summary>N4: the nodes, what cannot exist without them, and the references to all of it, removed permanently.</summary>
+    /// <returns>The writes that remove them, and the number of nodes.</returns>
     private (List<Write> Writes, int Nodes) TakingOut(World world, IEnumerable<Uuid> nodes)
     {
         var gone = nodes.Where(id => world.Find(id) is not null).ToHashSet();
@@ -36,7 +36,7 @@ public sealed partial class Engine
                 next.Enqueue(one);
         }
 
-        // references are found by what they name; what a property that no loaded module declares holds is only a value to the kernel (W12), and stays
+        // references are found by the node they refer to; to the kernel, a property that no loaded module declares holds only a value (W12), so it stays
         List<Write> writes = [];
         foreach (var id in gone)
         {

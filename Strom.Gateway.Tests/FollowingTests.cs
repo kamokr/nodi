@@ -5,7 +5,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>G5, G6 and G8: what a copy holds after each change message, and when the first message and answers come.</summary>
+/// <summary>G5, G6 and G8: what a copy holds after each change message, and when the first message and answers arrive.</summary>
 [TestClass]
 public sealed class FollowingTests
 {
@@ -170,7 +170,7 @@ public sealed class FollowingTests
         }
     }
 
-    /// <summary>A client that keeps what its copy held after each change message.</summary>
+    /// <summary>A client that records what its copy held after each change message.</summary>
     private sealed class Copies
     {
         public Copies(string name, StromConnection connection)

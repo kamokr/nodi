@@ -7,13 +7,13 @@ internal static class EveryNode
 {
     public const string Type = "Strom.Type", Parent = "Strom.Parent";
 
-    /// <summary>Only in what an account's followers are sent: an element for each permission it holds on the node.</summary>
+    /// <summary>Only in the messages of an account's followers: an element for each permission that the account holds on the node.</summary>
     public const string May = "Strom.May";
 
     public static readonly IReadOnlyList<string> Names = [Type, Parent, May];
 }
 
-/// <summary>The facts of one node. They never change: a write makes others.</summary>
+/// <summary>The facts of one node. They never change: a write creates new ones.</summary>
 internal sealed class NodeFacts
 {
     public static readonly NodeFacts None = new([], []);

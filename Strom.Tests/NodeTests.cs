@@ -3,7 +3,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>A node exists as long as what it cannot be without exists (N1 to N5).</summary>
+/// <summary>A node exists as long as everything it depends on exists (N1 to N5).</summary>
 [TestClass]
 public sealed class NodeTests
 {
@@ -82,7 +82,7 @@ public sealed class NodeTests
         var t = await sample.RestartAsync(_ => { });
         Assert.IsFalse(t.Exists("ra") || t.Exists("a1") || t.Sees("boss", "ra"));
         Assert.IsTrue(t.Exists("A") && t.Exists("olga"));
-        Assert.IsFalse(t.Sees("gus", "A"), "a role that lists a node that is not there shows no way to it");
+        Assert.IsFalse(t.Sees("gus", "A"), "a role that lists a node that is not there shows no path to it");
         await t.Do(null, s => s.Set(Id("guard"), Core.Name, "can still be written"));
         await t.Do(null, s => s.Create(Core.Ambit, Id("north"), v => v.Set(Core.Name, "Site C"), Id("C")));
 

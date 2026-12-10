@@ -3,7 +3,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>The JSON of change messages (G6) and refusals ([Refusals]), as the document writes it.</summary>
+/// <summary>The JSON of change messages (G6) and refusals ([Refusals]), as the document specifies it.</summary>
 [TestClass]
 public sealed class MessageTests
 {

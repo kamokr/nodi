@@ -3,7 +3,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>What the store is told with a commit, for the audit log: who made it, when, by which action, what was before, and which facts are secrets.</summary>
+/// <summary>What the store is told with a commit, for the audit log: for whom it was made, when, by which action, what the cells held before, and which facts are secrets.</summary>
 [TestClass]
 public sealed class StoreTests
 {
@@ -31,7 +31,7 @@ public sealed class StoreTests
         Assert.AreEqual("ra Cctv.Port = 8000", Show(commit.Before));
         Assert.IsEmpty(commit.Secrets);
 
-        // an action that acts as the server, and renews its scope on the way
+        // an action that acts as the server, and renews its scope along the way
         number = (await t.Invoke("ada", "ra", Identify)).Sequence;
         commit = saved[^1];
         Assert.AreEqual(number, commit.Number);
@@ -41,7 +41,7 @@ public sealed class StoreTests
         Assert.AreEqual("ra Cctv.Firmware = \"of 10.0.0.A\"", Show(commit.Written));
         Assert.IsEmpty(commit.Before);   // there was none
 
-        // secrets, written and cleared: the store learns which they are, also when only what was before is one, and is never told that
+        // secrets, written and cleared: the store learns which properties hold them, also when only the earlier value was one, and is never told that value
         await t.Do("ada", s => s.Set(Id("ra"), Password, new Secret("new")));
         Assert.AreEqual("ra Cctv.Password = \"new\"", Show(saved[^1].Written));
         Assert.IsEmpty(saved[^1].Before);
@@ -51,7 +51,7 @@ public sealed class StoreTests
         Assert.IsEmpty(saved[^1].Before);
         CollectionAssert.AreEquivalent(new[] { Password.Name }, saved[^1].Secrets.ToList());
 
-        // an element taken out, and a delete, which takes out every cell of the node
+        // an element removed, and a delete, which removes every cell of the node
         await t.Do("ada", s => s.Remove(Id("ga"), Channels, Id("a1")));
         Assert.AreEqual("ga Cctv.Channels[a1] = nothing", Show(saved[^1].TakenOut));
         Assert.HasCount(1, saved[^1].Before);
@@ -104,7 +104,7 @@ public sealed class StoreTests
         Assert.AreEqual(Id("tom"), commit.Account);
         Assert.IsTrue(commit.TakenOut.Any(f => f.Node == Id("rb") && f.Property == Host.Name));
         Assert.IsTrue(commit.Before.Any(f => f.Node == Id("rb") && f.Property == Host.Name && f.Json == "\"10.0.0.B\""));
-        Assert.IsTrue(commit.Before.Any(f => f.Node == Id("b2") && f.Property == Core.Name.Name && f.Json == "\"Channel 2\""));   // what went with it
+        Assert.IsTrue(commit.Before.Any(f => f.Node == Id("b2") && f.Property == Core.Name.Name && f.Json == "\"Channel 2\""));   // what was deleted with it
         Assert.IsTrue(commit.TakenOut.Any(f => f.Node == Id("rb") && f.Property == Password.Name));
         Assert.IsFalse(commit.Before.Any(f => f.Property == Password.Name));
         CollectionAssert.AreEquivalent(new[] { Password.Name }, commit.Secrets.ToList());
@@ -144,7 +144,7 @@ public sealed class StoreTests
         Assert.IsTrue(commit.TakenOut.Any(f => f.Node == Id("ra") && f.Property == Password.Name));
         Assert.IsFalse(commit.Before.Any(f => f.Property.StartsWith("Cctv.", StringComparison.Ordinal)), "no one can tell which of these are secrets");
         Assert.IsEmpty(commit.Secrets);
-        // what the kernel and loaded modules declare is told: which nodes went, their names, and what named them
+        // what the kernel and loaded modules declare is told: which nodes were deleted, their names, and what referred to them
         Assert.IsTrue(commit.Before.Any(f => f.Node == Id("ra") && f.Property == "Strom.Type" && f.Json == "\"Cctv.Recorder\""));
         Assert.IsTrue(commit.Before.Any(f => f.Node == Id("ra") && f.Property == Core.Name.Name));
         Assert.IsTrue(commit.Before.Any(f => f.Node == Id("guard") && f.Property == Core.Nodes.Name && f.Key == Id("a1").ToString()));

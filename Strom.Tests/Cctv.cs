@@ -2,7 +2,7 @@ namespace Strom.Tests;
 
 internal enum RecorderState { Unknown, Online, Offline }
 
-/// <summary>The sample module of doc/strom_core_reference.md, with what the tests need besides.</summary>
+/// <summary>The sample module of doc/strom_core_reference.md, with additions that the tests need.</summary>
 internal static class Cctv
 {
     public static readonly Permission LiveView = new("Cctv.LiveView"), Playback = new("Cctv.Playback"), Ptz = new("Cctv.Ptz"), DeviceInfo = new("Cctv.DeviceInfo");
@@ -27,7 +27,7 @@ internal static class Cctv
     public static readonly Property<int> Count = new("Cctv.Count");
     public static readonly NodeAction Export = new("Cctv.Export", Playback) { Arguments = [Exported], Results = [Count] };
 
-    /// <summary>Asks the device, which takes a while, and writes what it has learned. The caller may not write that.</summary>
+    /// <summary>Queries the device, which takes a while, and writes what it learns. The caller may not write that itself.</summary>
     public static readonly NodeAction Identify = new("Cctv.Identify", DeviceInfo) { Results = [Firmware], AsServer = true };
 
     /// <summary>A rare event, which may be missed (the core's Recipes): what happens often is a <c>Memory</c> fact.</summary>
@@ -59,7 +59,7 @@ internal static class Cctv
         Under = () => [Recorder], Read = LiveView, Manage = Management, Properties = [Core.Name, Core.Tags with { Write = LiveView }, State], Actions = [Move],
     };
 
-    // ---- what names channels and recorders ----
+    // ---- what refers to channels and recorders ----
 
     /// <summary>A layout.</summary>
     public static readonly Refs Channels = new("Cctv.Channels") { To = () => [Channel] };
@@ -69,15 +69,15 @@ internal static class Cctv
     public static readonly Ref Shown = new("Cctv.Shown") { Required = true, To = () => [Channel] };
     public static readonly NodeType Tile = new("Cctv.Tile") { Under = () => [Group], Read = LiveView, Manage = Management, Properties = [Core.Name, Shown] };
 
-    /// <summary>Is nothing without what it is of: OnDelete = Cascade in Strom 4.</summary>
+    /// <summary>Cannot exist without the node it belongs to: OnDelete = Cascade in Strom 4.</summary>
     public static readonly Ref Of = new("Cctv.Of") { Essential = true, To = () => [Channel, Bookmark!] };
     public static readonly NodeType Bookmark = new("Cctv.Bookmark") { Under = () => [Core.Ambit], Read = LiveView, Manage = Management, Properties = [Core.Name, Of] };
 
-    /// <summary>Keeps its recorder from being deleted as long as it is there. A restart ends it.</summary>
+    /// <summary>Prevents its recorder from being deleted while it is there. A restart removes it.</summary>
     public static readonly Ref Recorded = new("Cctv.Recorded") { To = () => [Recorder], Required = true };
     public static readonly NodeType Session = new("Cctv.Session") { Under = () => [Core.Ambit], Read = DeviceInfo, Manage = Permission.Nobody, Memory = true, Properties = [Recorded] };
 
-    /// <summary>Everyone's own.</summary>
+    /// <summary>Each account's own.</summary>
     public static readonly Refs Favourites = new("Cctv.Favourites") { To = () => [Channel], Needs = LiveView };
     public static readonly NodeType FavouriteList = new("Cctv.FavouriteList") { Under = () => [Core.Account], Read = Permission.Self, Manage = Permission.Self, Properties = [Core.Name, Favourites] };
 

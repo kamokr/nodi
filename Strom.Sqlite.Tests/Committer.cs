@@ -1,6 +1,6 @@
 namespace Strom.Tests;
 
-/// <summary>The server that the crash test runs in another process, and kills at random moments. It commits without pause, and writes a line for each commit whose answer came back.</summary>
+/// <summary>The server that the crash test runs in another process, and kills at random moments. It commits continuously, and writes a line for each commit whose answer arrived.</summary>
 internal static class Committer
 {
     public static readonly Property<int> Count = new("K.Count") { Min = 0 };
@@ -8,7 +8,7 @@ internal static class Committer
     public static readonly NodeType Counter = new("K.Counter") { Under = () => [Core.Root], Manage = Permission.Nobody, Properties = [Count, Hidden] };
     public static readonly Module Module = new("K") { Types = [Counter] };
 
-    /// <summary>Each commit gives them all the same count, and the first one a secret with it.</summary>
+    /// <summary>Each commit writes the same count to all of them, and a secret to the first one as well.</summary>
     public static readonly Uuid[] Counters = [.. Enumerable.Range(1, 5).Select(i => TestServer.Id($"counter {i}"))];
 
     public static async Task<int> RunAsync(string path, byte[] key)

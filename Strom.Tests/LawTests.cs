@@ -22,7 +22,7 @@ public sealed class LawTests
         {
             var random = new Random(seed);
             var t = await StartAsync(logLength: seed % 2 == 0 ? 100_000 : 4);
-            var clients = new[] { "boss", "olga", "max", "ada", "gus", "tom", null, "boss", "gus", "tom" }   // some twice, sent messages at other times
+            var clients = new[] { "boss", "olga", "max", "ada", "gus", "tom", null, "boss", "gus", "tom" }   // some twice, with messages at other times
                 .Select(name => name is null ? (Uuid?)null : Id(name))
                 .Select(account => (Account: account, Follower: t.Engine.Follow(account), Copy: new Copy(t.Engine.Schema)))
                 .ToList();
@@ -95,7 +95,7 @@ public sealed class LawTests
             {
                 if (await Commit(t.Engine, null, s => Writes(random, t.Engine.Read(), s)) is { } refused)
                 {
-                    byRules += refused.Problems.Any(p => p.Text.StartsWith("Not so any more")) ? 1 : 0;
+                    byRules += refused.Problems.Any(p => p.Text.StartsWith("No longer true")) ? 1 : 0;
                     continue;
                 }
                 accepted++;
@@ -229,7 +229,7 @@ public sealed class LawTests
                 }
             }
         }
-        TestContext.WriteLine($"{committed} committed, {refused} refused but for conflicts, {conflicts} conflicts");
+        TestContext.WriteLine($"{committed} committed, {refused} refused for reasons other than conflicts, {conflicts} conflicts");
         Assert.IsGreaterThan(1000, conflicts);
         Assert.IsGreaterThan(5000, committed);
 
@@ -335,15 +335,15 @@ public sealed class LawTests
                 var same = Seen(one).SetEquals(Seen(other));
                 if (a != b)
                 {
-                    // rules, and whether one can do more, look at everything: their authors decide what a refusal tells
-                    Assert.IsTrue(new[] { a, b }.Any(o => o.Contains("Not so any more") || o.Contains("Strom.InTheWay") || o.Contains("Strom.DoesMore")), $"seed {seed}: {NameOf(account)} gets '{a}' or '{b}'");
+                    // rules, and A3, read everything: their authors decide what a refusal reveals
+                    Assert.IsTrue(new[] { a, b }.Any(o => o.Contains("No longer true") || o.Contains("Strom.InTheWay") || o.Contains("Strom.DoesMore")), $"seed {seed}: {NameOf(account)} gets '{a}' or '{b}'");
                     byRule++;
                     break;
                 }
                 accepted += a.StartsWith("done") ? 1 : 0;
                 Assert.IsTrue(same, $"seed {seed}: after the same ({a}), {NameOf(account)} sees different things. {Difference(Seen(one), Seen(other))}");
 
-                // the same try in both: what it names is picked from one of the worlds, seen or not
+                // the same attempt in both: what it refers to is picked from one of the worlds, seen or not
                 async Task<string> Outcome(TestServer server)
                 {
                     var r = new Random(choice);
@@ -368,7 +368,7 @@ public sealed class LawTests
                 }
             }
         }
-        TestContext.WriteLine($"{pairs} pairs of worlds, {differing} of which differ; {searches} searches, {tries} tries ({accepted} accepted); {byRule} told apart by a rule or A3");
+        TestContext.WriteLine($"{pairs} pairs of worlds, {differing} of which differ; {searches} searches, {tries} tries ({accepted} accepted); {byRule} distinguished by a rule or A3");
         Assert.IsGreaterThan(50, differing);
         Assert.IsGreaterThan(500, accepted);
     }

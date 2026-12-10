@@ -1,13 +1,13 @@
 namespace Strom;
 
 /// <summary>
-/// N2 in one world. A node exists if it is fit to: it has a type that is loaded, and its parent is of a type it may be under.
-/// And if all it needs exists too: its parent, and what its essential references name. Nodes that need only each other hold
-/// each other up.
+/// N2 in one world. A node exists if it is fit to exist: it has a type that is loaded, and its parent is of a type it may be
+/// under. Everything it depends on must exist too: its parent, and the nodes that its essential references refer to. Nodes that
+/// depend only on each other keep each other in existence.
 /// </summary>
 internal sealed class Existence(Schema schema, World world)
 {
-    private Dictionary<Uuid, bool>? _known;   // only of nodes that need more than what is above them, which are few
+    private Dictionary<Uuid, bool>? _known;   // only for nodes that depend on more than the nodes above them, which are few
 
     public World World => world;
 
@@ -32,7 +32,7 @@ internal sealed class Existence(Schema schema, World world)
         return type is not null && schema.Find(world.Find(node.Parent)) is { } above && type.MayBeUnder(above.Type);
     }
 
-    /// <summary>Looks at each node once, however long the way is, and remembers what it has learned about them.</summary>
+    /// <summary>Visits each node once, however long the path, and remembers what it learns about them.</summary>
     private bool Search(Uuid id)
     {
         _known ??= new() { [Core.RootId] = true };

@@ -4,7 +4,7 @@ public sealed partial class Engine
 {
     private readonly SemaphoreSlim _commits = new(1, 1);
 
-    /// <summary>What a rule says after a commit, and what it has read for that.</summary>
+    /// <summary>A rule's result after a commit, and what the rule read to compute it.</summary>
     private sealed record Checked(Uuid Node, Rule Rule, IReadOnlyCollection<Cell> Reads);
 
     private sealed record Judged(Transition? Transition, IReadOnlyList<Checked> Rules, IReadOnlyList<Problem> Problems)
@@ -15,7 +15,7 @@ public sealed partial class Engine
     internal async Task<long> CommitAsync(Scope scope, CancellationToken cancelled)
     {
         if (scope.IsCommitted)
-            throw new InvalidOperationException("The scope is committed.");
+            throw new InvalidOperationException("The scope has already been committed.");
         await _commits.WaitAsync(cancelled).ConfigureAwait(false);
         try
         {
@@ -34,9 +34,9 @@ public sealed partial class Engine
 
     internal IReadOnlyList<Problem> ProblemsOf(Scope scope) => Judge(scope).Problems;
 
-    /// <summary>On disk first, and then there for everyone at once (S3).</summary>
+    /// <summary>Stored first, and then there for everyone at once (S3).</summary>
     /// <param name="by">The scope that made it. Null: the server itself, without a scope.</param>
-    /// <param name="isKept">Null: F4 says it.</param>
+    /// <param name="isKept">Null: F4 decides.</param>
     private async Task HappenAsync(Transition transition, IReadOnlyList<Checked> rules, IReadOnlyList<SentSignal> signals, Scope? by = null, Func<Cell, bool>? isKept = null)
     {
         if (transition.Changed.Count == 0 && signals.Count == 0)
@@ -62,7 +62,7 @@ public sealed partial class Engine
     /// <summary>F4.</summary>
     private bool IsKept(World world, Cell cell) => Schema.Find(world.Find(cell.Node)) is not { } type || !(type.Type.Memory || type.Find(cell.Property) is { Memory: true });
 
-    /// <summary>The facts, and with them what the audit log needs to know of the commit: who, when, by which action, and what was before.</summary>
+    /// <summary>The facts, and with them what the audit log needs to know of the commit: for whom, when, by which action, and what the cells held before.</summary>
     private async Task KeepAsync(Transition transition, Func<Cell, bool> isKept, Scope? by)
     {
         if (_store is null)
@@ -84,12 +84,12 @@ public sealed partial class Engine
         }
     }
 
-    /// <summary>The audit log keeps no secret, so the store is not told what a cell held before if it is one, or if no loaded module declares the property, as then no one can tell.</summary>
+    /// <summary>The audit log holds no secret, so the store is not told what a cell held before if that was a secret, or if no loaded module declares the property, because then no one can tell.</summary>
     private bool MayBeSecret(Cell cell, Held held) => held.IsSecret || (Schema.FindProperty(cell.Property) is null && !EveryNode.Names.Contains(cell.Property));
 
-    // ---- judging: first whether what the scope read has changed, then what the account may, then the rules ----
+    // ---- judging: first whether what the scope read has changed, then what the account may do, then the rules ----
 
-    /// <summary>What the commit would do to the world as it is now, and what it would be refused for.</summary>
+    /// <summary>What the commit would do to the world as it is now, and why it would be refused.</summary>
     private Judged Judge(Scope scope)
     {
         var (world, access) = (_world, (Access?)null);
@@ -100,7 +100,7 @@ public sealed partial class Engine
         if (scope.Created.Where(id => world.Find(id) is not null).Select(Refusals.IsTaken).ToList() is { Count: > 0 } taken)
             return new(taken);
 
-        // what a delete takes out is what there is when it commits (N4). The root stays, which WhatCannotBe says, so nothing is taken out for it.
+        // a delete removes what there is when it commits (N4). The root stays, which WhatCannotBe reports, so nothing is removed for it.
         var writer = new WorldReader(Schema, world, scope.AsServer ? null : access);
         var transition = new Transition(Schema, world,
         [
@@ -116,7 +116,7 @@ public sealed partial class Engine
         return new(transition, rules, [.. WhatCannotBe(scope, transition), .. shown, .. shown.Count < worse.Count ? [Refusals.InTheWay()] : (Problem[])[]]);
     }
 
-    /// <summary>S2: asks again what the scope has asked, in the same order and with its writes in between, and compares the answers. They are those of its account's view, then and now.</summary>
+    /// <summary>S2: repeats the scope's reads, in the same order and with its writes in between, and compares the answers, which come from its account's view then and now.</summary>
     private bool HasChanged(Scope scope, World world, Access? access)
     {
         if (scope.AsServer)
@@ -134,12 +134,12 @@ public sealed partial class Engine
         return false;
     }
 
-    /// <summary>N5: a reference that is not there for whoever writes is nothing to them, and writing nothing there changes nothing.</summary>
+    /// <summary>N5: a reference to a node that is not there for the writer is nothing to them, so writing nothing there changes nothing.</summary>
     private static bool TakesOutWhatIsNotThere(Reader writer, Write write)
         => write.Held is null or { IsNothing: true } && writer.MembersOf(write.Cell.Node)?.Find(write.Cell.Property) is IReference reference
             && (write.Cell.Key.IsNone ? writer.World[write.Cell]?.Target ?? default : write.Cell.Key.Node) is { IsEmpty: false } target && !writer.IsThere(reference, target);
 
-    /// <summary>S4, S5, N5 and A3: what the writer may not do, with what they may do now.</summary>
+    /// <summary>S4, S5, N5 and A3: what the writer may not do, judged by what they may do now.</summary>
     private List<Problem> Authorize(Scope scope, Transition transition, Access? access)
     {
         var problems = new List<Problem>();
@@ -162,8 +162,8 @@ public sealed partial class Engine
     }
 
     /// <summary>
-    /// A3: whoever writes a role or an account decides what it can do, and so does whoever takes one out with what it cannot
-    /// exist without. It must be able to do nothing that they cannot. The account is told which, where it sees them (R3).
+    /// A3: whoever writes a role or an account decides what it can do, and so does whoever removes one together with what it
+    /// cannot exist without. It must not be able to do anything that they cannot. The account is told which ones, where it sees them (R3).
     /// </summary>
     private IEnumerable<Problem> DoMore(Uuid account, Scope scope, Transition transition, Access? access)
     {
@@ -209,7 +209,7 @@ public sealed partial class Engine
         }
     }
 
-    /// <summary>N1 and N4: what a commit creates exists after it, what is essential is not taken away, and the root stays.</summary>
+    /// <summary>N1 and N4: what a commit creates exists after it, what is essential is not removed, and the root stays.</summary>
     private IEnumerable<Problem> WhatCannotBe(Scope scope, Transition transition)
     {
         var after = transition.After;
@@ -234,8 +234,8 @@ public sealed partial class Engine
 
     // ---- rules (R1, R2) ----
 
-    /// <summary>Evaluates what the commit can have changed the answer of: the rules that have read something that is different now, and those of nodes that have come.</summary>
-    /// <param name="worse">What is broken worse than before, in an order that does not depend on anything else.</param>
+    /// <summary>Evaluates the rules whose results the commit may have changed: those that have read something that is different now, and those of nodes that were created.</summary>
+    /// <param name="worse">What is broken worse than before, in a deterministic order.</param>
     private IReadOnlyList<Checked> Check(Transition transition, out IReadOnlyList<Problem> worse)
     {
         var (before, after) = (new WorldReader(Schema, transition.Was), new WorldReader(Schema, transition.Is));
@@ -271,7 +271,7 @@ public sealed partial class Engine
         return rules;
     }
 
-    /// <summary>The properties that hold something else now: what was written, what names a node that came or went, and all that a node that came holds.</summary>
+    /// <summary>The properties that now hold something different: those that were written, those that refer to a node that was created or deleted, and every property of a node that was created.</summary>
     private HashSet<(Uuid Node, string Property)> WrittenProperties(Transition transition)
         => [
             .. transition.Written.Select(c => (c.Node, c.Property)),
@@ -279,7 +279,7 @@ public sealed partial class Engine
             .. transition.Came.SelectMany(id => Schema.Find(transition.After.Find(id))!.Properties.Select(p => (id, p.Name))),
         ];
 
-    /// <summary>All that is broken now, and how badly: what was broken when the server started, or was there when a rule was added.</summary>
+    /// <summary>Everything that is broken now, and how badly: what was broken when the server started, or already existed when a rule was added.</summary>
     public IReadOnlyList<(Problem Problem, int Broken)> Broken()
     {
         var server = new WorldReader(Schema, _world);

@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Strom;
 
-/// <summary>The JSON of the protocol, as the client reads and writes it.</summary>
+/// <summary>The JSON of the protocol, as the client parses and serializes it.</summary>
 internal static class Wire
 {
     private static readonly JsonWriterOptions Options = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -26,7 +26,7 @@ internal static class Wire
         w.WriteEndObject();
     });
 
-    /// <summary>JSON of a value, as the server writes it (W7).</summary>
+    /// <summary>The JSON of a value, as the server serializes it (W7).</summary>
     public static string Json<T>(T value) => JsonSerializer.Serialize(value, StromJson.Options);
 
     /// <summary>What a refusal means here: the kernel's <see cref="Refused"/>, or one of the Gateway's own problems.</summary>
@@ -61,7 +61,7 @@ internal static class Wire
     public static IReadOnlyList<Problem> ProblemsOf(JsonElement problems) => [.. problems.EnumerateArray().Select(ProblemOf)];
 
     /// <summary>G6.</summary>
-    /// <param name="find">The nodes that what a signal tells names.</param>
+    /// <param name="find">The nodes that a signal's payload refers to.</param>
     public static Change ChangeOf(JsonElement message, Schema schema, Func<Uuid, Node?> find)
     {
         var signals = new List<SentSignal>();

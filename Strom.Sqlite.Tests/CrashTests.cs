@@ -5,16 +5,16 @@ using static Strom.Tests.Folder;
 
 namespace Strom.Tests;
 
-/// <summary>P3 and P4: after any crash, a commit whose answer came back is there, whole and with its record; one whose caller was told it had not happened is not, unless the disk had it.</summary>
+/// <summary>P3 and P4: after any crash, a commit whose answer arrived is there, complete and with its record; one whose caller was told that it had not happened is not, unless the disk had it.</summary>
 [TestClass]
 public sealed class CrashTests
 {
     [TestMethod]
     public async Task A_server_killed_at_random_moments_keeps_every_commit_whose_answer_came_back_whole_and_with_its_record()
     {
-        // four files at a time, so that the hundreds of kills take less long
+        // four files at a time, so that the hundreds of kills take less time
         var whileCommitting = await Task.WhenAll(Enumerable.Range(1, 4).Select(seed => KillAgainAndAgainAsync(seed, runs: 50)));
-        Assert.IsGreaterThan(100, whileCommitting.Sum(), "most kills come while the server commits, the others while it starts");
+        Assert.IsGreaterThan(100, whileCommitting.Sum(), "most kills happen while the server commits, the others while it starts");
     }
 
     /// <returns>How many times it was killed after it had committed.</returns>
@@ -22,7 +22,7 @@ public sealed class CrashTests
     {
         using var folder = new Folder();
         var (path, key, random) = (folder.File("strom.db"), RandomNumberGenerator.GetBytes(32), new Random(seed));
-        var (kept, count, whileCommitting) = (0L, 0, 0);   // the number of the last commit kept, and the count it gave
+        var (kept, count, whileCommitting) = (0L, 0, 0);   // the number of the last commit stored, and the count it wrote
         for (var run = 0; run < runs; run++)
         {
             var (answered, answeredCount, numbers) = (kept, count, new List<long>());
@@ -30,7 +30,7 @@ public sealed class CrashTests
             {
                 if (words[0] == "started")
                 {
-                    Assert.IsGreaterThanOrEqualTo(kept, long.Parse(words[1]));   // numbers go on from the last one kept
+                    Assert.IsGreaterThanOrEqualTo(kept, long.Parse(words[1]));   // numbers continue from the last one stored
                     Assert.AreEqual(count, int.Parse(words[2]));
                 }
                 else if (words[0] == "kept")
@@ -46,24 +46,24 @@ public sealed class CrashTests
             {
                 List<Fact> facts = [];
                 kept = await store.LoadAsync(facts.Add, CancellationToken.None);
-                Assert.IsGreaterThanOrEqualTo(answered, kept, "every commit whose answer came back is there");
+                Assert.IsGreaterThanOrEqualTo(answered, kept, "every commit whose answer arrived is there");
                 var counts = Counters.Select(id => facts.SingleOrDefault(f => f.Node == id && f.Property == Count.Name)?.Json).Distinct().ToList();
                 Assert.HasCount(1, counts, "a commit is there as a whole");
                 count = counts[0] is { } json ? int.Parse(json) : 0;
-                Assert.IsTrue(count == answeredCount || count == answeredCount + 1, "and so is at most one whose answer did not come back");
+                Assert.IsTrue(count == answeredCount || count == answeredCount + 1, "and so is at most one whose answer did not arrive");
                 if (count > 0)
                     Assert.AreEqual($"\"secret {count}\"", facts.Single(f => f.Node == Counters[0] && f.Property == Hidden.Name).Json);
             }
             using var db = Open(path);
-            Assert.AreEqual(kept, Scalar(db, "SELECT ifnull(max(Number), 0) FROM Commits"), "the last commit kept has its record");
+            Assert.AreEqual(kept, Scalar(db, "SELECT ifnull(max(Number), 0) FROM Commits"), "the last commit stored has its record");
             foreach (var number in numbers)
-                Assert.AreEqual(6L, Scalar(db, $"SELECT count(*) FROM Changes WHERE Number = {number}"), "and so has each whose answer came back");
+                Assert.AreEqual(6L, Scalar(db, $"SELECT count(*) FROM Changes WHERE Number = {number}"), "and so has each whose answer arrived");
             Assert.AreEqual(0L, Scalar(db, "SELECT count(*) FROM Changes WHERE After = '-1'"), "none that was refused is there");
         }
         return whileCommitting;
     }
 
-    /// <returns>The lines that the server wrote whole before it was killed.</returns>
+    /// <returns>The complete lines that the server wrote before it was killed.</returns>
     private static async Task<string[]> RunAndKillAsync(string path, byte[] key, TimeSpan after)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
@@ -87,7 +87,7 @@ public sealed class CrashTests
         await using (var store = await SqliteStore.OpenAsync(path, keys))
             await (await new Server(store) { SignIn = TestServer.Quick }.Load(Committer.Module).StartAsync()).DoAsync(Create);
 
-        // the disk fails before a step of the transaction, its end included, or after the end: while a transaction ends, the disk may have it or not
+        // the disk fails before a step of the transaction, including its end, or after the end: while a transaction ends, the disk may have it or not
         int[] failures = [0, 0, 0];   // it did not fail, the disk did not have it, the disk had it
         for (var (round, count) = (0, 0); round < 150; round++, count++)
         {
@@ -125,7 +125,7 @@ public sealed class CrashTests
                 }
                 else
                 {
-                    Assert.AreEqual(number, await engine.DoAsync(s => Set(s, count + 1, count + 1, "next")), "it is kept as if nothing had happened");
+                    Assert.AreEqual(number, await engine.DoAsync(s => Set(s, count + 1, count + 1, "next")), "it is stored as if nothing had happened");
                 }
             }
 

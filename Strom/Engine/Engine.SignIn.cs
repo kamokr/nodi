@@ -7,7 +7,7 @@ public sealed partial class Engine
     internal SignIns SignIns { get; }
 
     /// <summary>L2: a token for the account whose login and password these are, and when it expires.</summary>
-    /// <param name="address">The client's, for the counts (L5) and the records (L7).</param>
+    /// <param name="address">The client's IP address, for the counts (L5) and the records (L7).</param>
     /// <exception cref="Refused"><c>Strom.NotSignedIn</c>, whatever is wrong; or <c>Strom.Throttled</c> or <c>Strom.Busy</c>, with when to try again (L5, L6).</exception>
     public Task<SignedIn> SignInAsync(string login, string password, IPAddress address) => SignIns.SignInAsync(login, password, address);
 

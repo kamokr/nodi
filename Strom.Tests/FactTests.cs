@@ -3,7 +3,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>Everything the core keeps is a fact (F1 to F4).</summary>
+/// <summary>Everything the core holds is a fact (F1 to F4).</summary>
 [TestClass]
 public sealed class FactTests
 {
@@ -64,7 +64,7 @@ public sealed class FactTests
         Assert.AreEqual(TimeSpan.FromSeconds(5), t.Read().Get(Id("t")).Get(timeout));
         Assert.AreEqual(TimeSpan.FromSeconds(10), t.Read().Get(Id("u")).Get(timeout));
         Assert.AreEqual(5, t.Read().Get(Id("t")).Old<int>("T.Seconds"));
-        Assert.AreEqual(0, t.Read("boss").Find(Id("t"))?.Old<int>("T.Seconds") ?? 0);   // only the server reads what no declaration speaks of
+        Assert.AreEqual(0, t.Read("boss").Find(Id("t"))?.Old<int>("T.Seconds") ?? 0);   // only the server reads what no declaration covers
         Assert.AreEqual(5, (await t.RestartAsync(With(v1))).Read().Get(Id("t")).Get(seconds));
 
         static NodeType Thing(Property property) => new("T.T") { Under = () => [Core.Root], Manage = Core.ManageAmbits, Properties = [property] };
@@ -88,7 +88,7 @@ public sealed class FactTests
         Assert.AreEqual(0, t.Read().Get(Id("t1")).Get(siblings));
         Assert.AreEqual(2, t.Read().Get(Id("t2")).Get(siblings));
 
-        // also what is not there, as it may be again
+        // also for what is not there, because it may be there again
         var old = await StartAsync(With([p, q], later, hidden));
         await old.Do(null, s => { s.Create(hidden, Id("A"), id: Id("h1")); s.Create(later, Id("A"), id: Id("t1")); });
         var elsewhere = new NodeType("X.T") { Under = () => [Core.Root], Manage = p, Properties = [siblings] };
@@ -148,7 +148,7 @@ public sealed class FactTests
     public async Task A_restart_keeps_the_numbers_of_commits_going_up_also_after_commits_that_only_took_something_out()
     {
         var t = await StartAsync();
-        var deleted = await t.Do(null, s => s.Delete(Id("rb")));   // takes facts out, and writes none
+        var deleted = await t.Do(null, s => s.Delete(Id("rb")));   // removes facts, and writes none
         var again = await t.RestartAsync();
         Assert.IsGreaterThanOrEqualTo(deleted, again.Engine.Sequence);
         Assert.IsGreaterThan(deleted, await again.Do(null, s => s.Set(Id("ra"), Port, 1)));

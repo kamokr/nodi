@@ -3,7 +3,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>A follower is sent the difference between what it has and what there is now (D1, D2).</summary>
+/// <summary>A follower delivers the difference between what its messages have described and what there is now (D1, D2).</summary>
 [TestClass]
 public sealed class FollowerTests
 {
@@ -171,7 +171,7 @@ public sealed class FollowerTests
         var follower = t.Follow("gus");
         follower.Next();
         await t.Do("tom", s => s.Create(Recorder, Id("A"), v => v.Set(Host, "h"), Id("r2")));
-        Assert.IsNull(follower.Next());   // gus sees one channel, and the way to it
+        Assert.IsNull(follower.Next());   // gus sees one channel, and the path to it
         await t.Do(null, s => { s.Create(Channel, Id("r2"), v => v.Set(Core.Name, "x"), Id("c")); s.Put(Id("guard"), Core.Nodes, Id("c")); });
         Assert.AreEqual("c r2", Sorted(follower.Next()!.Facts.Select(f => f.Node).Distinct()));
     }

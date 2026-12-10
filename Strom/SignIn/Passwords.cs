@@ -4,10 +4,10 @@ using System.Text;
 
 namespace Strom;
 
-/// <summary>L1: a password is kept as a hash, whose text names its method and iterations: <c>pbkdf2-sha256$600000$salt$hash</c>.</summary>
+/// <summary>L1: a password is stored as a hash, whose text names its algorithm and iteration count: <c>pbkdf2-sha256$600000$salt$hash</c>.</summary>
 public static class Passwords
 {
-    /// <summary>Of each new hash, as OWASP recommends for PBKDF2 with HMAC-SHA256.</summary>
+    /// <summary>For each new hash, as OWASP recommends for PBKDF2 with HMAC-SHA256.</summary>
     internal const int Iterations = 600_000;
 
     internal const string Lengths = "A password has 15 to 1024 characters.";
@@ -33,7 +33,7 @@ public static class Passwords
     /// <summary>Whether the text is a hash that <see cref="Matches"/> can check.</summary>
     internal static bool IsHash(string? text) => Parse(text, out _, out _, out _);
 
-    /// <summary>Whether the password is that of the hash. The time it takes depends on the hash's iterations only. False where there is no hash.</summary>
+    /// <summary>Whether the password matches the hash. The time it takes depends only on the hash's iteration count. False if there is no hash.</summary>
     internal static bool Matches(string? hash, string password)
         => Parse(hash, out var iterations, out var salt, out var expected) && CryptographicOperations.FixedTimeEquals(Derive(password, salt, iterations), expected);
 

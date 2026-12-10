@@ -35,7 +35,7 @@ internal sealed class GatewayHost : IAsyncDisposable
     public int Port => Address.Port;
 
     /// <param name="settings">Null: the defaults, with loopback trusted.</param>
-    /// <param name="certificate">Given: it serves HTTPS with it.</param>
+    /// <param name="certificate">If given, it serves HTTPS with it.</param>
     public static async Task<GatewayHost> StartAsync(Engine engine, GatewaySettings? settings = null, X509Certificate2? certificate = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
@@ -115,7 +115,7 @@ internal sealed class Proxy : IAsyncDisposable
 
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
-    /// <summary>The port to which it forwards new connections. Changed, it forwards them to another server, as a load balancer does after an upgrade.</summary>
+    /// <summary>The port to which it forwards new connections. When it changes, it forwards them to another server, as a load balancer does after an upgrade.</summary>
     public int Target
     {
         get => Volatile.Read(ref _target);
@@ -134,7 +134,7 @@ internal sealed class Proxy : IAsyncDisposable
         get { lock (_lock) return _pipes.Count; }
     }
 
-    /// <summary>Stops forwarding on the connections that it has now, in both directions, as a network that fails without a word. New connections are forwarded.</summary>
+    /// <summary>Stops forwarding on the connections that it has now, in both directions, as a network that fails silently. New connections are forwarded.</summary>
     public void StallAll()
     {
         lock (_lock)

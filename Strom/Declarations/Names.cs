@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Strom;
 
-/// <summary>The names of what modules declare: parts of letters and digits that start with a capital, with dots between them. The first part is the module's name.</summary>
+/// <summary>The names of declarations: parts of letters and digits, each starting with a capital letter, separated by dots. The first part is the module's name.</summary>
 internal static partial class Names
 {
     public static bool IsValid(string name) => Name.IsMatch(name);
@@ -11,11 +11,11 @@ internal static partial class Names
     public static bool IsOf(string name, string module)
         => name.StartsWith(module, StringComparison.Ordinal) && (name.Length == module.Length || name[module.Length] == '.');
 
-    /// <summary>Whether it is made as names are, and starts with the name of one of the modules and a dot: the name of a refusal (W3).</summary>
+    /// <summary>Whether it is formed like a name and starts with the name of one of the modules and a dot: the name of a refusal (W3).</summary>
     public static bool IsOfOneOf(string name, IEnumerable<Module> modules)
         => IsValid(name) && modules.Any(m => name.StartsWith(m.Name + ".", StringComparison.Ordinal));
 
-    /// <summary>English, made from the last part: <c>Cctv.LiveView</c> is "Live view", <c>Cctv.IPAddress</c> is "IP address".</summary>
+    /// <summary>English text derived from the last part: <c>Cctv.LiveView</c> is "Live view", <c>Cctv.IPAddress</c> is "IP address".</summary>
     public static string Display(string name)
     {
         var words = Word.Matches(name[(name.LastIndexOf('.') + 1)..]).Select((w, i) => i == 0 || IsAcronym(w.Value) ? w.Value : w.Value.ToLowerInvariant());

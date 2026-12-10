@@ -1,12 +1,12 @@
 namespace Strom;
 
-/// <summary>Whether what someone gives fits what is declared.</summary>
+/// <summary>Whether given values fit what is declared.</summary>
 internal static class Checks
 {
-    /// <summary>Of arguments, results and what signals tell.</summary>
+    /// <summary>For arguments, results and the payloads of signals.</summary>
     /// <param name="of">Whose they are.</param>
-    /// <param name="reader">For whom the nodes they name must be there. Null: for no one; what is not there for whoever gets them is left out.</param>
-    /// <param name="needed">What is needed on these nodes, unless the property says it.</param>
+    /// <param name="reader">The reader for whom the nodes they refer to must be there. Null: no one; what is not there for the recipient is left out.</param>
+    /// <param name="needed">The permission needed on these nodes, unless the property names one.</param>
     public static IEnumerable<Problem> OfValues(string of, IReadOnlyList<Property> declared, Values values, Reader? reader, Permission? needed)
     {
         foreach (var unknown in values.Facts.All.Select(f => f.Property).Distinct().Where(name => declared.All(p => p.Name != name)))
@@ -26,10 +26,10 @@ internal static class Checks
     }
 
     /// <summary>N5.</summary>
-    /// <param name="id">The node that names it, if one does.</param>
+    /// <param name="id">The node that holds the reference, if there is one.</param>
     public static IEnumerable<Problem> OfTarget(Uuid? id, Property property, Uuid target, Reader reader, Permission? needed)
         => !reader.Contains(target) ? [Refusals.NotFound(target, property)]
             : reader.MembersOf(target) is { } type && !((IReference)property).Allows(type.Type) ? [Refusals.WrongTarget(id, property, target, type.Type)]
-            : needed is not null && !reader.Holds(target, needed) ? [Refusals.MayNot(target, $"Naming it in {property}", needed, property)]
+            : needed is not null && !reader.Holds(target, needed) ? [Refusals.MayNot(target, $"Referring to it in {property}", needed, property)]
             : [];
 }

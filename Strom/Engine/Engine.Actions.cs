@@ -2,7 +2,7 @@ namespace Strom;
 
 public sealed partial class Engine
 {
-    /// <summary>Does an action for an account (C1 to C3).</summary>
+    /// <summary>Invokes an action for an account (C1 to C3).</summary>
     /// <exception cref="Refused">Nothing was written.</exception>
     /// <exception cref="Failed">The handler failed, and nothing was written.</exception>
     public async Task<Answer> InvokeAsync(Uuid account, Uuid node, NodeAction action, Action<Values>? arguments = null, CancellationToken cancelled = default)
@@ -17,11 +17,11 @@ public sealed partial class Engine
         {
             await _handlers[action.Name](context).ConfigureAwait(false);
             if (Checks.OfValues(action.Name, action.Results, context.Results, null, null).ToList() is { Count: > 0 } wrong)
-                throw new InvalidOperationException($"The results do not fit: {string.Join(' ', wrong.Select(p => p.Text))}");
+                throw new InvalidOperationException($"The results do not fit the declarations: {string.Join(' ', wrong.Select(p => p.Text))}");
         }
         catch (Refused refused) when (refused.Problems.FirstOrDefault(p => !Names.IsOfOneOf(p.Name, Schema.Modules)) is { } wrong)
         {
-            _onFault($"the handler of {action}", new InvalidOperationException($"It refused with \"{wrong.Name}\", which is not made as names are, or starts with the name of no loaded module (W3)."));
+            _onFault($"the handler of {action}", new InvalidOperationException($"It refused with \"{wrong.Name}\", which is not formed like a name or does not start with the name of a loaded module (W3)."));
             throw new Failed(action.Name);
         }
         catch (Exception e) when (e is not Refused && !(e is OperationCanceledException && cancelled.IsCancellationRequested))
@@ -35,7 +35,7 @@ public sealed partial class Engine
 
     /// <summary>The same with names and JSON from outside the server (W9).</summary>
     /// <param name="action">The name of an action of the node's type.</param>
-    /// <param name="arguments">A values object, each member read strictly as the declared type.</param>
+    /// <param name="arguments">A values object, with each member deserialized strictly as the declared type.</param>
     /// <inheritdoc cref="InvokeAsync(Uuid, Uuid, NodeAction, Action{Values}?, CancellationToken)"/>
     public Task<Answer> InvokeAsync(Uuid account, Uuid node, string action, string? arguments, CancellationToken cancelled = default)
     {
@@ -60,7 +60,7 @@ public sealed partial class Engine
     private static Action<Values>? ArgumentsFrom(NodeAction action, string? json)
         => json is null ? null : v => v.ReadStrictly(json, name => action.Arguments.FirstOrDefault(p => p.Name == name), name => Refusals.NoProperty(null, action.Name, name));
 
-    /// <summary>What a form for an action shows. Nothing is done.</summary>
+    /// <summary>What a form for an action shows. Nothing is changed.</summary>
     public Form FormOf(Uuid account, Uuid node, NodeAction action, Action<Values>? arguments = null)
     {
         var view = Called(account, node, action);
@@ -84,7 +84,7 @@ public sealed partial class Engine
         return view;
     }
 
-    /// <summary>C2: what is left out gets its initial value, computed from the node of the action.</summary>
+    /// <summary>C2: an argument that is left out gets its initial value, computed from the action's node.</summary>
     private NodeFacts ArgumentsOf(Uuid node, NodeAction action, Action<Values>? arguments, Reader view, out IReadOnlyList<Problem> problems)
     {
         var given = new Values();
@@ -98,7 +98,7 @@ public sealed partial class Engine
         return given.Facts;
     }
 
-    /// <summary>V1: values on their way to whoever reads, without what is not there for them.</summary>
+    /// <summary>V1: values on their way to a reader, without what is not there for the reader.</summary>
     internal static Values Shown(IReadOnlyList<Property> declared, Values values, Reader reader)
     {
         var shown = new Values(find: reader.Find);

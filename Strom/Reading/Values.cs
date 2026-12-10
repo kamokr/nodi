@@ -5,11 +5,11 @@ using System.Text.Json;
 
 namespace Strom;
 
-/// <summary>What properties hold that belong to no node: the arguments and results of an action, what a signal tells, and what a new node gets.</summary>
+/// <summary>What properties hold that belong to no node: the arguments and results of an action, the payload of a signal, and the values given to a new node.</summary>
 public sealed class Values : Holder
 {
     private readonly Func<Uuid, Node?> _find;
-    private readonly Dictionary<string, Property> _declared = [];   // of what it holds, so that it can be written as JSON
+    private readonly Dictionary<string, Property> _declared = [];   // of what it holds, so that it can be serialized as JSON
 
     public Values() : this(null, null) { }
 
@@ -19,8 +19,8 @@ public sealed class Values : Holder
 
     // ---- as JSON: a values object, with a member for each property, by its name ----
 
-    /// <summary>A values object as the server sends it, read as the declarations say, and as leniently as kept values (W8). What they do not declare is left out.</summary>
-    /// <param name="find">The nodes that it names, for <see cref="Holder.Target"/> and the like.</param>
+    /// <summary>A values object as the server sends it, deserialized as the declarations say, and as leniently as stored values (W8). What they do not declare is left out.</summary>
+    /// <param name="find">The nodes that it refers to, for <see cref="Holder.Target"/> and the like.</param>
     public static Values FromJson(string json, IEnumerable<Property> declared, Func<Uuid, Node?>? find = null)
     {
         var (values, known) = (new Values(find: find), new Dictionary<string, Property>());
@@ -36,7 +36,7 @@ public sealed class Values : Holder
     }
 
     /// <summary>As a values object. A property that holds nothing is left out, as the server sends it.</summary>
-    /// <exception cref="InvalidOperationException">It holds what was not given to it with its property, and so cannot be written.</exception>
+    /// <exception cref="InvalidOperationException">It holds a value that was not given with its property, and so cannot be serialized.</exception>
     /// <param name="withNothing">A property that was given nothing is a member that is <c>null</c>, as clients send it, so that it does not get its initial value.</param>
     public string ToJson(bool withNothing = false)
     {
@@ -46,7 +46,7 @@ public sealed class Values : Holder
             writer.WriteStartObject();
             foreach (var name in Facts.All.Select(f => f.Property).Distinct())
             {
-                var property = _declared.GetValueOrDefault(name) ?? throw new InvalidOperationException($"Of {name}, the values have only the facts.");
+                var property = _declared.GetValueOrDefault(name) ?? throw new InvalidOperationException($"For {name}, the values hold only the facts.");
                 if (!Has(property))
                 {
                     if (withNothing)
@@ -81,10 +81,10 @@ public sealed class Values : Holder
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
-    /// <summary>W9: a values object from outside the server, each member read strictly as its property's declared type.</summary>
+    /// <summary>W9: a values object from outside the server, with each member deserialized strictly as its property's declared type.</summary>
     /// <param name="find">The property that may be given under a name. Null: none.</param>
-    /// <param name="unknown">What is wrong with a name under which none may be given.</param>
-    /// <exception cref="Refused"><see cref="Why.Invalid"/>: a member is no value, is given twice, or has a name that is not declared here.</exception>
+    /// <param name="unknown">The problem to report for a name under which no property may be given.</param>
+    /// <exception cref="Refused"><see cref="Why.Invalid"/>: a member is not a valid value, is given twice, or has a name that is not declared here.</exception>
     internal void ReadStrictly(string json, Func<string, Property?> find, Func<string, Problem> unknown)
     {
         using var document = JsonDocument.Parse(json);
@@ -100,7 +100,7 @@ public sealed class Values : Holder
         }
     }
 
-    /// <summary>What a member holds. What cannot be read strictly is refused, and otherwise left out or kept as it is, as kept values are.</summary>
+    /// <summary>What a member holds. When deserializing strictly, what cannot be deserialized is refused; otherwise it is left out or held as it is, as stored values are.</summary>
     private void Read(Property property, JsonElement json, bool strictly)
     {
         if (json.ValueKind == JsonValueKind.Null)
@@ -165,7 +165,7 @@ public sealed class Values : Holder
     /// <summary>A key that a map can have, or <see cref="Why.Invalid"/>.</summary>
     internal static Key KeyIn(Property map, string key) => key is { Length: >= 1 and <= Bounds.KeyLength } && IsText(key) ? key : throw new Refused(Refusals.NoKey(map));
 
-    /// <summary>Whether no half of a surrogate pair stands alone in it: a store keeps text as UTF-8, and JSON sends it, and neither has such a half.</summary>
+    /// <summary>Whether it contains no unpaired surrogate: a store holds text as UTF-8, and JSON is sent as UTF-8, which cannot represent one.</summary>
     private static bool IsText(ReadOnlySpan<char> text)
     {
         while (!text.IsEmpty)
@@ -177,7 +177,7 @@ public sealed class Values : Holder
         return true;
     }
 
-    /// <summary>The rank, as JSON, that puts a node in a place among those that whoever writes sees: at the end, or directly before or after another one.</summary>
+    /// <summary>The rank, as JSON, that puts a node at a position among the nodes that the writer sees: at the end, or directly before or after another node.</summary>
     /// <returns>Null if the other one is not there.</returns>
     internal static string? RankIn(Holder holder, Refs list, Uuid target, Uuid? before = null, Uuid? after = null)
     {
@@ -187,7 +187,7 @@ public sealed class Values : Holder
             return Json(Rank.For(target, ranks.Max(StringComparer.Ordinal), null));
         if (others.FirstOrDefault(o => o.Id == other) is not { Rank: { } at })
             return null;
-        // two can have the same rank, if hardly ever: then the place is beside both
+        // two nodes can have the same rank, though hardly ever: then the position is next to both
         return Json(before is not null
             ? Rank.For(target, ranks.Where(r => string.CompareOrdinal(r, at) < 0).Max(StringComparer.Ordinal), at)
             : Rank.For(target, at, ranks.Where(r => string.CompareOrdinal(r, at) > 0).Min(StringComparer.Ordinal)));

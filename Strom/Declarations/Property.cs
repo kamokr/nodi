@@ -1,8 +1,8 @@
 namespace Strom;
 
 /// <summary>
-/// What a node can hold, or an action take or answer, or a signal tell. Types share properties, each with settings of its own
-/// if it wants: <c>Core.Name with { Initial = "Camera" }</c>. The shapes are <see cref="Property{T}"/>, <see cref="Map{T}"/>,
+/// What a node can hold, what an action takes or returns, or what a signal carries. Types share properties, and each type can
+/// give a property settings of its own: <c>Core.Name with { Initial = "Camera" }</c>. The shapes are <see cref="Property{T}"/>, <see cref="Map{T}"/>,
 /// <see cref="Ref"/>, <see cref="Refs"/> and <see cref="Refs{T}"/>.
 /// </summary>
 public abstract record Property
@@ -20,7 +20,7 @@ public abstract record Property
     /// <summary>The permission that writes it. Null: the type's <see cref="NodeType.Manage"/>.</summary>
     public Permission? Write { get; init; }
 
-    /// <summary>What it holds is gone after a restart.</summary>
+    /// <summary>What it holds is not stored.</summary>
     public bool Memory { get; init; }
 
     /// <summary>It holds something.</summary>
@@ -35,7 +35,7 @@ public abstract record Property
 
     internal virtual bool HasInitial => false;
 
-    /// <summary>Null: there is none. What a formula throws is for the caller.</summary>
+    /// <summary>Null: there is none. An exception that a formula throws is left to the caller.</summary>
     internal virtual Held? InitialOf(Node node) => null;
 
     /// <summary>Rules about what it holds. They are evaluated for a node like any rule, and for arguments, results and payloads too.</summary>
@@ -56,33 +56,33 @@ public abstract record Property
     /// <summary>What is wrong with its settings themselves (M3).</summary>
     internal virtual IEnumerable<string> Problems() => [];
 
-    /// <summary>Whether its type can hold what is there. What it cannot hold any more reads as if there were nothing.</summary>
+    /// <summary>Whether its type can hold the value that is there. A value that it can no longer hold reads as nothing.</summary>
     internal virtual bool CanHold(Held held) => true;
 
-    /// <summary>From the text in which it is kept and sent.</summary>
+    /// <summary>From the text in which it is stored and sent.</summary>
     internal abstract Key KeyOf(string? key);
 
-    /// <summary>From the JSON in which it is kept and sent.</summary>
+    /// <summary>From the JSON in which it is stored and sent.</summary>
     internal abstract Held HeldOf(string? json);
 
-    /// <summary>W9: the JSON of a value from outside the server, read strictly as the declared type and written again. Of a <see cref="Ref"/>: the id of a node.</summary>
-    /// <exception cref="Refused"><see cref="Why.Invalid"/>: it is no such value, or the property holds none of its own.</exception>
+    /// <summary>W9: the JSON of a value from outside the server, deserialized strictly as the declared type and serialized again. For a <see cref="Ref"/>: the id of a node.</summary>
+    /// <exception cref="Refused"><see cref="Why.Invalid"/>: it is not such a value, or the property holds no value of its own.</exception>
     internal virtual Held ReadStrictly(string json) => throw new Refused(Refusals.NoValue(this));
 
-    /// <summary>The same, for what a person saw: of a secret, only that there is one. Null: nothing.</summary>
+    /// <summary>The same, for what a person saw: for a secret, only that there is one. Null: nothing.</summary>
     internal virtual Held? SeenStrictly(string json) => throw new Refused(Refusals.NoValue(this));
 
     /// <summary>Whether nodes can be looked up by the value that it holds.</summary>
     internal virtual bool IsLookedUpByValue => false;
 
-    /// <summary>W8: what was kept, as it counts now.</summary>
+    /// <summary>W8: a stored value, as it counts now.</summary>
     internal virtual Held AsWrittenNow(Held held) => held;
 
     private sealed record Declared(Property Of, IReadOnlyList<Limit> Limits);
 }
 
 /// <summary>A rule about what one property holds.</summary>
-/// <param name="Text">A sentence that says what is wanted.</param>
+/// <param name="Text">A sentence that says what the rule requires.</param>
 /// <param name="Broken">How badly it is broken; 0 if it holds.</param>
 internal sealed record Limit(string Name, string Text, Func<Holder, int> Broken)
 {
@@ -90,7 +90,7 @@ internal sealed record Limit(string Name, string Text, Func<Holder, int> Broken)
         => new("Strom.MaxCount", $"{property} has at most {max} elements.", h => Math.Max(0, h.CountOf(property) - max));
 }
 
-/// <summary>A property that names nodes.</summary>
+/// <summary>A property that refers to nodes.</summary>
 internal interface IReference
 {
     Permission? Needs { get; }
@@ -98,7 +98,7 @@ internal interface IReference
     bool Allows(NodeType type) => Targets.Types?.Contains(type) ?? true;
 }
 
-/// <summary>The types of the nodes that a reference may name, once someone asks.</summary>
+/// <summary>The types of the nodes that a reference can refer to, computed when they are first needed.</summary>
 internal sealed class Targets(Func<NodeType[]>? to)
 {
     /// <summary>Null: any.</summary>

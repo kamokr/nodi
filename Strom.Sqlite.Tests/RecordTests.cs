@@ -5,7 +5,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>P4: each commit kept has its record, in the same transaction: who made it, when, by which action on which node, and what each cell held before and after.</summary>
+/// <summary>P4: each stored commit has its record, in the same transaction: for whom it was made, when, by which action on which node, and what each cell held before and after.</summary>
 [TestClass]
 public sealed class RecordTests
 {
@@ -23,7 +23,7 @@ public sealed class RecordTests
         var deleted = await server.Engine.DoAsync(s => s.Delete(Id("ga")));
 
         using var db = Open(path);
-        Assert.AreEqual("2026-12-04T13:30:00+00:00 ada 1 Strom.ChangePassword ada", Commit(db, changed.Sequence), "the time as W7 writes it, in UTC");
+        Assert.AreEqual("2026-12-04T13:30:00+00:00 ada 1 Strom.ChangePassword ada", Commit(db, changed.Sequence), "the time as W7 serializes it, in UTC");
         Assert.AreEqual("ada Strom.Password  true true", Changes(db, changed.Sequence), "a secret is never in the record");
         Assert.AreEqual("2026-12-04T13:30:01.5+00:00 tom 0 nothing nothing", Commit(db, set));
         Assert.AreEqual("rb Cctv.Port  8000 8001", Changes(db, set));
@@ -62,7 +62,7 @@ public sealed class RecordTests
 
         await using (var server = await StartAsync(path, keys, setup: Box(new Property<Secret>("X.Code"))))
         {
-            Assert.AreEqual("abc", server.Engine.Read().Get(Id("box")).Get(new Property<Secret>("X.Code"))!.Value, "a kept value is read as its type");
+            Assert.AreEqual("abc", server.Engine.Read().Get(Id("box")).Get(new Property<Secret>("X.Code"))!.Value, "a stored value is deserialized as its type");
             await server.Engine.DoAsync(s => s.Set(Id("box"), new Property<Secret>("X.Code"), new Secret("def")));
         }
         using var db = Open(path);

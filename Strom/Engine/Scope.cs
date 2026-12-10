@@ -1,8 +1,8 @@
 namespace Strom;
 
 /// <summary>
-/// Reads one world, the one there was when it began, with its own writes on top (S1). It commits them if it would still read
-/// the same (S2). It holds nothing, no lock and no connection, and need not be closed. It is for one thread at a time.
+/// Reads one world, the one that existed when it began, with its own writes on top (S1). It commits them if it would still read
+/// the same (S2). It holds no resources, no lock and no connection, and does not need to be closed. It is for one thread at a time.
 /// </summary>
 public sealed class Scope : Reader
 {
@@ -17,7 +17,7 @@ public sealed class Scope : Reader
         _existence = new Existence(Schema, Base);
     }
 
-    /// <summary>Whom it acts for. Null: for the server itself.</summary>
+    /// <summary>The account it acts for. Null: the server itself.</summary>
     public Uuid? Account { get; }
 
     /// <summary>It acts for the account, but sees everything, and needs no permission.</summary>
@@ -26,7 +26,7 @@ public sealed class Scope : Reader
     // ---- writing: nothing happens before the commit ----
 
     /// <summary>A new node. What <paramref name="values"/> leaves out gets its initial value.</summary>
-    /// <param name="id">Chosen by whoever may have to repeat the creation. Otherwise it is a new one.</param>
+    /// <param name="id">Chosen by a caller that may have to repeat the creation. Otherwise a new id is generated.</param>
     public Uuid Create(NodeType type, Uuid parent, Action<Values>? values = null, Uuid? id = null)
     {
         var node = id ?? Uuid.NewRandom();
@@ -49,7 +49,7 @@ public sealed class Scope : Reader
     /// <param name="value">Null: it holds nothing any more.</param>
     public void Set<T>(Uuid node, Property<T> property, T? value) => Write(node, property, default, value is null ? Held.Nothing : property.Hold(value));
 
-    /// <param name="target">Null: it names none any more.</param>
+    /// <param name="target">Null: it no longer refers to a node.</param>
     public void Set(Uuid node, Ref reference, Uuid? target) => Write(node, reference, default, target is { IsEmpty: false } id ? new Held(id) : Held.Nothing);
 
     public void Clear<T>(Uuid node, Property<T> property) => Write(node, property, default, Held.Nothing);
@@ -58,12 +58,12 @@ public sealed class Scope : Reader
     public void Put<T>(Uuid node, Map<T> map, string key, T value) => Write(node, map, Values.KeyIn(map, key), map.Hold(value));
     public void Remove<T>(Uuid node, Map<T> map, string key) => Write(node, map, Values.KeyIn(map, key), null);
 
-    /// <summary>At the end of the list, or directly before or after another node in it. One that is in the list already moves there.</summary>
+    /// <summary>Puts the node at the end of the list, or directly before or after another node in it. A node that is already in the list moves there.</summary>
     public void Put(Uuid node, Refs list, Uuid target, Uuid? before = null, Uuid? after = null)
     {
         if (before is not null && after is not null)
-            throw new ArgumentException("Before one node, or after one.", nameof(before));
-        // the place is among those that whoever writes sees; to look for it is no reading, so two can arrange a list at once
+            throw new ArgumentException("Before one node or after one, not both.", nameof(before));
+        // the position is among the nodes that the writer sees; finding it does not count as reading, so two scopes can arrange a list at the same time
         Holder holder = new WorldReader(Schema, _existence, Access).Find(node) is { } there ? there : new Values();
         var rank = Values.RankIn(holder, list, target, before, after) ?? throw new Refused(Refusals.NotInList(node, list, (before ?? after)!.Value));
         Write(node, list, target, new Held(rank));
@@ -75,8 +75,8 @@ public sealed class Scope : Reader
     public void Remove<T>(Uuid node, Refs<T> list, Uuid target) => Write(node, list, target, null);
 
     /// <summary>
-    /// Takes the node out for good when the scope commits, with what cannot exist without it and the references to all of it,
-    /// as they are then (N4). For the scope it has no type from now on, and so is not there, with all that cannot be without it.
+    /// Deletes the node when the scope commits, with what cannot exist without it and the references to all of it, as they
+    /// are then (N4). From now on the node has no type in the scope, so it is not there, and neither is anything that cannot exist without it.
     /// </summary>
     public void Delete(Uuid node)
     {
@@ -86,7 +86,7 @@ public sealed class Scope : Reader
         Write([new(type, null)]);
     }
 
-    /// <summary>Tells those who follow the node, if the commit succeeds.</summary>
+    /// <summary>Sends a signal, which the followers of the node deliver if the commit succeeds.</summary>
     public void Send(Uuid node, Signal signal, Action<Values>? values = null)
     {
         var payload = new Values();
@@ -94,7 +94,7 @@ public sealed class Scope : Reader
         Signals.Add(new SentSignal(node, signal, payload));
     }
 
-    // ---- what a person saw when they decided: a Conflict if it is something else by now ----
+    // ---- what a person saw when they made their decision: a Conflict if it has changed since ----
 
     /// <param name="seen">Null: nothing.</param>
     public void Expect<T>(Uuid node, Property<T> property, T? seen) => Expect(node, property, default, property.Seen(seen));
@@ -102,14 +102,14 @@ public sealed class Scope : Reader
     public void Expect(Uuid node, Ref reference, Uuid? seen) => Expect(node, reference, default, seen is { IsEmpty: false } id ? new Held(id) : null);
     public void Expect<T>(Uuid node, Refs<T> list, Uuid target, T? seen) => Expect(node, list, target, list.Seen(seen));
 
-    /// <summary>That a list names a node, or does not.</summary>
+    /// <summary>That a list contains a node, or does not.</summary>
     public void Expect(Uuid node, Refs list, Uuid target, bool seen)
     {
         if (seen != (Find(node) is { } there && HeldIn(there, list, target) is not null))
             throw new Refused(Refusals.NotAsSeen(node, list));
     }
 
-    /// <summary>That there was nothing, also of a number and the like.</summary>
+    /// <summary>That the property held nothing, also for a number or another value type.</summary>
     public void ExpectNothing(Uuid node, Property property)
     {
         if (Find(node)?.Has(property) ?? false)
@@ -123,9 +123,9 @@ public sealed class Scope : Reader
     }
 
     // ---- the same with names and JSON from outside the server (W9) ----
-    // A name is one that the loaded modules declare, and a value is read strictly as the declared type: a member that a record
-    // does not declare, or a member given twice, makes it no value. An element is found by the key in a map, or by the id of
-    // the node that a Refs or a Refs<T> names.
+    // A name is one that the loaded modules declare, and a value is deserialized strictly as the declared type: a member that a
+    // record does not declare, or a member given twice, makes the value invalid. An element is found by its key in a map, or by
+    // the id of the node that it refers to in a Refs or a Refs<T>.
 
     /// <inheritdoc cref="Create(NodeType, Uuid, Action{Values}?, Uuid?)"/>
     /// <param name="values">A values object: a member for each property, by its name, that holds the property's JSON. Null for a member: the property holds nothing.</param>
@@ -135,14 +135,14 @@ public sealed class Scope : Reader
         return Create(members.Type, parent, values is null ? null : v => v.ReadStrictly(values, members.Find, name => Refusals.NoProperty(id, type, name)), id);
     }
 
-    /// <param name="json">The value, or of a <see cref="Ref"/> the id of the node that it names. Null: it holds nothing any more.</param>
+    /// <param name="json">The value, or for a <see cref="Ref"/>, the id of the node that it refers to. Null: it holds nothing any more.</param>
     public void Set(Uuid node, string property, string? json)
     {
         var declared = Named(node, property);
         Write(node, declared, default, declared.HasElements ? throw new Refused(Refusals.NoValue(declared)) : json is null ? Held.Nothing : declared.ReadStrictly(json));
     }
 
-    /// <param name="json">The value, of an element of a map or a <see cref="Refs{T}"/>. Null for a <see cref="Refs"/>, which puts the node at the end, or directly before or after another one.</param>
+    /// <param name="json">The value of an element of a map or a <see cref="Refs{T}"/>. Null for a <see cref="Refs"/>, which puts the node at the end, or directly before or after another one.</param>
     public void Put(Uuid node, string property, string key, string? json, Uuid? before = null, Uuid? after = null)
     {
         var declared = Named(node, property);
@@ -160,8 +160,8 @@ public sealed class Scope : Reader
         Write(node, declared, declared.HasElements ? KeyIn(declared, key) : throw new Refused(Refusals.NoValue(declared)), null);
     }
 
-    /// <param name="key">Of an element. Null: of a property with one cell.</param>
-    /// <param name="json">What the person saw, as the JSON that their copy holds. Of an element of a <see cref="Refs"/>: <c>true</c> if the list names the node, <c>false</c> if not. Null: nothing.</param>
+    /// <param name="key">The key of an element. Null: for a property with one cell.</param>
+    /// <param name="json">What the person saw, as the JSON that their copy holds. For an element of a <see cref="Refs"/>: <c>true</c> if the list contains the node, <c>false</c> if not. Null: nothing.</param>
     public void Expect(Uuid node, string property, string? key, string? json)
     {
         var declared = Named(node, property);
@@ -176,7 +176,7 @@ public sealed class Scope : Reader
     /// <inheritdoc cref="ExpectNothing(Uuid, Property)"/>
     public void ExpectNothing(Uuid node, string property) => ExpectNothing(node, Named(node, property));
 
-    /// <summary>The property with this name, as the loaded modules declare it, or <see cref="Why.Invalid"/>. Whether the node has it is for the commit to check.</summary>
+    /// <summary>The property with this name, as the loaded modules declare it, or <see cref="Why.Invalid"/>. The commit checks whether the node has it.</summary>
     private Property Named(Uuid node, string name) => Schema.FindProperty(name) ?? throw new Refused(Refusals.NoProperty(node, Find(node)?.Type.Name ?? "A node", name));
 
     private static Key KeyIn(Property property, string key) => property is IReference ? TargetIn(property, key) : Values.KeyIn(property, key);
@@ -203,7 +203,7 @@ public sealed class Scope : Reader
     }
 
     /// <returns>The number of the commit. If it changes nothing, that of the last one.</returns>
-    /// <exception cref="Refused">Nothing of it has happened.</exception>
+    /// <exception cref="Refused">None of it has taken effect.</exception>
     public Task<long> CommitAsync(CancellationToken cancelled = default)
         => IsOfAction ? throw new InvalidOperationException("The scope of an action is committed when its handler returns.") : _engine.CommitAsync(this, cancelled);
 
@@ -232,7 +232,7 @@ public sealed class Scope : Reader
     internal List<SentSignal> Signals { get; } = [];
     internal bool IsOfAction { get; init; }
 
-    /// <summary>The action whose handler it is for, which the store is told with its commit. Null: it is no action's.</summary>
+    /// <summary>The action whose handler it is for, which the store is told with its commit. Null: it is not the scope of an action.</summary>
     internal ActionCall? Invoked { get; init; }
     internal bool IsCommitted { get; set; }
 
@@ -259,7 +259,7 @@ public sealed class Scope : Reader
     private void Write(IReadOnlyList<Write> writes)
     {
         if (IsCommitted)
-            throw new InvalidOperationException("The scope is committed.");
+            throw new InvalidOperationException("The scope has already been committed.");
         if (_steps is not [.., var step])
             _steps.Add(step = new Step());
         step.Writes.AddRange(writes);
@@ -283,5 +283,5 @@ public sealed class Scope : Reader
     }
 }
 
-/// <summary>A signal that a commit has sent, as whoever gets it may know it.</summary>
+/// <summary>A signal that a commit has sent, as far as its recipient is allowed to know it.</summary>
 public sealed record SentSignal(Uuid Node, Signal Signal, Values Values);

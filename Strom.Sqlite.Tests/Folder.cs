@@ -9,7 +9,7 @@ internal sealed class Folder : IDisposable
 
     public string File(string name) => System.IO.Path.Combine(Path, name);
 
-    /// <summary>The file as SQLite reads it, without the store: to look at its records, or to change it as a disk or an attacker would.</summary>
+    /// <summary>The file as SQLite reads it, without the store: to inspect its records, or to alter it as a disk or an attacker would.</summary>
     public static SqliteConnection Open(string file)
     {
         var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ToString());

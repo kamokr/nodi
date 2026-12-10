@@ -7,7 +7,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>P7 and P8: what is replaced or taken out does not stay in the file, and a backup is a copy of it as it was after one commit.</summary>
+/// <summary>P7 and P8: what is replaced or removed does not remain in the file, and a backup is a copy of the file as it was after one commit.</summary>
 [TestClass]
 public sealed class BackupTests
 {
@@ -37,7 +37,7 @@ public sealed class BackupTests
 
         Assert.IsFalse(File.Exists(path + "-wal"));
         Assert.IsFalse(sealedValues.Any(v => Read(path).AsSpan().IndexOf(v) >= 0), "a sealed value is never in a record");
-        Assert.IsTrue(Contains(Read(path), "taken-out-host") && Contains(Read(path), "replaced-host"), "but what was taken out or replaced is, in the records of the commits that wrote it and took it out");
+        Assert.IsTrue(Contains(Read(path), "taken-out-host") && Contains(Read(path), "replaced-host"), "but what was removed or replaced is there, in the records of the commits that wrote it and removed it");
         using (var db = Open(path))
         {
             foreach (var sql in new[] { "PRAGMA secure_delete = ON", "DELETE FROM Changes", "DELETE FROM Commits", "PRAGMA wal_checkpoint(TRUNCATE)" })
@@ -60,7 +60,7 @@ public sealed class BackupTests
                 s.Create(Counter, Core.RootId, v => v.Set(Count, i));
         });
 
-        ConcurrentDictionary<long, int> counts = [];   // what each commit gave the counters
+        ConcurrentDictionary<long, int> counts = [];   // the count that each commit wrote to the counters
         using var stop = new CancellationTokenSource();
         var committing = Task.Run(async () =>
         {
@@ -77,11 +77,11 @@ public sealed class BackupTests
         }
         await stop.CancelAsync();
         await committing;
-        Assert.IsGreaterThan(0, whileCommitting, "commits went on while backups were made");
+        Assert.IsGreaterThan(0, whileCommitting, "commits continued while backups were made");
 
         foreach (var backup in backups)
         {
-            var restored = folder.File($"restored {Path.GetFileName(backup)}");   // which takes the place of a file, without its -wal and -shm
+            var restored = folder.File($"restored {Path.GetFileName(backup)}");   // which replaces a file, without its -wal and -shm
             File.Copy(backup, restored);
             using (var db = Open(restored))
                 Assert.AreEqual(0L, Scalar(db, "PRAGMA freelist_count"), "no free pages");

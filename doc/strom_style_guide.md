@@ -172,4 +172,4 @@ A technical error or inconsistency found while editing is reported separately, n
 
 Each table cell that holds prose is a unit of its own. Its row, its column and its relation to the other cells stay as they are.
 
-Code is changed only where it contradicts a law ([section 7](#7-examples-follow-the-laws)). Comments in code follow this guide.
+Code is changed only where it contradicts a law ([section 7](#7-examples-follow-the-laws)). Comments in code follow this guide. Refusal texts, exception messages and assertion messages follow this guide too. Test data, and the strings of the sample module that a document shows, change only with the document.

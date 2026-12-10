@@ -12,7 +12,7 @@ public sealed class Permission
     /// <summary>Every account holds it, on itself and on everything under it.</summary>
     public static readonly Permission Self = new("Strom.Self");
 
-    /// <summary>What a role lists to grant every permission, those of modules loaded later included.</summary>
+    /// <summary>What a role lists to grant every permission, including those of modules loaded later.</summary>
     public const string All = "*";
 
     /// <param name="implies">Permissions of the same module, which are granted with it.</param>
@@ -27,7 +27,7 @@ public sealed class Permission
     public string DisplayName { get => field ?? Names.Display(Name); init; }
     public IReadOnlyList<Permission> Implies { get; }
 
-    /// <summary>The names of all that is granted with it, its own among them.</summary>
+    /// <summary>The names of every permission granted with it, including its own.</summary>
     internal IReadOnlySet<string> Closure { get; }
 
     public override string ToString() => Name;

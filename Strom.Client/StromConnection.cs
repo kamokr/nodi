@@ -5,8 +5,8 @@ using System.Text.Json;
 namespace Strom;
 
 /// <summary>
-/// One connection to a server, with a copy of the account's whole view that reads like a view (G5). It connects again by itself
-/// after it is lost, with the same token, and renews its token when half of the token's lifetime has passed.
+/// One connection to a server, with a copy of the account's whole view that reads like a view (G5). It reconnects automatically
+/// after the connection is lost, with the same token, and renews its token when half of the token's lifetime has passed.
 /// </summary>
 public sealed class StromConnection : IAsyncDisposable
 {
@@ -18,9 +18,9 @@ public sealed class StromConnection : IAsyncDisposable
     private volatile Copy _copy;
     private long _answered;                // the last commit that an answer named: the copy has reached it (G8)
     private long _lastId = -1;
-    private Link? _link;                  // null while the connection is made again
+    private Link? _link;                  // null while reconnecting
     private TaskCompletionSource<Link> _ready = NewReady();
-    private Exception? _stopped;          // why it takes no more requests
+    private Exception? _stopped;          // why it accepts no more requests
     private ITimer? _renewal, _pings;
 
     private StromConnection(StromServer server, string token) => (_server, _token, _copy) = (server, token, new Copy(server.Schema));
@@ -28,7 +28,7 @@ public sealed class StromConnection : IAsyncDisposable
     /// <summary>The account for which the server acts on this connection.</summary>
     public Uuid Account { get; private set; }
 
-    /// <summary>The token that the connection uses now: renewed, it changes.</summary>
+    /// <summary>The token that the connection currently uses. It changes when the token is renewed.</summary>
     public string Token
     {
         get { lock (_lock) return _token; }
@@ -40,13 +40,13 @@ public sealed class StromConnection : IAsyncDisposable
     /// <summary>The commit that the copy has reached: that of the last change message, or a later one that an answer named, where the commits in between made no difference to the copy (G8).</summary>
     public long Sequence => Math.Max(_copy.Sequence, Interlocked.Read(ref _answered));
 
-    /// <summary>After each change message, once the copy has applied it.</summary>
+    /// <summary>Raised after each change message, once the copy has applied it.</summary>
     public event EventHandler<Change>? Changed;
 
-    /// <summary>After the server has closed the connection because the token is no longer valid (4401). The connection stops: only the application has the password.</summary>
+    /// <summary>Raised after the server has closed the connection because the token is no longer valid (4401). The connection stops: only the application has the password.</summary>
     public event EventHandler? SignInAgain;
 
-    /// <summary>After the connection was lost, before it is made again. For tests and status displays.</summary>
+    /// <summary>Raised after the connection is lost, before it reconnects. For tests and status displays.</summary>
     public event EventHandler<WebSocketCloseStatus?>? Lost;
 
     internal static async Task<StromConnection> OpenAsync(StromServer server, string token, CancellationToken cancelled)
@@ -76,7 +76,7 @@ public sealed class StromConnection : IAsyncDisposable
     /// <summary>Performs writes in one scope for the account, and commits them (S1 to S5).</summary>
     /// <returns>The number of the commit. When the task completes, the copy holds the writes (G8).</returns>
     /// <exception cref="Refused">Nothing was written.</exception>
-    /// <exception cref="ConnectionLost">The answer never came: the writes may have been committed.</exception>
+    /// <exception cref="ConnectionLost">The answer never arrived: the writes may have been committed.</exception>
     public async Task<long> WriteAsync(Action<Writes> writes, CancellationToken cancelled = default)
     {
         var given = new Writes();
@@ -94,7 +94,7 @@ public sealed class StromConnection : IAsyncDisposable
         return new WriteForm(Wire.FactsOf(answer.GetProperty("facts")), Wire.ProblemsOf(answer.GetProperty("problems")));
     }
 
-    /// <summary>Does an action on a node for the account (C1 to C3).</summary>
+    /// <summary>Invokes an action on a node for the account (C1 to C3).</summary>
     public async Task<Answer> InvokeAsync(Uuid node, NodeAction action, Action<Values>? arguments = null, CancellationToken cancelled = default)
     {
         var json = ArgumentsOf(arguments);
@@ -102,7 +102,7 @@ public sealed class StromConnection : IAsyncDisposable
         return new Answer(answer.GetProperty("sequence").GetInt64(), Values.FromJson(answer.GetProperty("results").GetRawText(), action.Results, Copy.Find));
     }
 
-    /// <summary>What a form for an action shows, and the problems of its arguments. Nothing is done.</summary>
+    /// <summary>What a form for an action shows, and the problems of its arguments. Nothing is changed.</summary>
     public async Task<Form> ActionFormAsync(Uuid node, NodeAction action, Action<Values>? arguments = null, CancellationToken cancelled = default)
     {
         var json = ArgumentsOf(arguments);
@@ -161,7 +161,7 @@ public sealed class StromConnection : IAsyncDisposable
         }
         catch (Exception) when (!_disposed.IsCancellationRequested && _stopped is null)
         {
-            RenewIn(_server.ReconnectDelay);   // lost on the way: again on the next connection
+            RenewIn(_server.ReconnectDelay);   // lost in transit: renewed again on the next connection
         }
         catch (Exception)
         {
@@ -181,14 +181,14 @@ public sealed class StromConnection : IAsyncDisposable
         }
         catch (TimeoutException)
         {
-            link.Socket.Abort();   // taken for lost; it is made again
+            link.Socket.Abort();   // treated as lost; it reconnects
         }
         catch (Exception)
         {
         }
     }
 
-    /// <summary>Waits while the connection is made again, and then sends the request on it.</summary>
+    /// <summary>Waits while the connection reconnects, and then sends the request on it.</summary>
     private async Task<JsonElement> RequestAsync(string op, Action<Utf8JsonWriter>? fields, CancellationToken cancelled)
     {
         Task<Link> ready;
@@ -198,7 +198,7 @@ public sealed class StromConnection : IAsyncDisposable
         return await SendOnAsync(link, op, fields, cancelled).ConfigureAwait(false);
     }
 
-    /// <exception cref="ConnectionLost">The link ended before the answer came.</exception>
+    /// <exception cref="ConnectionLost">The link ended before the answer arrived.</exception>
     private async Task<JsonElement> SendOnAsync(Link link, string op, Action<Utf8JsonWriter>? fields, CancellationToken cancelled)
     {
         cancelled.ThrowIfCancellationRequested();
@@ -313,8 +313,8 @@ public sealed class StromConnection : IAsyncDisposable
             copy.Apply(change);
             if (link.Fresh is not null)
             {
-                (_copy, link.Fresh) = (copy, null);   // the old copy is kept until now (G11)
-                Interlocked.Exchange(ref _answered, 0);   // the numbers of commits that another connection named need not mean the same
+                (_copy, link.Fresh) = (copy, null);   // the old copy is retained until now (G11)
+                Interlocked.Exchange(ref _answered, 0);   // the numbers of commits that another connection named do not necessarily mean the same
             }
             link.First.TrySetResult();
             try
@@ -352,7 +352,7 @@ public sealed class StromConnection : IAsyncDisposable
         return buffer.WrittenSpan.ToArray();
     }
 
-    /// <summary>The requests that the link carried fail, and the connection is made again, unless the token is no longer valid or the connection is disposed.</summary>
+    /// <summary>The requests that the link carried fail, and the connection reconnects, unless the token is no longer valid or the connection is disposed.</summary>
     private async Task EndAsync(Link link)
     {
         var status = link.Socket.CloseStatus;
@@ -392,7 +392,7 @@ public sealed class StromConnection : IAsyncDisposable
             if (_ready.Task.IsCompleted)
                 _ready = NewReady();
             if (signInAgain || status == (WebSocketCloseStatus)4400)
-                _stopped ??= signInAgain ? lost : new ConnectionLost(status, "The server closed the connection for a message that it could not answer (4400).");
+                _stopped ??= signInAgain ? lost : new ConnectionLost(status, "The server closed the connection because of a message that it could not answer (4400).");
             again = _stopped is null && !_disposed.IsCancellationRequested;
             stopped = _stopped;
         }
@@ -447,9 +447,9 @@ public sealed class StromConnection : IAsyncDisposable
             Begin(link);
             try
             {
-                await link.First.Task.ConfigureAwait(false);   // requests wait for the new copy, as they waited for the answer to follow
+                await link.First.Task.ConfigureAwait(false);   // requests wait for the new copy, as they did on the first connection
             }
-            catch (Exception)   // lost again: its end makes it again
+            catch (Exception)   // lost again: when the link ends, it reconnects again
             {
                 return;
             }

@@ -3,7 +3,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>Names and JSON from outside the server: names as the loaded modules declare them, values read strictly (W9, and the Gateway's G9).</summary>
+/// <summary>Names and JSON from outside the server: names as the loaded modules declare them, values deserialized strictly (W9, and the Gateway's G9).</summary>
 [TestClass]
 public sealed class JsonTests
 {
@@ -120,9 +120,9 @@ public sealed class JsonTests
             s.Expect(Id("ga"), "Cctv.Channels", B1, "false");
             s.ExpectNothing(Id("ra"), "Cctv.Firmware");
         });
-        await t.Do("olga", s => s.Expect(Id("ra"), "Cctv.Password", null, null));   // what she may not read is nothing for her
+        await t.Do("olga", s => s.Expect(Id("ra"), "Cctv.Password", null, null));   // what she may not read holds nothing for her
         await t.Do("tom", s => s.Put(Id("ra"), Core.Tags, "E", new Tag("x")));
-        await t.Do("tom", s => s.Expect(Id("ra"), "Strom.Tags", "E", """{"value": "x"}"""));   // as it is written again
+        await t.Do("tom", s => s.Expect(Id("ra"), "Strom.Tags", "E", """{"value": "x"}"""));   // as it is serialized again
 
         foreach (var notSo in new Action<Scope>[]
         {

@@ -7,7 +7,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>Passwords (L1), signing in (L2), tokens (L3, and L4 as far as the kernel keeps the key) and records (L7).</summary>
+/// <summary>Passwords (L1), signing in (L2), tokens (L3, and L4 as far as the kernel holds the key) and records (L7).</summary>
 [TestClass]
 public sealed class SignInTests
 {
@@ -35,7 +35,7 @@ public sealed class SignInTests
         foreach (var hash in hashes)
             IsHashOf(Another, hash);
         Assert.HasCount(4, hashes.Select(h => h.Split('$')[2]).Distinct(), "a new salt each time, for the same password");
-        Assert.IsFalse(t.Store.Facts.Concat(saved.SelectMany(c => c.Written)).Any(f => f.Json?.Contains(Another) == true), "the password is kept nowhere");
+        Assert.IsFalse(t.Store.Facts.Concat(saved.SelectMany(c => c.Written)).Any(f => f.Json?.Contains(Another) == true), "the password is stored nowhere");
         Assert.IsTrue(saved.All(c => c.Secrets.SetEquals([Core.Password.Name]) && c.Before.Count == 0), "the store is told that it is a secret, and not given what was before");
     }
 
@@ -238,7 +238,7 @@ public sealed class SignInTests
     {
         var t = await StartAsync();
         var token = (await t.SignInAsync("olga")).Token;
-        while (Base64Url.DecodeFromChars(token)[^1] != 0)   // a token ending in a zero byte, which cut short by a character would read as all but that byte
+        while (Base64Url.DecodeFromChars(token)[^1] != 0)   // a token ending in a zero byte, which, truncated by one character, would decode as all but that byte
         {
             t.Time.Now += TimeSpan.FromSeconds(1);
             token = t.Engine.Renew(token)!.Token;
@@ -253,7 +253,7 @@ public sealed class SignInTests
         foreach (var other in new[] { token[..^1], token + "A", token[..^1] + "!", "", "not a token" })
             Assert.IsNull(t.Engine.AccountOf(other), other);
 
-        var restarted = await t.RestartAsync();   // which makes a key of its own
+        var restarted = await t.RestartAsync();   // which generates a key of its own
         Assert.IsNull(restarted.Engine.AccountOf(token));
         Assert.AreEqual(Id("olga"), t.Engine.AccountOf(token));
     }

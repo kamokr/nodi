@@ -2,11 +2,11 @@ using System.Text.Json;
 
 namespace Strom;
 
-/// <summary>A running server's world, and all that can be done with it. Everything here can be called from any thread.</summary>
+/// <summary>A running server's world, and everything that can be done with it. Everything here can be called from any thread.</summary>
 public sealed partial class Engine
 {
     private readonly Lock _lock = new();                       // for what is below, and never held for long
-    private readonly Dictionary<Uuid, Access> _access = [];    // of the accounts that were asked about, as long as it is what the facts say
+    private readonly Dictionary<Uuid, Access> _access = [];    // for the accounts that were asked about, while it matches the facts
     private readonly Dependents<Uuid> _accessReads = new();
     private readonly Dependents<(Uuid Node, Rule Rule)> _ruleReads = new();
     private readonly Logged?[] _log;
@@ -30,7 +30,7 @@ public sealed partial class Engine
     /// <summary>The number of the last commit.</summary>
     public long Sequence => _world.Sequence;
 
-    /// <summary>The server's clock, by which tokens expire (L3), and by which components outside the kernel keep their times.</summary>
+    /// <summary>The server's clock, by which tokens expire (L3), and which components outside the kernel use for their times.</summary>
     public TimeProvider Time { get; }
 
     // ---- reading ----
@@ -50,7 +50,7 @@ public sealed partial class Engine
         return TryLook(id, out var world, out var access) ? (world, access) : throw new Refused(Refusals.Disabled());
     }
 
-    /// <returns>False: it is no account, or disabled or deleted, and sees nothing.</returns>
+    /// <returns>False: it is not an account, or it is disabled or deleted, and sees nothing.</returns>
     internal bool TryLook(Uuid account, out World world, out Access access)
     {
         lock (_lock)
@@ -71,10 +71,10 @@ public sealed partial class Engine
     // ---- writing ----
 
     /// <param name="account">Null: for the server itself.</param>
-    /// <param name="asServer">For the account, but seeing everything and without needing permissions. Still no one writes what can do more than they can (A3).</param>
+    /// <param name="asServer">For the account, but seeing everything and without needing permissions. Even so, no account writes what can do more than it can (A3).</param>
     public Scope Begin(Uuid? account = null, bool asServer = false) => new(this, account, asServer);
 
-    /// <summary>Does the work in a scope and commits it. If something it was based on has changed meanwhile, it does the work again, up to four times. For work that only reads and writes nodes.</summary>
+    /// <summary>Does the work in a scope and commits it. If something it was based on has changed in the meantime, it repeats the work, up to four times. For work that only reads and writes nodes.</summary>
     /// <returns>The number of the commit.</returns>
     public async Task<long> DoAsync(Action<Scope> work, Uuid? account = null, CancellationToken cancelled = default)
     {
@@ -95,13 +95,13 @@ public sealed partial class Engine
     // ---- following ----
 
     /// <summary>A follower of the account's whole view (D1).</summary>
-    /// <param name="account">Null: for the server, which is sent the whole world, secrets included.</param>
+    /// <param name="account">Null: for the server, whose follower delivers the whole world, including secrets.</param>
     public Follower Follow(Uuid? account) => new(this, account);
 
     /// <summary>Completed by the next commit.</summary>
     internal Task NextCommit => Volatile.Read(ref _next).Task;
 
-    /// <summary>What the commits after one have done. Null: it is too long ago to tell.</summary>
+    /// <summary>What the commits after a given one have done. Null: that commit is too far back to tell.</summary>
     internal IReadOnlyList<Logged>? LogBetween(World before, World after)
     {
         lock (_lock)

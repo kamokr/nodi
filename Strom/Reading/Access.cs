@@ -12,7 +12,7 @@ internal sealed class HeldPermissions(IReadOnlySet<string> names)
 
     public bool Holds(string name) => names.Contains(name) || names.Contains(Permission.All);
 
-    /// <summary>Whether it does something on a node of the type, or on one that may be under it (V2).</summary>
+    /// <summary>Whether it does something on a node of the type, or on a node that may be under it (V2).</summary>
     public bool DoesSomethingOn(Members type)
     {
         lock (_doesSomething)
@@ -29,9 +29,9 @@ internal sealed class Access : IEquatable<Access>
 {
     private readonly Dictionary<Uuid, HashSet<string>> _granted = [];        // on the node itself
     private readonly Dictionary<Uuid, HeldPermissions> _held = [];           // for the same nodes, with what is granted above them
-    private readonly HashSet<Uuid> _way = [];                                // above what the account sees, so that it can be shown the way there
+    private readonly HashSet<Uuid> _way = [];                                // the nodes above what the account sees, so that it can be shown the path to it
 
-    /// <param name="ever">With what has no effect now, but may have one again: roles that are not there (A3).</param>
+    /// <param name="ever">Including what has no effect now but may have one again: roles that are not there (A3).</param>
     public Access(Reader server, Uuid account, bool ever = false)
     {
         var grants = GrantsOf(server, account, ever).Append(new Grant(account, Permission.Self.Closure)).ToList();
@@ -50,7 +50,7 @@ internal sealed class Access : IEquatable<Access>
     /// <summary>What is held on a node: what is granted on it and above it.</summary>
     public HeldPermissions On(World world, Uuid id)
     {
-        for (var level = 0; level <= Bounds.Depth + 1; level++)   // one that a commit would create too deep is judged as it becomes, and is refused for that
+        for (var level = 0; level <= Bounds.Depth + 1; level++)   // a node that a commit would create too deep is judged as it would become, and is refused for that
         {
             if (_held.TryGetValue(id, out var held))
                 return held;
@@ -64,7 +64,7 @@ internal sealed class Access : IEquatable<Access>
     /// <summary>V2, for a node that exists.</summary>
     public bool Sees(Reader reader, Uuid id) => _way.Contains(id) || (reader.MembersOf(id) is { } type && On(reader.World, id).DoesSomethingOn(type));
 
-    /// <summary>A3: whether it holds all that a role or an account could ever do.</summary>
+    /// <summary>A3: whether it holds everything that a role or an account could ever do.</summary>
     public bool HoldsAllOf(Reader server, Uuid principal)
         => GrantsOf(server, principal, ever: true).All(g => On(server.World, g.Node) is var held && g.Permissions.All(held.Holds));
 

@@ -11,7 +11,7 @@ public sealed class Writes
     public int Count => _writes.Count;
 
     /// <summary>Creates a node (N1).</summary>
-    /// <param name="values">What it is given. A property left out gets its initial value.</param>
+    /// <param name="values">The values it is given. A property left out gets its initial value.</param>
     /// <param name="id">The id of the new node. Null: a new random one.</param>
     /// <returns>The id of the new node.</returns>
     public Uuid Create(NodeType type, Uuid parent, Action<Values>? values = null, Uuid? id = null)
@@ -47,7 +47,7 @@ public sealed class Writes
 
     public void Put<T>(Uuid node, Map<T> map, string key, T value) => PutJson(node, map, key, Wire.Json(value), null, null);
 
-    /// <summary>Puts a node in a list: at the end, or before or after a node that the list names. A node that the list names already is moved.</summary>
+    /// <summary>Puts a node in a list: at the end, or before or after a node that the list contains. A node that the list already contains is moved.</summary>
     public void Put(Uuid node, Refs list, Uuid target, Uuid? before = null, Uuid? after = null) => PutJson(node, list, target.ToString(), null, before, after);
 
     public void Put<T>(Uuid node, Refs<T> list, Uuid target, T value) => PutJson(node, list, target.ToString(), Wire.Json(value), null, null);
@@ -61,14 +61,14 @@ public sealed class Writes
     /// <summary>Deletes a node and everything under it (N4).</summary>
     public void Delete(Uuid node) => Add("delete", w => w.WriteString("node", node.ToString()));
 
-    /// <summary>Refuses the commit unless the property holds what the user saw: of a secret, only whether there is one.</summary>
+    /// <summary>Refuses the commit unless the property holds what the user saw: for a secret, only whether there is one.</summary>
     public void Expect<T>(Uuid node, Property<T> property, T? seen) => ExpectJson(node, property, null, seen is null ? null : Wire.Json(seen));
 
     public void Expect(Uuid node, Ref reference, Uuid? seen) => ExpectJson(node, reference, null, seen is { IsEmpty: false } id ? Wire.Json(id.ToString()) : null);
 
     public void Expect<T>(Uuid node, Map<T> map, string key, T? seen) => ExpectJson(node, map, key, seen is null ? null : Wire.Json(seen));
 
-    /// <summary>Refuses the commit unless the list names the node, or does not, as the user saw. The order is not compared.</summary>
+    /// <summary>Refuses the commit unless the list contains the node, or does not, as the user saw. The order is not compared.</summary>
     public void Expect(Uuid node, Refs list, Uuid target, bool named) => ExpectJson(node, list, target.ToString(), named ? "true" : "false");
 
     public void Expect<T>(Uuid node, Refs<T> list, Uuid target, T? seen) => ExpectJson(node, list, target.ToString(), seen is null ? null : Wire.Json(seen));

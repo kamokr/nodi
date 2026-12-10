@@ -1,9 +1,9 @@
 namespace Strom;
 
-/// <summary>A tag of a node, by its name: <c>Entrance</c> is <c>Main door</c>.</summary>
+/// <summary>A tag of a node, keyed by its name: the tag <c>Entrance</c> has the value <c>Main door</c>.</summary>
 public sealed record Tag(string? Value, string? Description = null);
 
-/// <summary>What Strom itself declares. It is like what any module declares, but for what <see cref="Access"/> computes from roles and accounts.</summary>
+/// <summary>The declarations of Strom itself. They are like those of any module, except for what <see cref="Access"/> computes from roles and accounts.</summary>
 public static class Core
 {
     /// <summary>The same on every server.</summary>
@@ -13,7 +13,7 @@ public static class Core
 
     public static readonly Permission ManageAmbits = new("Strom.ManageAmbits");
 
-    /// <summary>Roles and accounts, without changing them.</summary>
+    /// <summary>Reads roles and accounts, but does not change them.</summary>
     public static readonly Permission SeeAccess = new("Strom.SeeAccess");
 
     public static readonly Permission ManageRoles = new("Strom.ManageRoles", SeeAccess);
@@ -32,7 +32,7 @@ public static class Core
     public static readonly Map<bool> Permissions = new("Strom.Permissions") { Choices = [true] };
 
     public static readonly Property<string> Login = new("Strom.Login") { Required = true };
-    /// <summary>A hash of the account's password (sign-in's L1), which the server writes, and actions as the server.</summary>
+    /// <summary>A hash of the account's password (Sign-in's L1). Only the server writes it, through actions that run as the server.</summary>
     public static readonly Property<Secret> Password = new("Strom.Password") { Write = Permission.Nobody };
     public static readonly Property<bool> Enabled = new("Strom.Enabled") { Initial = true };
     public static readonly Refs Roles = new("Strom.Roles") { To = () => [Role!] };
@@ -42,16 +42,16 @@ public static class Core
     public static readonly Property<Secret> CurrentPassword = new("Strom.CurrentPassword") { Required = true };
     public static readonly Property<Secret> NewPassword = new("Strom.NewPassword") { Required = true };
 
-    /// <summary>As the server, since no account writes <see cref="Password"/>. A3 binds it.</summary>
+    /// <summary>Runs as the server, because no account writes <see cref="Password"/>. A3 still applies to it.</summary>
     public static readonly NodeAction SetPassword = new("Strom.SetPassword", ManageAccounts) { Arguments = [NewPassword], AsServer = true };
 
-    /// <summary>Everyone's own, given the current password.</summary>
+    /// <summary>Each account invokes it on itself, with its current password.</summary>
     public static readonly NodeAction ChangePassword = new("Strom.ChangePassword", Permission.Self) { Arguments = [CurrentPassword, NewPassword], AsServer = true };
 
     // ---- rules ----
 
-    /// <summary>Sign-in ignores capitals, so <c>Admin</c> must not be another account than <c>admin</c>.</summary>
-    public static readonly Rule LoginWithoutCapitals = new("Strom.LoginWithoutCapitals", "has a login without capitals",
+    /// <summary>Sign-in converts the login to lower case, so <c>Admin</c> and <c>admin</c> cannot be different accounts.</summary>
+    public static readonly Rule LoginWithoutCapitals = new("Strom.LoginWithoutCapitals", "has a login in lower case",
         n => n.Get(Login) is { } login && login != login.ToLowerInvariant() ? 1 : 0);
 
     public static readonly Rule OwnLogin = new("Strom.OwnLogin", "has a login that no other account has",

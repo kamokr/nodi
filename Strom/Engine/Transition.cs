@@ -1,6 +1,6 @@
 namespace Strom;
 
-/// <summary>What writes make of a world: the next one, the cells that say something else there, and the nodes that came or went.</summary>
+/// <summary>What writes make of a world: the next world, the cells that hold something different in it, and the nodes that were created or deleted.</summary>
 internal sealed class Transition
 {
     private readonly Schema _schema;
@@ -30,14 +30,14 @@ internal sealed class Transition
     public List<Uuid> Came { get; } = [];
     public List<Uuid> Went { get; } = [];
 
-    /// <summary>The nodes that can look different to someone who may do the same as before: those that were written, those that came or went, and those that name these.</summary>
+    /// <summary>The nodes that can look different to a reader whose permissions have not changed: those that were written, those that were created or deleted, and those that refer to these.</summary>
     public IReadOnlyCollection<Uuid> Touched()
         => Written.Select(c => c.Node).Concat(Came).Concat(Went).Concat(Came.Concat(Went).SelectMany(id => _schema.References.SelectMany(r => Having(r, id)))).ToHashSet();
 
-    /// <summary>Those that hold it before or after.</summary>
+    /// <summary>The nodes that hold the value before or after.</summary>
     public IEnumerable<Uuid> Having(string property, Key value) => Before.Having(property, value).Union(After.Having(property, value));
 
-    /// <summary>It begins with the nodes of which something was written that they cannot be without, and goes on with those that cannot be without these.</summary>
+    /// <summary>It begins with the nodes whose essential references were written, and continues with those that cannot exist without these.</summary>
     private void FindWhoCameAndWent()
     {
         var next = new Queue<Uuid>(Written.Where(c => c.Property is EveryNode.Type or EveryNode.Parent || _schema.Essentials.Contains(c.Property)).Select(c => c.Node));

@@ -99,15 +99,15 @@ public sealed class LimitTests
         Assert.AreEqual("cancelled Strom.Cancelled", (await boss.AnswerAsync(3)).Refusal());
         await boss.SendAsync(Username(6, "rb"));
         await boss.AskAsync(Signing.Ping(7));
-        Assert.IsFalse(boss.Answered(6), "a cancelled request leaves its room to others");
+        Assert.IsFalse(boss.Answered(6), "a cancelled request frees its place for others");
 
         await boss.AskAsync(Cancel(8, 1));
         Assert.AreEqual("cancelled Strom.Cancelled", (await boss.AnswerAsync(1)).Refusal());
-        Assert.IsTrue((await boss.AnswerAsync(6)).TryGetProperty("sequence", out _), "6 ran in the place of 1");
+        Assert.IsTrue((await boss.AnswerAsync(6)).TryGetProperty("sequence", out _), "6 ran in place of 1");
         await boss.SendAsync(Echo.Request(9, "wait"));   // runs, beside 2
         await boss.SendAsync(Username(10, "ra"));
         await boss.AskAsync(Signing.Ping(11));
-        Assert.IsFalse(boss.Answered(10), "a request that ran leaves its room to others");
+        Assert.IsFalse(boss.Answered(10), "a request that ran frees its place for others");
 
         await boss.AskAsync(Cancel(12, 2));
         Assert.IsTrue((await boss.AnswerAsync(10)).TryGetProperty("sequence", out _));
@@ -143,7 +143,7 @@ public sealed class LimitTests
             var read = await boss.ClosedAsync();
             Assert.AreEqual(WebSocketCloseStatus.PolicyViolation, boss.CloseStatus);
             Assert.IsLessThan(sent, read.Count, "the answers that waited are dropped");
-            Assert.IsFalse(read.Any(m => m.Refusal() == "cancelled Strom.Cancelled"), "an answer that came after the decision: of a request that waited, and was cancelled by it");
+            Assert.IsFalse(read.Any(m => m.Refusal() == "cancelled Strom.Cancelled"), "an answer that arrived after the decision: of a request that waited, and was cancelled by it");
             Console.WriteLine($"{sent} sent, {read.Count} read");
         }
         await ProtocolTests.WaitAsync(() => host.Gateway.Connections == 0);
@@ -157,7 +157,7 @@ public sealed class LimitTests
         }
         test.Time.Now += TimeSpan.FromSeconds(9);
         await Task.Delay(200);
-        Assert.AreEqual(1, host.Gateway.Connections, "aborted before its time");
+        Assert.AreEqual(1, host.Gateway.Connections, "aborted too early");
         test.Time.Now += TimeSpan.FromSeconds(1);
         await ProtocolTests.WaitAsync(() => host.Gateway.Connections == 0);
     }

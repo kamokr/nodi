@@ -43,7 +43,7 @@ public abstract record Valued<T> : Property
         if (Pattern is { } pattern)
         {
             var regex = RegexOf(pattern);
-            yield return Each("Strom.Pattern", $"{Name} looks like {pattern}.", v => v is string text && regex.IsMatch(text));
+            yield return Each("Strom.Pattern", $"{Name} matches {pattern}.", v => v is string text && regex.IsMatch(text));
         }
         if (Choices is { } choices)
         {
@@ -57,7 +57,7 @@ public abstract record Valued<T> : Property
     internal override IEnumerable<string> Problems()
     {
         if (!ValueTypes.IsValue(typeof(T)))
-            yield return $"{typeof(T).Name} is no type of value";
+            yield return $"{typeof(T).Name} is not a type of value";
         if ((_hasMin || _hasMax) && !ValueTypes.IsOrdered(typeof(T)))
             yield return $"Min and Max are for numbers, dates, times and durations, not for {typeof(T).Name}";
         if (MaxLength is not null && !ValueTypes.HasLength(typeof(T)))
@@ -65,7 +65,7 @@ public abstract record Valued<T> : Property
         if (Pattern is not null && typeof(T) != typeof(string))
             yield return $"Pattern is for strings, not for {typeof(T).Name}";
         else if (Pattern is { } pattern && !IsRegex(pattern))
-            yield return $"{pattern} is no pattern";
+            yield return $"{pattern} is not a valid pattern";
     }
 
     /// <summary>A value as a cell holds it, or <see cref="Why.Invalid"/> (W10).</summary>
@@ -85,15 +85,15 @@ public abstract record Valued<T> : Property
         return ReadBack(json) ?? throw new Refused(Refusals.WouldChange(this));
     }
 
-    /// <summary>W9: JSON from outside, read strictly as the declared type and written again, or <see cref="Why.Invalid"/>.</summary>
+    /// <summary>W9: JSON from outside the server, deserialized strictly as the declared type and serialized again, or <see cref="Why.Invalid"/>.</summary>
     internal override Held ReadStrictly(string json) => StromJson.TryRead<T>(json, StromJson.Strict, out var value) ? Hold(value) : throw new Refused(Refusals.NoValue(this));
 
     internal override Held? SeenStrictly(string json) => StromJson.TryRead<T>(json, StromJson.Strict, out var value) ? Seen(value) : throw new Refused(Refusals.NoValue(this));
 
-    /// <summary>What a person saw, to compare with what a cell holds: of a secret, only that there is one. Null: nothing.</summary>
+    /// <summary>What a person saw, to compare with what a cell holds: for a secret, only that there is one. Null: nothing.</summary>
     internal Held? Seen(T? seen) => seen switch { null => null, Secret { IsWithheld: true } => Held.Withheld, _ => Hold(seen) };
 
-    /// <summary>W8: a kept value as the JSON written for what it reads as now. What the type cannot read stays as it is.</summary>
+    /// <summary>W8: a stored value, as the JSON serialized from what it deserializes to now. JSON that the type cannot deserialize stays as it is.</summary>
     internal override Held AsWrittenNow(Held held)
     {
         if (held.Json is not { } json || !held.TryRead<T>(out var value))
@@ -103,14 +103,14 @@ public abstract record Valued<T> : Property
             var now = Json(value);
             return now == json ? held : ReadBack(now) ?? held;
         }
-        catch (Exception)   // what was read can be written, but the type's own code may throw anything
+        catch (Exception)   // what was deserialized can be serialized, but the type's own code may throw anything
         {
             return held;
         }
     }
 
-    /// <summary>W10: what JSON that Strom wrote reads back as, if it is written as the same JSON again; else null.
-    /// .NET writes half of a surrogate pair as U+FFFD, for one, so that the string reads back as another.</summary>
+    /// <summary>W10: the value that JSON serialized by Strom deserializes to, if it serializes to the same JSON again; otherwise null.
+    /// For example, .NET serializes an unpaired surrogate as U+FFFD, so that the string reads back as a different one.</summary>
     private Held? ReadBack(string json)
     {
         if (!StromJson.TryRead<T>(json, StromJson.Options, out var value))
@@ -162,7 +162,7 @@ public sealed record Property<T> : Valued<T>
 
     public Property(string name) : base(name) { }
 
-    /// <summary>What it holds if nothing was ever written. Of this and <see cref="InitialFrom"/>, the one that is set last counts.</summary>
+    /// <summary>What it holds if nothing was ever written. Of this and <see cref="InitialFrom"/>, the one set last applies.</summary>
     public T? Initial { get; init { field = value; _initial = _ => value; } }
 
     /// <summary>The same, computed from the node. If it throws, there is none.</summary>

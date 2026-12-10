@@ -51,17 +51,17 @@ internal sealed class Connection
     // the end (G11)
     private volatile bool _closed;
     private WebSocketCloseStatus _code;
-    private bool _dropping;   // closed for 1008: no answer is sent any more
+    private bool _dropping;   // closed with 1008: no more answers are sent
     private bool _lost;       // nothing is sent any more
-    private readonly TaskCompletionSource _received = NewSignal();   // the client's close frame came, or reading ended
+    private readonly TaskCompletionSource _received = NewSignal();   // the client's close frame arrived, or reading ended
     private readonly TaskCompletionSource _ended = NewSignal();
 
     public Connection(Gateway gateway, WebSocket socket, IPAddress address) => (_gateway, _socket, Address) = (gateway, socket, address);
 
-    /// <summary>The client's (G2).</summary>
+    /// <summary>The client's IP address (G2).</summary>
     public IPAddress Address { get; }
 
-    /// <summary>The account for which the connection acts, from its <c>hello</c> on.</summary>
+    /// <summary>The account for which the connection acts, from its <c>hello</c> onwards.</summary>
     public Uuid Account
     {
         get { lock (_lock) return _account; }
@@ -136,7 +136,7 @@ internal sealed class Connection
                 if (received.MessageType == WebSocketMessageType.Close)
                 {
                     if (!_closed)
-                        Lose();   // the client went away first: as when the connection is lost
+                        Lose();   // the client disconnected first: the same as a lost connection
                     return;
                 }
                 if (tooLarge)
@@ -158,7 +158,7 @@ internal sealed class Connection
             else
                 Handle(buffer.WrittenMemory, Time.GetUtcNow());
             if (buffer.Capacity > 1 << 20)
-                buffer = new ArrayBufferWriter<byte>(4096);   // a large message does not keep its room
+                buffer = new ArrayBufferWriter<byte>(4096);   // the buffer of a large message is not retained
         }
     }
 
@@ -179,7 +179,7 @@ internal sealed class Connection
             var root = document.RootElement;
             if (!Requests.TryGetId(root, out var id) || IsUnanswered(id))
             {
-                Close(Codes.Malformed);   // its answer could not be told apart from another
+                Close(Codes.Malformed);   // its answer could not be distinguished from another
                 return;
             }
             Op op;
@@ -198,13 +198,13 @@ internal sealed class Connection
             switch (op)
             {
                 case HelloRequest when hasHello:
-                    Answer(new(Messages.Refusal(id, Trouble.Malformed("The connection has had its hello."))));
+                    Answer(new(Messages.Refusal(id, Trouble.Malformed("The connection has already sent hello."))));
                     break;
                 case HelloRequest hello:
                     Hello(id, hello);
                     break;
                 case not HelloRequest when !hasHello:
-                    Answer(new(Messages.Refusal(id, Trouble.Malformed("The connection needs a hello first."))));
+                    Answer(new(Messages.Refusal(id, Trouble.Malformed("The connection must send hello first."))));
                     break;
                 case PingRequest:
                     Answer(new(Messages.Answer(id)));
@@ -234,7 +234,7 @@ internal sealed class Connection
     {
         if (hello.Protocol != Gateway.Protocol && (hello.Protocol != Gateway.Protocol - 1 || hello.Protocol < 1))
         {
-            Answer(new(Messages.Refusal(id, Trouble.Malformed(Gateway.Protocol > 1 ? $"The Gateway speaks protocols {Gateway.Protocol - 1} and {Gateway.Protocol}." : $"The Gateway speaks protocol {Gateway.Protocol}."))));
+            Answer(new(Messages.Refusal(id, Trouble.Malformed(Gateway.Protocol > 1 ? $"The Gateway supports protocols {Gateway.Protocol - 1} and {Gateway.Protocol}." : $"The Gateway supports protocol {Gateway.Protocol}."))));
             Close(Codes.Malformed);
             return;
         }
@@ -361,7 +361,7 @@ internal sealed class Connection
         Sent(tooMuch);
     }
 
-    /// <summary>Runs the request, and then those that wait, in their order.</summary>
+    /// <summary>Runs the request, and then the waiting requests, in their order.</summary>
     private async Task RunAsync(Request request)
     {
         while (true)
@@ -463,7 +463,7 @@ internal sealed class Connection
             Record(request, null, Trouble.Failed);
             return Refused(Trouble.Failed);
         }
-        catch (Exception e) when (request.Record is not null)   // the store did not keep the commit
+        catch (Exception e) when (request.Record is not null)   // storing the commit failed
         {
             Settings.OnFault?.Invoke($"request {id}", e);
             Record(request, null, Trouble.Failed);
@@ -535,7 +535,7 @@ internal sealed class Connection
     }
 
     /// <summary>Under the lock.</summary>
-    /// <returns>Whether more answers wait to be sent than G10 allows.</returns>
+    /// <returns>Whether more answers are waiting to be sent than G10 allows.</returns>
     private bool Enqueue(Outgoing answer)
     {
         if (_lost || _dropping)
@@ -606,8 +606,8 @@ internal sealed class Connection
     // ---- the end (G11) ----
 
     /// <summary>
-    /// Closes the connection with a code. The requests that wait are cancelled, and so are those that run, where their commits
-    /// have not started. The answers of all are sent before the close frame. A connection that has not closed in time is aborted.
+    /// Closes the connection with a code. Waiting requests are cancelled, and so are running requests whose commits have not
+    /// started. The answers to all of them are sent before the close frame. A connection that has not closed in time is aborted.
     /// </summary>
     public void Close(WebSocketCloseStatus code)
     {
@@ -617,7 +617,7 @@ internal sealed class Connection
             if (_closed || _lost)
                 return;
             (_closed, _code) = (true, code);
-            _ = AbortLateAsync();   // its time runs from now on, as soon as the connection is known to close
+            _ = AbortLateAsync();   // its timeout starts now, as soon as the connection is known to be closing
             if (code == Codes.TooMuchUnsent)
             {
                 _dropping = true;   // the client reads none of them
@@ -645,7 +645,7 @@ internal sealed class Connection
             _socket.Abort();
     }
 
-    /// <summary>The connection is gone: the requests that wait are dropped, and those that run are cancelled where their commits have not started. Nothing more is sent.</summary>
+    /// <summary>The connection is lost: waiting requests are dropped, and running requests whose commits have not started are cancelled. Nothing more is sent.</summary>
     private void Lose()
     {
         List<Request> running;
@@ -671,8 +671,8 @@ internal sealed class Connection
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>A request that runs or waits.</summary>
-    /// <param name="arrival">Its place in the order in which requests arrived.</param>
+    /// <summary>A running or waiting request.</summary>
+    /// <param name="arrival">Its position in the order in which requests arrived.</param>
     /// <param name="record">What a record holds of it, if it is a write or an invocation: of one that committed or whose handler ran, and of any other.</param>
     private sealed class Request(long id, Op op, int size, DateTimeOffset arrived, long arrival, (string?, string?)? record)
     {

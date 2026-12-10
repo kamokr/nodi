@@ -3,7 +3,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>What is taken out is gone for good: what a delete takes out with the node (N4), and what a module that is not loaded has left, which no one sees (N6).</summary>
+/// <summary>What is removed is removed permanently: what a delete removes with the node (N4), and what a module that is not loaded has left, which no one sees (N6).</summary>
 [TestClass]
 public sealed class TakingOutTests
 {
@@ -19,7 +19,7 @@ public sealed class TakingOutTests
             s.Create(Bookmark, Id("B"), v => v.Set(Core.Name, "x").Set(Of, Id("a1")), Id("bm"));
             s.Create(Group, Id("B"), v => v.Set(Core.Name, "x").Put(Channels, Id("a1")).Put(Channels, Id("b1")), Id("gb"));
             s.Create(pointer, Id("B"), v => v.Set(Core.Name, "x").Set(to, Id("a2")), Id("p"));
-            s.Create(holder, Id("B"), v => v.Set(Core.Name, "x").Set(to, Id("a2")), Id("h"));   // the same property, which only the holder cannot be without
+            s.Create(holder, Id("B"), v => v.Set(Core.Name, "x").Set(to, Id("a2")), Id("h"));   // the same property, which only the holder cannot exist without
         });
         await t.Do(null, s => s.Delete(Id("ra")));
 
@@ -44,7 +44,7 @@ public sealed class TakingOutTests
         var t = await StartAsync();
         var s = t.Begin();
         s.Delete(Id("ra"));
-        Assert.IsNull(s.Find(Id("a1")));   // for the scope, it is gone at once
+        Assert.IsNull(s.Find(Id("a1")));   // in the scope, it is not there from now on
         await t.Do(null, o => { o.Create(Channel, Id("ra"), v => v.Set(Core.Name, "new"), Id("a3")); o.Put(Id("ga"), Channels, Id("a3")); });
         await s.CommitAsync();
         Assert.IsNull(t.Read().World.Find(Id("a3")));

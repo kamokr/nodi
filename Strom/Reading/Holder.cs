@@ -7,22 +7,22 @@ public abstract class Holder
 {
     internal Holder() { }
 
-    /// <summary>Whether it holds a value, an element or a reference, as far as whoever reads is concerned.</summary>
+    /// <summary>Whether it holds a value, an element or a reference, as far as the reader is concerned.</summary>
     public bool Has(Property property) => property.HasElements ? ElementsOf(property).Any() : HeldIn(property) is not null;
 
-    /// <returns>Null if there is none, or none for whoever reads. Of a number, <c>bool</c> and the like: its default, so ask <see cref="Has"/> where that matters.</returns>
+    /// <returns>Null if there is none, or none for the reader. For a number, <c>bool</c> and the like: its default, so call <see cref="Has"/> where that matters.</returns>
     public T? Get<T>(Property<T> property) => TryGet(property, out var value) ? value : default;
 
     public IReadOnlyDictionary<string, T> Get<T>(Map<T> map) => ElementsOf(map).ToDictionary(e => e.Key.Text!, e => e.Value.TryRead<T>(out var value) ? value : default!, StringComparer.Ordinal);
 
     public Uuid? Get(Ref reference) => HeldIn(reference)?.Target;
 
-    /// <returns>The nodes it names, in their order.</returns>
+    /// <returns>The nodes it refers to, in their order.</returns>
     public IReadOnlyList<Uuid> Get(Refs list) => [.. InOrder(list).Select(e => e.Key.Node)];
 
     public IReadOnlyDictionary<Uuid, T> Get<T>(Refs<T> list) => ElementsOf(list).ToDictionary(e => e.Key.Node, e => e.Value.TryRead<T>(out var value) ? value : default!);
 
-    /// <summary>The same as nodes. A client's copy has only those it follows.</summary>
+    /// <summary>The same as nodes. A node that is not there for the reader is left out.</summary>
     public Node? Target(Ref reference) => Get(reference) is { } target ? Named(target) : null;
 
     public IEnumerable<Node> Targets(Refs list) => Get(list).Select(Named).OfType<Node>();
@@ -39,7 +39,7 @@ public abstract class Holder
 
     internal IOrderedEnumerable<KeyValuePair<Key, Held>> InOrder(Refs list) => ElementsOf(list).OrderBy(e => e.Value.Json, StringComparer.Ordinal).ThenBy(e => e.Key);
 
-    /// <summary>What a property with one cell holds, as whoever reads may know it.</summary>
+    /// <summary>What a property with one cell holds, as far as the reader is allowed to know it.</summary>
     internal abstract Held? HeldIn(Property property);
 
     /// <summary>The same for a property with several.</summary>

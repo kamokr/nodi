@@ -1,8 +1,8 @@
 namespace Strom;
 
 /// <summary>
-/// What puts the elements of a <see cref="Refs"/> in order: strings, compared character by character. There is always another
-/// one between two, as none ends in the lowest digit.
+/// What orders the elements of a <see cref="Refs"/>: strings, compared character by character. There is always another rank
+/// between two, because none ends in the lowest digit.
 /// </summary>
 internal static class Rank
 {
@@ -10,9 +10,9 @@ internal static class Rank
     private const int HeadLength = 6;
     private const long Heads = 56_800_235_584, Step = 238_328;   // 62^6, 62^3: a list grows by 100 000 elements at either end before its ranks get longer
 
-    /// <summary>A rank for a node in a place. It ends with something of the node's id, so that two who put different nodes in one place give them different ranks.</summary>
-    /// <param name="after">The rank before the place. Null: there is none.</param>
-    /// <param name="before">The rank behind it, which is greater. Null: there is none.</param>
+    /// <summary>A rank for a node at a position. It ends with part of the node's id, so that two writers who put different nodes at the same position give them different ranks.</summary>
+    /// <param name="after">The rank before the position. Null: there is none.</param>
+    /// <param name="before">The rank after it, which is greater. Null: there is none.</param>
     public static string For(Uuid target, string? after, string? before) => (after, before) switch
     {
         (null, null) => Head(Heads / 2),
@@ -21,7 +21,7 @@ internal static class Rank
         _ => Between(after, before),
     } + EndOf(target);
 
-    /// <summary>The start of all that is between the two, whatever follows it.</summary>
+    /// <summary>The prefix of every rank between the two, whatever follows it.</summary>
     internal static string Between(string? after, string? before)
     {
         var rank = "";

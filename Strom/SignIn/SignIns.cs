@@ -16,10 +16,10 @@ internal sealed class SignIns
     private readonly Engine _engine;
     private readonly SignInSettings _settings;
     private readonly byte[] _key;
-    private readonly string _dummy;     // hashed where there is no hash, so that it takes as long
+    private readonly string _dummy;     // hashed when there is no hash, so that the attempt takes as long
     private readonly TimeSpan _waited;  // by the last of those who wait
 
-    /// <summary>Makes the dummy hash, so that no attempt makes it, and times it.</summary>
+    /// <summary>Generates the dummy hash, so that no attempt has to, and measures how long hashing takes.</summary>
     public SignIns(Engine engine, SignInSettings settings)
     {
         (_engine, _settings, Hashing) = (engine, settings, new Hashing(settings.Hashing));
@@ -54,7 +54,7 @@ internal sealed class SignIns
         {
             Counts.Failed(attempt, now);
             Record(outcome);
-            throw new Refused(Why.Forbidden, "Strom.NotSignedIn", "That login and password do not sign in.");
+            throw new Refused(Why.Forbidden, "Strom.NotSignedIn", "Signing in with this login and password failed.");
         }
         Counts.Succeeded(attempt, now);
         Record(outcome);
@@ -138,7 +138,7 @@ internal sealed class SignIns
         if (!await Hashing.Run(() => Passwords.Matches(hash, current), first: true).ConfigureAwait(false))
         {
             Counts.ChangeFailed(account, now);
-            throw new Refused(Why.Forbidden, "Strom.WrongPassword", "That is not the current password.", account, Core.CurrentPassword);
+            throw new Refused(Why.Forbidden, "Strom.WrongPassword", "This is not the current password.", account, Core.CurrentPassword);
         }
         Counts.ChangeSucceeded(account);
         c.Scope.Set(account, Core.Password, await HashAsync(password).ConfigureAwait(false));
@@ -153,5 +153,5 @@ internal sealed class SignIns
 
     private static Refused Throttled(TimeSpan retryAfter) => new(new Problem(Why.NotNow, "Strom.Throttled", "Too many attempts have failed: try again later."), retryAfter);
 
-    private Refused Busy() => new(new Problem(Why.NotNow, "Strom.Busy", "Too many sign-ins wait: try again later."), _waited);
+    private Refused Busy() => new(new Problem(Why.NotNow, "Strom.Busy", "Too many sign-ins are waiting: try again later."), _waited);
 }

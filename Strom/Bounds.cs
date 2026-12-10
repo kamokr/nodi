@@ -1,17 +1,17 @@
 namespace Strom;
 
-/// <summary>What keeps every commit, every message and every walk up the tree bounded.</summary>
+/// <summary>The limits that keep every commit, every message and every walk up the tree bounded.</summary>
 internal static class Bounds
 {
-    /// <summary>Levels below the root.</summary>
+    /// <summary>The greatest number of levels below the root.</summary>
     public const int Depth = 100;
 
-    /// <summary>Elements of a property, unless it says something else.</summary>
+    /// <summary>The greatest number of elements of a property, unless the property sets its own.</summary>
     public const int Count = 10_000;
 
-    /// <summary>Characters of a key in a map.</summary>
+    /// <summary>The greatest number of characters in a key of a map.</summary>
     public const int KeyLength = 255;
 
-    /// <summary>Bytes of a value's JSON.</summary>
+    /// <summary>The greatest size, in bytes, of a value's JSON text.</summary>
     public const int ValueBytes = 64 * 1024;
 }

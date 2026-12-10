@@ -9,8 +9,8 @@ using Microsoft.AspNetCore.WebSockets;
 namespace Strom;
 
 /// <summary>
-/// The component of the server that clients connect to: it serves the endpoints (G1), keeps the connections (G3 to G12), and
-/// closes those whose tokens are no longer valid. It authorizes nothing itself: the kernel does everything for the
+/// The component of the server that clients connect to: it serves the endpoints (G1), maintains the connections (G3 to G12),
+/// and closes those whose tokens are no longer valid. It authorizes nothing itself: the kernel does all the work for the
 /// connection's account.
 /// </summary>
 public sealed class Gateway : IAsyncDisposable
@@ -18,7 +18,7 @@ public sealed class Gateway : IAsyncDisposable
     /// <summary>The version of the protocol that this Gateway speaks (G3).</summary>
     public const int Protocol = 1;
 
-    /// <summary>Of the body of <c>POST /sign-in</c>.</summary>
+    /// <summary>The maximum size of the body of <c>POST /sign-in</c>, in bytes.</summary>
     public const int MaxSignInBytes = 16 * 1024;
 
     private readonly Lock _lock = new();
@@ -61,7 +61,7 @@ public sealed class Gateway : IAsyncDisposable
         }
     }
 
-    /// <summary>Begins to admit clients.</summary>
+    /// <summary>Starts admitting clients.</summary>
     public void Start()
     {
         lock (_lock)
@@ -73,7 +73,7 @@ public sealed class Gateway : IAsyncDisposable
         _watching = Task.Run(WatchAsync);
     }
 
-    /// <summary>Stops admitting clients, and closes every connection with 1001 after the answers of its requests, which it cancels where their commits have not started (G11).</summary>
+    /// <summary>Stops admitting clients, and closes every connection with 1001 after the answers to its requests, cancelling those whose commits have not started (G11).</summary>
     public async Task StopAsync()
     {
         List<Connection> all;
@@ -122,8 +122,8 @@ public sealed class Gateway : IAsyncDisposable
 
     /// <summary>
     /// Follows the whole world as the server, and checks the tokens of an account's connections when a commit changes its
-    /// <c>Strom.Password</c> or <c>Strom.Enabled</c>, or may have taken it out (G3). It also checks those of each connection that
-    /// is admitted, in case a commit made its token invalid between <c>hello</c> and the admission.
+    /// <c>Strom.Password</c> or <c>Strom.Enabled</c>, or may have deleted it (G3). It also checks the token of each connection
+    /// that is admitted, in case a commit invalidated it between <c>hello</c> and the admission.
     /// </summary>
     private async Task WatchAsync()
     {
@@ -138,7 +138,7 @@ public sealed class Gateway : IAsyncDisposable
                     (accounts, _admitted) = (_admitted, []);
                 if (watcher.Next() is { } change)
                 {
-                    if (change.Gone.Count > 0)   // what goes takes the accounts under it, which the change does not list
+                    if (change.Gone.Count > 0)   // a node that is no longer there takes the accounts under it, which the change does not list
                     {
                         lock (_lock)
                             accounts.UnionWith(_byAccount.Keys);
@@ -185,12 +185,12 @@ public sealed class Gateway : IAsyncDisposable
         var body = await ReadBodyAsync(context.Request, MaxSignInBytes).ConfigureAwait(false);
         if (body is null)
         {
-            await RespondAsync(context, StatusCodes.Status413PayloadTooLarge, Messages.Refusal(null, Trouble.Malformed($"The body takes at most {MaxSignInBytes / 1024} KiB."))).ConfigureAwait(false);
+            await RespondAsync(context, StatusCodes.Status413PayloadTooLarge, Messages.Refusal(null, Trouble.Malformed($"The body is at most {MaxSignInBytes / 1024} KiB."))).ConfigureAwait(false);
             return;
         }
         if (!TryReadSignIn(body, out var login, out var password))
         {
-            await RespondAsync(context, StatusCodes.Status400BadRequest, Messages.Refusal(null, Trouble.Malformed("The body is a JSON object with exactly the strings login and password."))).ConfigureAwait(false);
+            await RespondAsync(context, StatusCodes.Status400BadRequest, Messages.Refusal(null, Trouble.Malformed("The body is a JSON object with exactly two string members, login and password."))).ConfigureAwait(false);
             return;
         }
         try
@@ -278,7 +278,7 @@ public sealed class Gateway : IAsyncDisposable
         for (var i = forwarded.Count - 1; i >= 0; i--)
         {
             if (!TryParse(forwarded[i], out var entry))
-                break;   // not an address: the last one reached stands
+                break;   // not an IP address: the last one reached applies
             address = entry;
             if (!IsTrusted(entry))
                 break;

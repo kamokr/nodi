@@ -3,23 +3,23 @@ using System.Runtime.CompilerServices;
 namespace Strom;
 
 /// <summary>
-/// Tells a client, or a service, what is different in its account's whole view, or for the server in the whole world, whatever
-/// has made the difference: commits, or its account's access (D1). There is no queue: whoever asks less often is told more at
-/// once. It is for one thread at a time.
+/// Computes, for a client or a service, what is different in its account's whole view, or for the server in the whole world,
+/// whatever caused the difference: commits, or a change in its account's access (D1). There is no queue: a caller that asks
+/// less often receives more at once. It is for one thread at a time.
 /// </summary>
 public sealed class Follower
 {
     private readonly Engine _engine;
     private readonly Uuid? _account;
     private bool _hasBegun;
-    private Seen? _sent;   // null: nothing, as the account is disabled
+    private Seen? _sent;   // null: nothing, because the account is disabled
 
     internal Follower(Engine engine, Uuid? account) => (_engine, _account) = (engine, account);
 
-    /// <summary>The commit that the copy has reached with what was sent, also if the last commits made no difference to it.</summary>
+    /// <summary>The commit that the copy has reached with the messages so far, even if the last commits made no difference to it.</summary>
     public long Sequence { get; private set; }
 
-    /// <summary>The messages, each as soon as there is one. The first one is all there is to see. Whoever wants fewer waits before asking for the next.</summary>
+    /// <summary>The messages, each as soon as there is one. The first holds everything there is to see. A caller that wants fewer messages waits before asking for the next.</summary>
     public async IAsyncEnumerable<Change> ReadAllAsync([EnumeratorCancellation] CancellationToken cancelled = default)
     {
         while (true)
@@ -33,7 +33,7 @@ public sealed class Follower
         }
     }
 
-    /// <summary>Completed when there may be another message: by the next commit. Whoever waits for it takes it before asking for <see cref="Next"/>, so that nothing is missed in between.</summary>
+    /// <summary>Completed when there may be another message: by the next commit. A caller that waits for it gets this task before calling <see cref="Next"/>, so that nothing is missed in between.</summary>
     public Task Different => _engine.NextCommit;
 
     /// <summary>The message for now. Null: nothing is different, and it is not the first one.</summary>
@@ -54,7 +54,7 @@ public sealed class Follower
         public World World => Reader.World;
         public bool Has(Uuid id) => Reader.Contains(id);
 
-        /// <summary>All nodes in it, each once: those under the root that whoever reads sees, as everything that is seen is seen with the way to it (V2).</summary>
+        /// <summary>All nodes in it, each once: those under the root that the reader sees, because everything that is seen is seen with the path to it (V2).</summary>
         public IEnumerable<Uuid> All()
         {
             var next = new Stack<Uuid>(Reader.Contains(Core.RootId) ? [Core.RootId] : []);
@@ -112,7 +112,7 @@ public sealed class Follower
             yield return new(gone, null);
     }
 
-    /// <summary>All that a copy has of a node.</summary>
+    /// <summary>Everything that a copy holds of a node.</summary>
     private static IEnumerable<Write> FactsOf(Seen seen, Uuid id, bool withMay) => seen.Reader.Find(id)!.Writes(withMay);
 
     // ---- signals (D2) ----

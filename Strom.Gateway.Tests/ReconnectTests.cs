@@ -4,7 +4,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>G11: connections drop at random moments while requests run, and the clients connect again.</summary>
+/// <summary>G11: connections drop at random moments while requests run, and the clients reconnect.</summary>
 [TestClass]
 public sealed class ReconnectTests
 {
@@ -51,7 +51,7 @@ public sealed class ReconnectTests
 
             foreach (var client in clients)
             {
-                await client.Connection.WriteAsync(_ => { });   // once it is connected again; answered after the copy has reached the last commit (G8)
+                await client.Connection.WriteAsync(_ => { });   // once it has reconnected; answered after the copy has reached the last commit (G8)
                 var (copy, fresh) = (Facts(client.Connection.Copy), Fresh(test.Engine, Id(client.Name)));
                 Assert.IsTrue(copy.SetEquals(fresh), $"{client.Name}, which lost its connection {client.Losses} times: {Difference(copy, fresh)}");
             }

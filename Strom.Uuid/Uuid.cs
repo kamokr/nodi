@@ -44,7 +44,7 @@ public readonly struct Uuid : IEquatable<Uuid>, IComparable<Uuid>, ISpanParsable
 
     public bool IsEmpty => _hi == 0 && _lo == 0;
 
-    /// <summary>Whether it is made like those of <see cref="NewRandom"/>: version 4 of RFC 9562.</summary>
+    /// <summary>Whether it is formed like those of <see cref="NewRandom"/>: version 4 of RFC 9562.</summary>
     public bool IsRandom => ((_hi >> 12) & 0xF) == 4 && _lo >> 62 == 2;
 
     public static Uuid NewRandom() => FromGuid(Guid.NewGuid());

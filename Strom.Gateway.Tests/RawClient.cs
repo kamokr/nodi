@@ -9,19 +9,19 @@ namespace Strom.Tests;
 internal sealed class RawClient : IAsyncDisposable
 {
     private readonly ClientWebSocket _socket;
-    private readonly Queue<JsonElement> _early = new();   // answers read while another was looked for
+    private readonly Queue<JsonElement> _early = new();   // answers read while looking for another
 
     private RawClient(ClientWebSocket socket) => _socket = socket;
 
     /// <summary>The change messages received, in their order.</summary>
     public List<JsonElement> Changes { get; } = [];
 
-    /// <summary>With which the server closed the connection, once it has.</summary>
+    /// <summary>The code with which the server closed the connection, once it has.</summary>
     public WebSocketCloseStatus? CloseStatus => _socket.CloseStatus;
 
     public WebSocketState State => _socket.State;
 
-    /// <summary>The answer to <c>hello</c>, where <see cref="HelloAsync"/> made the connection.</summary>
+    /// <summary>The answer to <c>hello</c>, if <see cref="HelloAsync"/> made the connection.</summary>
     public JsonElement Hello { get; private set; }
 
     public static async Task<RawClient> ConnectAsync(GatewayHost host, int? port = null, bool compression = false)
@@ -36,7 +36,7 @@ internal sealed class RawClient : IAsyncDisposable
         return new RawClient(socket);
     }
 
-    /// <summary>Connects, authenticates with <c>hello</c>, and reads the first change message, which comes right after the answer (G5) and is the first of <see cref="Changes"/>.</summary>
+    /// <summary>Connects, authenticates with <c>hello</c>, and reads the first change message, which arrives right after the answer (G5) and is the first of <see cref="Changes"/>.</summary>
     public static async Task<RawClient> HelloAsync(GatewayHost host, string token, int? port = null, bool compression = false)
     {
         var client = await ConnectAsync(host, port, compression);
@@ -66,7 +66,7 @@ internal sealed class RawClient : IAsyncDisposable
         return await AnswerAsync(id);
     }
 
-    /// <summary>Reads until the answer with this id, and keeps the change messages and other answers on the way.</summary>
+    /// <summary>Reads until the answer with this id, and collects the change messages and other answers read along the way.</summary>
     /// <exception cref="ClosedException">The server closed the connection first.</exception>
     public async Task<JsonElement> AnswerAsync(long id, TimeSpan? within = null)
     {
@@ -89,7 +89,7 @@ internal sealed class RawClient : IAsyncDisposable
         }
     }
 
-    /// <summary>Whether the answer with this id has arrived while another was looked for.</summary>
+    /// <summary>Whether the answer with this id arrived while looking for another.</summary>
     public bool Answered(long id) => _early.Any(e => e.GetProperty("id").GetInt64() == id);
 
     /// <summary>The next message. Null: the server closed the connection, and the close handshake is completed.</summary>
@@ -115,11 +115,11 @@ internal sealed class RawClient : IAsyncDisposable
         return document.RootElement.Clone();
     }
 
-    /// <summary>Of the last message received, in bytes, as the server wrote it before any compression.</summary>
+    /// <summary>The size of the last message received, in bytes, as the server serialized it before any compression.</summary>
     public int LastSize { get; private set; }
 
-    /// <summary>Reads until the server closes the connection, and keeps the change messages on the way.</summary>
-    /// <returns>The answers that came before the close frame.</returns>
+    /// <summary>Reads until the server closes the connection, and collects the change messages along the way.</summary>
+    /// <returns>The answers that arrived before the close frame.</returns>
     public async Task<List<JsonElement>> ClosedAsync(TimeSpan? within = null)
     {
         var before = new List<JsonElement>(_early);

@@ -4,7 +4,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>What Strom.Client does besides keeping its copy and requests: it renews tokens, stops after 4401, notices a dead connection, and connects again: it holds requests meanwhile, and replaces its copy with the first change message of the new connection.</summary>
+/// <summary>What Strom.Client does besides maintaining its copy and requests: it renews tokens, stops after 4401, detects a dead connection, and reconnects: it holds requests in the meantime, and replaces its copy with the first change message of the new connection.</summary>
 [TestClass]
 public sealed class ClientTests
 {
@@ -91,7 +91,7 @@ public sealed class ClientTests
         var stopped = await Assert.ThrowsExactlyAsync<ConnectionLost>(() => olga.FormAsync(_ => { }));
         Assert.AreEqual((WebSocketCloseStatus)4401, stopped.CloseStatus);
         await Task.Delay(200);
-        Assert.AreEqual(0, host.Gateway.Connections, "it connected again");
+        Assert.AreEqual(0, host.Gateway.Connections, "it reconnected");
         Assert.AreEqual(0, lost);
     }
 
@@ -109,8 +109,8 @@ public sealed class ClientTests
         Assert.IsFalse(lost.Task.IsCompleted, "a connection whose pings are answered");
 
         proxy.StallAll();
-        Assert.IsNull(await lost.Task.WaitAsync(TimeSpan.FromSeconds(5)), "no close frame came");
-        await olga.FormAsync(_ => { }).WaitAsync(TimeSpan.FromSeconds(10));   // made while the library connects again: it waits for the new connection and its copy
+        Assert.IsNull(await lost.Task.WaitAsync(TimeSpan.FromSeconds(5)), "no close frame arrived");
+        await olga.FormAsync(_ => { }).WaitAsync(TimeSpan.FromSeconds(10));   // made while the library reconnects: it waits for the new connection and its copy
         Assert.IsNotNull(olga.Copy.Find(Id("A")));
         await test.Do(null, s => s.Set(Id("A"), Core.Name, "Site A again"));
         await ProtocolTests.WaitAsync(() => olga.Copy.Find(Id("A"))?.Get(Core.Name) == "Site A again");
@@ -134,8 +134,8 @@ public sealed class ClientTests
         proxy.StallAll();
         var deleted = await test.Do(null, s => s.Delete(Id("a1")));   // its change message never arrives
         await lost.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.IsNotNull(olga.Copy.Find(Id("a1")), "the old copy is kept meanwhile");
-        await olga.FormAsync(_ => { }).WaitAsync(TimeSpan.FromSeconds(10));   // once the library has connected again
+        Assert.IsNotNull(olga.Copy.Find(Id("a1")), "the old copy is retained in the meantime");
+        await olga.FormAsync(_ => { }).WaitAsync(TimeSpan.FromSeconds(10));   // once the library has reconnected
         Assert.IsNull(olga.Copy.Find(Id("a1")));
         Assert.IsNotNull(olga.Copy.Find(Id("a2")));
         Assert.IsGreaterThanOrEqualTo(deleted, olga.Sequence);

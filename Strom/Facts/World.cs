@@ -22,10 +22,10 @@ internal sealed class World
 
     public Held? this[Cell cell] => Find(cell.Node)?[cell.Property, cell.Key];
 
-    /// <summary>The nodes that hold a value (as JSON), have an element with a key, or name a node. Not by secrets, records and arrays.</summary>
+    /// <summary>The nodes that hold a value (as JSON), have an element with a key, or refer to a node. Not for secrets, records and arrays.</summary>
     public Ids Having(string property, Key value) => _having.GetValueOrDefault((property, value), Ids.None);
 
-    /// <summary>The node and those above it, as they are written, whether they exist or not. Never more than a tree can have.</summary>
+    /// <summary>The node and those above it, as they are written, whether they exist or not. Never more than the depth of a tree allows.</summary>
     public IEnumerable<Uuid> UpFrom(Uuid id)
     {
         for (var level = 0; level <= Bounds.Depth && Find(id) is { } node; level++)
@@ -40,8 +40,8 @@ internal sealed class World
     /// <summary>The same facts, after another commit.</summary>
     public World At(long sequence) => new(_nodes, _having, sequence);
 
-    /// <param name="sequence">The number of the commit that writes. Null: no commit yet, but a scope.</param>
-    /// <param name="changed">Gets every cell that a commit has written something else to, and those that follow from them. Existence is for <see cref="Existence"/> to say.</param>
+    /// <param name="sequence">The number of the commit that writes. Null: not a commit yet, but a scope.</param>
+    /// <param name="changed">Receives every cell to which a commit has written something different, and the cells that follow from them. <see cref="Existence"/> decides which nodes exist.</param>
     public World Write(IEnumerable<Write> writes, long? sequence = null, ICollection<Cell>? changed = null)
     {
         var (nodes, having) = (_nodes.ToBuilder(), _having.ToBuilder());

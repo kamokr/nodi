@@ -3,7 +3,7 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>No one reaches beyond their place, or changes what can do more than they can (A1 to A4).</summary>
+/// <summary>No account reaches beyond its place in the tree, or changes what can do more than it can (A1 to A4).</summary>
 [TestClass]
 public sealed class RoleTests
 {
@@ -105,7 +105,7 @@ public sealed class RoleTests
         await t.Fails(Why.Forbidden, "olga", s => s.Set(Id("olga"), Core.Name, "x"));
         Assert.IsTrue(t.HasPassword("olga", mine));
 
-        // with a role whose permission has no effect now, as its module may come
+        // with a role whose permission has no effect now, because its module may be loaded later
         await t.Do(null, s => { AddRole(s, "A", "extra", ["ra"], "Other.Permission"); s.Put(Id("olga"), Core.Roles, Id("extra")); });
         await t.ChangePassword("olga", "olga", mine, "my second horse battery staple");
         Assert.AreEqual("Strom.DoesMore", (await Fails(Why.Forbidden, () => t.SetPassword("max", "olga"))).Name);
@@ -190,7 +190,7 @@ public sealed class RoleTests
         Assert.AreEqual("ada admin manager max", Sorted(seen.Problems.Select(p => p.Node!.Value)));
 
         await t.Do(null, s => AddAccount(s, "B", "viewer", "vic", ["B"], LiveView.Name));
-        await t.Do("tom", s => s.Delete(Id("B")));   // tom can do all that vic can
+        await t.Do("tom", s => s.Delete(Id("B")));   // tom can do everything that vic can
         Assert.IsFalse(t.Exists("vic") || t.Exists("viewer"));
 
         await t.Do("boss", s => s.Delete(Id("A")));

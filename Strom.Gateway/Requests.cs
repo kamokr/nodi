@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Strom;
 
-/// <summary>A request, read strictly (G7, G9): every field that its operation defines, once, in its form.</summary>
+/// <summary>A request, parsed strictly (G7, G9): every field that its operation defines, given once, in the right form.</summary>
 internal abstract record Op
 {
     /// <summary>Whether its answer names a commit, before which the copy must reach it (G8).</summary>
@@ -20,7 +20,7 @@ internal sealed record WriteRequest(IReadOnlyList<Written> Writes, bool Form) : 
 /// <param name="Form">An <c>action_form</c>, which invokes nothing.</param>
 internal sealed record InvokeRequest(Uuid Node, string Action, string? Arguments, bool Form) : Op { public override bool NamesCommit => !Form; }
 
-/// <summary>One write of a <c>write</c> or a <c>form</c>, as the kernel's way in for JSON takes it (W9).</summary>
+/// <summary>One write of a <c>write</c> or a <c>form</c>, as the kernel's entry point for JSON accepts it (W9).</summary>
 internal abstract record Written
 {
     public abstract void Apply(Scope s);
@@ -39,7 +39,7 @@ internal static class Requests
     /// <summary>The largest id, which JavaScript represents exactly.</summary>
     public const long MaxId = (1L << 53) - 1;
 
-    /// <summary>G7: the id of a request, if it has exactly one of the form that the Gateway can answer.</summary>
+    /// <summary>G7: the id of a request, if it has exactly one id, in a form to which the Gateway can answer.</summary>
     public static bool TryGetId(JsonElement request, out long id)
     {
         id = -1;
@@ -90,7 +90,7 @@ internal static class Requests
                 _ = new Fields(request, "The request", "id", "op");
                 return new PingRequest();
             default:
-                _ = new Fields(request, "The request", "id", "op");   // an op given twice is malformed for that
+                _ = new Fields(request, "The request", "id", "op");   // an op given twice makes the request malformed
                 throw new Refusing(Trouble.Malformed(op is null ? "The request has no op." : $"There is no op {op}."));
         }
     }
@@ -144,7 +144,7 @@ internal static class Requests
         }
     }
 
-    /// <summary>The fields of an object, each of which the protocol defines and that is given once.</summary>
+    /// <summary>The fields of an object, each defined by the protocol and given once.</summary>
     private sealed class Fields
     {
         private readonly Dictionary<string, JsonElement> _fields = [];
@@ -154,7 +154,7 @@ internal static class Requests
         {
             _what = what;
             if (element.ValueKind != JsonValueKind.Object)
-                throw new Refusing(Trouble.Malformed($"{what} is no object."));
+                throw new Refusing(Trouble.Malformed($"{what} is not an object."));
             foreach (var field in element.EnumerateObject())
             {
                 if (!defined.Contains(field.Name))
@@ -170,7 +170,7 @@ internal static class Requests
 
         public JsonElement Required(string name) => Optional(name) ?? throw new Refusing(Trouble.Malformed($"{_what} needs {name}."));
 
-        public Refusing WrongForm(string name) => new(Trouble.Malformed($"{_what} has {name} of the wrong form."));
+        public Refusing WrongForm(string name) => new(Trouble.Malformed($"In {_what}, {name} has the wrong form."));
 
         public string String(string name) => Required(name) is { ValueKind: JsonValueKind.String } value ? value.GetString()! : throw WrongForm(name);
 

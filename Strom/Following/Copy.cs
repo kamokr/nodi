@@ -1,6 +1,6 @@
 namespace Strom;
 
-/// <summary>A client's copy of its account's view, which changes only by the messages that it applies. It is read like a world on the server.</summary>
+/// <summary>A client's copy of its account's view, which changes only through the messages that it applies. It is read like a world on the server.</summary>
 /// <param name="schema">Made from the same declarations as the server's.</param>
 public sealed class Copy(Schema schema)
 {
@@ -25,7 +25,7 @@ public sealed class Copy(Schema schema)
         _world = world.Write(change.Facts.Select(f => Write.Of(f, schema) is var write && f.Json is null ? write with { Held = null } : write)).At(change.Sequence);
     }
 
-    /// <summary>What is in it is there: the server has judged that, and what may be done on it.</summary>
+    /// <summary>Everything in it is there: the server has decided that, and what may be done on it.</summary>
     private sealed class OfCopy(Schema schema, World world) : Reader(schema)
     {
         internal override Existence Existence { get; } = new(schema, world);

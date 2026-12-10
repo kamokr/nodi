@@ -114,7 +114,7 @@ public sealed class RecordTests
         Assert.IsTrue((await Ask(boss, cleared, "boss")).TryGetProperty("sequence", out _));
         var waiting = Echo.Waiting;
         await Send(ada, Echo.Request(17, "wait"), "ada");
-        await ProtocolTests.WaitAsync(() => Echo.Waiting > waiting);   // a cancel that came before the handler would leave the kernel nothing to refuse, and so no record
+        await ProtocolTests.WaitAsync(() => Echo.Waiting > waiting);   // a cancel that arrived before the handler would leave the kernel nothing to refuse, and so no record
         Assert.IsFalse((await ada.AskAsync("""{"id": 18, "op": "cancel", "request": 17}""")).TryGetProperty("refused", out _));
         Assert.AreEqual("cancelled Strom.Cancelled", (await ada.AnswerAsync(17)).Refusal(), "cancelled while its handler ran");
         Assert.AreEqual("failed Strom.Failed", (await Ask(ada, Echo.Request(19, "fail"), "ada")).Refusal());
@@ -153,7 +153,7 @@ public sealed class RecordTests
         }
 
         Assert.AreEqual(("invalid", "Strom.NoProperty", (long?)null), (all[0].Why, all[0].Name, all[0].Sequence));
-        Assert.AreEqual(Compact(refusedValues).Replace("\"device secret\"", "true").Replace("\"undeclared secret\"", "true"), all[0].Request, "a name that is not declared is taken for a secret");
+        Assert.AreEqual(Compact(refusedValues).Replace("\"device secret\"", "true").Replace("\"undeclared secret\"", "true"), all[0].Request, "a name that is not declared is treated as a secret");
         Assert.AreEqual((committed, (string?)null), (all[1].Sequence, all[1].Why));
         Assert.AreEqual(Compact(written).Replace("\"device secret\"", "true").Replace("\"another secret\"", "true"), all[1].Request);
         Assert.IsNotNull(all[2].Sequence);
@@ -165,7 +165,7 @@ public sealed class RecordTests
         Assert.AreEqual(("forbidden", "Strom.Forbidden"), (all[4].Why, all[4].Name));
         Assert.AreEqual(Compact(Say(5, 'o')).Replace($"\"{new string('o', 10 * 1024)}\"", $"{10 * 1024 + 2}"), all[4].Request, "an invocation refused before its handler ran");
         Assert.AreEqual(("not_now", "Echo.Later"), (all[5].Why, all[5].Name));
-        Assert.AreEqual(Compact(Say(6, 'e')), all[5].Request, "an invocation whose handler ran is held whole");
+        Assert.AreEqual(Compact(Say(6, 'e')), all[5].Request, "an invocation whose handler ran is recorded in full");
 
         Assert.IsNotNull(all[6].Sequence);
         Assert.IsLessThanOrEqualTo(64 * 1024, Encoding.UTF8.GetByteCount(all[6].Request!));

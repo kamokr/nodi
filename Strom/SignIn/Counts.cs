@@ -8,8 +8,8 @@ using System.Text;
 namespace Strom;
 
 /// <summary>
-/// L5: failures counted for a login and an address, for an address, for a login, and for an account's current password, with the
-/// addresses known for each login. Of each kind there are at most <see cref="Most"/>, those unused for longest being forgotten first.
+/// L5: failures counted for a login and an IP address, for an IP address, for a login, and for an account's current password,
+/// with the IP addresses known for each login. Of each kind there are at most <see cref="Most"/>, and the least recently used are forgotten first.
 /// </summary>
 internal sealed class Counts
 {
@@ -22,9 +22,9 @@ internal sealed class Counts
     private readonly Recent<string, InAWindow> _addresses = new(Most);
     private readonly Recent<UInt128, InAWindow> _logins = new(Most);
     private readonly Recent<Uuid, InARow> _changes = new(Most);
-    private readonly Dictionary<UInt128, Recent<string, DateTimeOffset>> _known = [];   // as many as logins that signed in
+    private readonly Dictionary<UInt128, Recent<string, DateTimeOffset>> _known = [];   // one for each login that has signed in
 
-    /// <summary>What an attempt is counted for. A login is kept as a hash of it, so that long logins take no more room.</summary>
+    /// <summary>What an attempt is counted for. A login is held as a hash, so that long logins take no more memory.</summary>
     public readonly record struct Attempt(UInt128 Login, string Address, bool Known);
 
     public Attempt Of(string login, IPAddress address, DateTimeOffset now)
@@ -34,7 +34,7 @@ internal sealed class Counts
             return new(key, at, _known.TryGetValue(key, out var known) && known.TryGet(at, out var last) && now - last < Known);
     }
 
-    /// <summary>The counts that refuse the attempt now, each with when it stops, and whether this is the first attempt it refuses in that period.</summary>
+    /// <summary>The counts that throttle the attempt now, each with when it stops throttling, and whether this is the first attempt that it throttles in that period.</summary>
     public List<(SignInCount Count, DateTimeOffset Until, bool First)> Refusing(Attempt attempt, DateTimeOffset now)
     {
         List<(SignInCount, DateTimeOffset, bool)> refusing = [];
@@ -64,7 +64,7 @@ internal sealed class Counts
         }
     }
 
-    /// <summary>The count of the login and the address begins anew, and the address is known for the login. The other counts stay as they are.</summary>
+    /// <summary>The count for the login and the IP address is reset, and the IP address becomes known for the login. The other counts stay as they are.</summary>
     public void Succeeded(Attempt attempt, DateTimeOffset now)
     {
         lock (_lock)
@@ -78,7 +78,7 @@ internal sealed class Counts
 
     // ---- the current password, in Strom.ChangePassword ----
 
-    /// <returns>Null: the account's count does not refuse.</returns>
+    /// <returns>Null: the account's count does not throttle.</returns>
     public DateTimeOffset? RefusingChange(Uuid account, DateTimeOffset now)
     {
         lock (_lock)
@@ -99,10 +99,10 @@ internal sealed class Counts
 
     // ----
 
-    /// <summary>1 second after so many more failures than enough to refuse, and twice as long with each further one, up to 15 minutes.</summary>
+    /// <summary>The throttling period for a number of failures beyond the threshold: 1 second for none, and twice as long for each further one, up to 15 minutes.</summary>
     private static TimeSpan Doubled(int further) => further < 10 ? TimeSpan.FromSeconds(1 << further) : Longest;
 
-    /// <summary>An IPv6 address counts by its first 64 bits, and an IPv4 address mapped to IPv6 as IPv4.</summary>
+    /// <summary>An IPv6 address is counted by its first 64 bits, and an IPv4-mapped IPv6 address as IPv4.</summary>
     internal static string KeyOf(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6)
@@ -112,12 +112,12 @@ internal sealed class Counts
 
     private static UInt128 KeyOf(string login) => BinaryPrimitives.ReadUInt128BigEndian(SHA256.HashData(Encoding.UTF8.GetBytes(login)));
 
-    /// <summary>A count, which remembers the end of the period of refusal in which it refused last, so that each period gets one record.</summary>
+    /// <summary>A count, which remembers when its last throttling period ends, so that each period gets one record.</summary>
     private abstract class Count
     {
         private DateTimeOffset _recorded;
 
-        /// <summary>Whether no attempt was refused before in the period that ends then.</summary>
+        /// <summary>Whether no attempt was throttled earlier in the period that ends then.</summary>
         public bool IsFirst(DateTimeOffset until)
         {
             var first = _recorded != until;
@@ -126,7 +126,7 @@ internal sealed class Counts
         }
     }
 
-    /// <summary>Failures in a row: 5 refuse for a second after the last, and each further one twice as long, up to 15 minutes. 24 hours without one begin anew.</summary>
+    /// <summary>Consecutive failures: 5 throttle attempts for 1 second after the last, and each further failure for twice as long, up to 15 minutes. After 24 hours without a failure, the count is reset.</summary>
     private sealed class InARow : Count
     {
         private int _failures;
@@ -148,14 +148,14 @@ internal sealed class Counts
         }
     }
 
-    /// <summary>Failures within the last 15 minutes: with enough of them, each refuses for a while.</summary>
+    /// <summary>Failures within the last 15 minutes: once there are enough of them, each throttles attempts for a while.</summary>
     private sealed class InAWindow : Count
     {
         private readonly Queue<DateTimeOffset> _failures = new();
 
         public DateTimeOffset Until { get; private set; }
 
-        /// <param name="refusing">How long, after so many more failures than <paramref name="enough"/>.</param>
+        /// <param name="refusing">How long, given the number of failures beyond <paramref name="enough"/>.</param>
         public void Fail(DateTimeOffset now, int enough, Func<int, TimeSpan> refusing)
         {
             while (_failures.TryPeek(out var oldest) && now - oldest >= Window)
@@ -167,7 +167,7 @@ internal sealed class Counts
     }
 }
 
-/// <summary>At most so many, those unused for longest being forgotten first. Not safe for threads.</summary>
+/// <summary>At most a given number, with the least recently used forgotten first. Not thread-safe.</summary>
 internal sealed class Recent<TKey, TValue>(int most) where TKey : notnull
 {
     private readonly Dictionary<TKey, LinkedListNode<(TKey Key, TValue Value)>> _found = [];

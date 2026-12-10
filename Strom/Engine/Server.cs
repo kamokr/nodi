@@ -2,8 +2,8 @@ using System.Diagnostics;
 
 namespace Strom;
 
-/// <summary>What a server is made of: modules, the handlers of their actions, and where the facts are kept.</summary>
-/// <param name="store">Null: nothing is kept.</param>
+/// <summary>What a server is made of: modules, the handlers of their actions, and where the facts are stored.</summary>
+/// <param name="store">Null: nothing is stored.</param>
 public sealed class Server(IStore? store = null)
 {
     private readonly List<Module> _modules = [];
@@ -14,7 +14,7 @@ public sealed class Server(IStore? store = null)
 
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
-    /// <summary>For how many commits followers are told only what these have changed, and all signals. One that is further behind compares everything, and has missed signals (D2).</summary>
+    /// <summary>For how many commits a follower delivers only what they have changed, and every signal. A follower that is further behind compares everything, and has missed signals (D2).</summary>
     public int LogLength
     {
         get;
@@ -25,13 +25,13 @@ public sealed class Server(IStore? store = null)
         }
     } = 100_000;
 
-    /// <summary>Tokens, and limits on attempts to sign in.</summary>
+    /// <summary>Tokens, and limits on sign-in attempts.</summary>
     public SignInSettings SignIn { get; init; } = new();
 
-    /// <summary>Told of the faults of modules: where, and what was thrown. They stop nothing else.</summary>
+    /// <summary>Called with the faults of modules: where each happened, and what was thrown. Faults stop nothing else.</summary>
     public Action<string, Exception> OnFault { get; init; } = (where, e) => Trace.TraceError($"A fault in {where}: {e}");
 
-    /// <summary>Strom's own module is always there.</summary>
+    /// <summary>Strom's own module is always loaded.</summary>
     public Server Load(Module module)
     {
         _modules.Add(module);
@@ -44,10 +44,10 @@ public sealed class Server(IStore? store = null)
         return this;
     }
 
-    /// <summary>The modules that would be left out, and why. The program that starts the server decides whether it goes on without them (M3).</summary>
+    /// <summary>The modules that would be left out, and why. The program that starts the server decides whether to continue without them (M3).</summary>
     public IReadOnlyList<NotLoaded> NotLoaded => SchemaOf(_handlers).NotLoaded;
 
-    /// <summary>Loads the modules that fit, reads what is kept, writes the initial values that are missing, and accepts what is broken.</summary>
+    /// <summary>Loads the modules that fit, reads what is stored, writes the missing initial values, and accepts what is broken.</summary>
     public Task<Engine> StartAsync(CancellationToken cancelled = default)
     {
         var handlers = new Dictionary<string, Func<ActionContext, Task>>(_handlers);

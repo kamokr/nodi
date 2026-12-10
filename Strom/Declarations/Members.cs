@@ -1,6 +1,6 @@
 namespace Strom;
 
-/// <summary>What nodes of a type have once the modules are loaded: what the type declares, and what extensions add.</summary>
+/// <summary>The members of a type once the modules are loaded: what the type declares, and what extensions add.</summary>
 internal sealed class Members
 {
     private readonly Dictionary<string, Property> _properties;
@@ -38,14 +38,14 @@ internal sealed class Members
     /// <summary>The permissions that do something on its nodes, or create something under them (V5).</summary>
     public IReadOnlyCollection<Permission> Here { get; internal set; } = [];
 
-    /// <summary>The names of those that do something on its nodes, or on one that may be under them (V2).</summary>
+    /// <summary>The names of those that do something on its nodes, or on a node that may be under them (V2).</summary>
     public HashSet<string> Meaning { get; } = [];
 
     public Property? Find(string property) => _properties.GetValueOrDefault(property);
 
     public bool MayBeUnder(NodeType parent) => (_under ??= [.. Type.Under()]).Contains(parent);
 
-    /// <summary>The permissions that its declarations name: who reads and writes its properties, invokes its actions, gets its signals and manages it.</summary>
+    /// <summary>The permissions that its declarations name: those that read and write its properties, invoke its actions, receive its signals and manage it.</summary>
     internal IEnumerable<Permission> Uses() => Properties.SelectMany(p => new[] { p.Read!, p.Write! })
         .Concat(Actions.Select(a => a.Permission)).Concat(Signals.Select(s => s.Permission)).Append(Type.Manage)
         .Where(p => p != Permission.Anyone && p != Permission.Nobody);

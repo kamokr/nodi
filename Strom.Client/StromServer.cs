@@ -5,26 +5,26 @@ using System.Security.Cryptography.X509Certificates;
 namespace Strom;
 
 /// <summary>A server that clients connect to, and how they connect to it.</summary>
-/// <param name="Address">The address of its Gateway, such as <c>https://strom.example.com/</c>.</param>
+/// <param name="Address">The URL of its Gateway, such as <c>https://strom.example.com/</c>.</param>
 /// <param name="Schema">Made from the same modules as the server's, so that the copy reads as the server's views do.</param>
 public sealed record StromServer(Uri Address, Schema Schema)
 {
-    /// <summary>Checks the server's certificate instead of the system. Null: the system checks it.</summary>
+    /// <summary>Validates the server's certificate in place of the operating system. Null: the operating system validates it.</summary>
     public Func<X509Certificate?, X509Chain?, SslPolicyErrors, bool>? CertificateValidation { get; init; }
 
-    /// <summary>Between the <c>ping</c> requests by which a connection notices that it is lost (G11).</summary>
+    /// <summary>The interval between the <c>ping</c> requests by which a connection detects that it is lost (G11).</summary>
     public TimeSpan PingInterval { get; init; } = TimeSpan.FromSeconds(15);
 
-    /// <summary>How long the answer to a <c>ping</c> may take before the connection is taken for lost.</summary>
+    /// <summary>How long the answer to a <c>ping</c> may take before the connection is treated as lost.</summary>
     public TimeSpan PingTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
-    /// <summary>Before each attempt to connect again.</summary>
+    /// <summary>The delay before each attempt to reconnect.</summary>
     public TimeSpan ReconnectDelay { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>Whether messages may be compressed (permessage-deflate). <c>hello</c> never is (G3).</summary>
     public bool Compression { get; init; } = true;
 
-    /// <summary>The client's clock, by which tokens are renewed, pings are sent and connections are made again.</summary>
+    /// <summary>The client's clock, by which tokens are renewed, pings are sent and connections reconnect.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
     internal Uri SignInAddress => new(Address, "sign-in");
@@ -84,11 +84,11 @@ public static class StromClient
         => StromConnection.OpenAsync(server, token, cancelled);
 }
 
-/// <summary>Thrown for a request whose answer never came, because the connection was lost or closed first (G11). It may or may not have been done.</summary>
+/// <summary>Thrown for a request whose answer never arrived, because the connection was lost or closed first (G11). The request may or may not have taken effect.</summary>
 public sealed class ConnectionLost(WebSocketCloseStatus? closeStatus = null, string? message = null)
-    : Exception(message ?? "The connection was lost before the answer came: the request may have been done.")
+    : Exception(message ?? "The connection was lost before the answer arrived: the request may have taken effect.")
 {
-    /// <summary>With which the server closed the connection. Null: it was lost without a close frame.</summary>
+    /// <summary>The code with which the server closed the connection. Null: it was lost without a close frame.</summary>
     public WebSocketCloseStatus? CloseStatus => closeStatus;
 }
 

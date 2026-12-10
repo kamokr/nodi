@@ -6,10 +6,10 @@ using Microsoft.Data.Sqlite;
 
 namespace Strom;
 
-/// <summary>Keeps a server's facts, and the record of each commit for the audit log, in one SQLite file that only it uses (Persistence).</summary>
+/// <summary>Stores a server's facts, and the record of each commit for the audit log, in one SQLite file that only this store uses (Persistence).</summary>
 public sealed partial class SqliteStore : IStore, IAsyncDisposable
 {
-    /// <summary>P2: each brings a file one layout up, in one transaction. The layout is the number of those it has had.</summary>
+    /// <summary>P2: each step upgrades a file by one layout, in one transaction. A file's layout is the number of steps it has had.</summary>
     private static readonly string[] Steps =
     [
         """
@@ -47,20 +47,20 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         _check = Command(db, null, "INSERT INTO Store VALUES ($name, $value)");
     }
 
-    /// <summary>The facts given as nothing since the store was opened, as their secrets are lost: sealed with a key that was forgotten, or sealed values that do not open (P5, P6).
+    /// <summary>The facts returned as holding nothing since the store was opened, because their secrets are lost: sealed with a key that was forgotten, or sealed values that cannot be unsealed (P5, P6).
     /// The program that starts the server reports them.</summary>
     public IReadOnlyList<Fact> Lost => _lost;
 
     /// <summary>The key that signs tokens (Sign-in's L4), for the server's settings.</summary>
     public byte[] TokenKey { get; private set; } = [];
 
-    /// <summary>For tests: a disk that may fail before each step of a transaction, its end included, and once after the end, which it is told.</summary>
+    /// <summary>For tests: a disk that may fail before each step of a transaction, including the end, and once after the end. It is told which step comes.</summary>
     internal Action<bool>? Disk { get; set; }
 
-    /// <summary>Takes the file (P1), creates it or brings its layout up (P2), checks the keys (P6), and makes a token key where there is none (Sign-in's L4).</summary>
-    /// <param name="keys">The server's keys of 256 bits, the newest first.</param>
-    /// <param name="forgetLost">Turn into nothing what a key that is not among <paramref name="keys"/> sealed, rather than not start.</param>
-    /// <param name="endSessions">Make a new token key, so that no token made before is valid.</param>
+    /// <summary>Takes exclusive use of the file (P1), creates it or upgrades its layout (P2), checks the keys (P6), and generates a token key if one does not already exist (Sign-in's L4).</summary>
+    /// <param name="keys">The server's 256-bit keys, newest first.</param>
+    /// <param name="forgetLost">Replace with nothing what a key that is not among <paramref name="keys"/> sealed, rather than fail to start.</param>
+    /// <param name="endSessions">Generate a new token key, so that no token issued before is valid.</param>
     public static Task<SqliteStore> OpenAsync(string path, IReadOnlyList<byte[]> keys, bool forgetLost = false, bool endSessions = false) => Now(() =>
     {
         var sealing = new Sealing(keys);
@@ -85,7 +85,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         }
     });
 
-    /// <summary>P3: every fact as it was kept last, opened where it is sealed (P5).</summary>
+    /// <summary>P3: every fact as it was last stored, unsealed where it is sealed (P5).</summary>
     public Task<long> LoadAsync(Action<Fact> found, CancellationToken cancelled) => Now(() =>
     {
         using (var read = Command(_db, null, "SELECT Node, Property, Key, Json, Sealed FROM Facts"))
@@ -102,12 +102,12 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         return (long)Scalar(_db, "SELECT Value FROM Store WHERE Name = 'Last'")!;
     });
 
-    /// <summary>P3: in one transaction, the facts, the record (P4), and the number, which must be greater than that of the last commit kept.</summary>
+    /// <summary>P3: in one transaction, the facts, the record (P4), and the number, which must be greater than that of the last commit stored.</summary>
     public Task SaveAsync(StoredCommit commit) => Now(() =>
     {
         using var transaction = _db.BeginTransaction();
         if (Execute(_last, transaction, commit.Number) == 0)
-            throw new InvalidOperationException($"Commit {commit.Number} does not come after the last one kept.");
+            throw new InvalidOperationException($"Commit {commit.Number} does not come after the last one stored.");
         var told = commit.Before.ToDictionary(f => (f.Node, f.Property, f.Key ?? ""), f => f.Json);
         var sealedSome = false;
         foreach (var fact in commit.Written)
@@ -123,18 +123,18 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         Disk?.Invoke(true);
     });
 
-    /// <summary>P8: a copy of the file as it was after one commit, made while commits go on, without free pages, and without the token key. It returns when the copy is on disk.</summary>
+    /// <summary>P8: a copy of the file as it was after one commit, made while commits continue, without free pages, and without the token key. It returns when the copy is on disk.</summary>
     public Task BackupAsync(string path) => Now(() =>
     {
         using (var db = Connect(_path, SqliteOpenMode.ReadOnly))
             Run(db, null, "VACUUM INTO $path", path);
-        using (var db = Connect(path, SqliteOpenMode.ReadWrite))   // its journal in memory, and what is deleted overwritten, so that the key is on the disk nowhere
+        using (var db = Connect(path, SqliteOpenMode.ReadWrite))   // its journal in memory, and deleted content overwritten, so that the key is nowhere on the disk
             Run(db, null, "PRAGMA journal_mode = MEMORY; PRAGMA secure_delete = ON; DELETE FROM Store WHERE Name = 'Tokens'");
         using var copy = new FileStream(path, FileMode.Open, FileAccess.ReadWrite);
         copy.Flush(flushToDisk: true);   // SQLite does not sync what VACUUM INTO writes
     });
 
-    /// <summary>Lets the file go.</summary>
+    /// <summary>Releases the file.</summary>
     public ValueTask DisposeAsync()
     {
         _db.Dispose();
@@ -149,7 +149,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
     {
         var layout = (long)Scalar(_db, "PRAGMA user_version")!;
         if (layout > Steps.Length)
-            throw new NotSupportedException($"{_path} has layout {layout}, newer than {Steps.Length}, this store's.");
+            throw new NotSupportedException($"{_path} has layout {layout}, newer than this store's layout {Steps.Length}.");
         for (; layout < Steps.Length; layout++)
         {
             using var step = _db.BeginTransaction();
@@ -158,7 +158,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         }
     }
 
-    /// <summary>P6: each key that has sealed something is among the server's, or is forgotten; what an older one sealed is sealed again with the newest, the token key included.</summary>
+    /// <summary>P6: each key that has sealed something is among the server's, or is forgotten; what an older key sealed is sealed again with the newest, including the token key.</summary>
     private void CheckKeys(bool forgetLost, bool endSessions)
     {
         List<(string Name, byte[] Value)> checks = [];
@@ -168,14 +168,14 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
             while (row.Read())
                 checks.Add((row.GetString(0), row.GetFieldValue<byte[]>(1)));
         }
-        var missing = checks.Where(c => !_sealing.Opens(c.Name, c.Value)).Select(c => c.Name).ToList();   // a check value that does not open is as a key that is missing
+        var missing = checks.Where(c => !_sealing.Opens(c.Name, c.Value)).Select(c => c.Name).ToList();   // a check value that cannot be unsealed counts as a missing key
         if (missing.Count > 0 && !forgetLost)
             throw new CryptographicException($"{_path} holds secrets sealed with keys that the server does not have: {string.Join(", ", missing)}.");
         var present = checks.Select(c => c.Name).Except(missing).ToList();
         _checked = present.Contains(_sealing.Newest);
 
         using var transaction = _db.BeginTransaction();
-        foreach (var name in missing)   // which is no commit, and has no record
+        foreach (var name in missing)   // which is not a commit, and has no record
         {
             _lost.AddRange(SealedWith(transaction, name).Select(s => Fact(new Uuid(s.Node), s.Property, s.Key, null)));
             Run(_db, transaction, "UPDATE Facts SET Json = NULL, Sealed = NULL WHERE substr(Sealed, 1, 4) = $id; DELETE FROM Store WHERE Name = $name OR Name = 'Tokens' AND substr(Value, 1, 4) = $id", Sealing.IdOf(name), name);
@@ -186,7 +186,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
             {
                 var cell = Sealing.Cell(new Uuid(node), property, key);
                 if (_sealing.Open(sealedValue, cell) is not { } json)
-                    continue;   // given as nothing, and reported, when the facts are read
+                    continue;   // returned as nothing, and reported, when the facts are read
                 Run(_db, transaction, "UPDATE Facts SET Sealed = $sealed WHERE Node = $node AND Property = $property AND Key = $key", _sealing.Seal(json, cell), node, property, key);
                 if (!_checked)
                     Execute(_check, transaction, _sealing.Newest, _sealing.Check());
@@ -198,7 +198,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         transaction.Commit();
     }
 
-    /// <summary>Sign-in's L4: the token key, sealed with the newest key; a new one where there is none, where it does not open, as the key that sealed it is forgotten, or to end every session.</summary>
+    /// <summary>Sign-in's L4: the token key, sealed with the newest key. A new one is generated if there is none, if it cannot be unsealed because the key that sealed it was forgotten, or to end every session.</summary>
     private void KeepTokenKey(SqliteTransaction transaction, bool endSessions)
     {
         var boundTo = Encoding.UTF8.GetBytes(TokensName);
@@ -224,7 +224,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         return found;
     }
 
-    /// <summary>P5: a sealed value that does not open is given as nothing, and reported.</summary>
+    /// <summary>P5: a sealed value that cannot be unsealed is returned as nothing, and reported.</summary>
     private string? Opened(byte[] sealedValue, Uuid node, string property, string key)
     {
         var json = _sealing.Open(sealedValue, Sealing.Cell(node, property, key));
@@ -233,7 +233,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         return json;
     }
 
-    // ---- keeping ----
+    // ---- storing ----
 
     /// <summary>One cell of a commit, and its change in the record.</summary>
     /// <returns>Whether a secret was sealed.</returns>
@@ -247,7 +247,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         else
             Execute(_remove, transaction, node, fact.Property, key);
 
-        // P4: where a secret was set, before or after, the record says true, and never the secret, which the store is not told
+        // P4: where a secret was set, before or after, the record holds true and never the secret, which the store is not told
         var before = was is { Sealed: true } || (secret && was is { Held: true }) ? "true" : told.GetValueOrDefault((fact.Node, fact.Property, key));
         var after = fact.Json is null ? null : secret ? "true" : fact.Json;
         Execute(_change, transaction, commit.Number, node, fact.Property, key, before, after);
@@ -263,7 +263,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         return row.Read() ? (row.GetBoolean(0), row.GetBoolean(1)) : null;
     }
 
-    /// <summary>As W7 writes a <see cref="DateTimeOffset"/>, in UTC, so that times sort as text.</summary>
+    /// <summary>As W7 serializes a <see cref="DateTimeOffset"/>, in UTC, so that times sort as text.</summary>
     private static string Time(DateTimeOffset time) => JsonSerializer.Serialize(time.ToUniversalTime(), StromJson.Options)[1..^1];
 
     private static Fact Fact(Uuid node, string property, string key, string? json) => new(node, property, key.Length == 0 ? null : key, json);
@@ -295,7 +295,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
             command.Parameters[i].Value = values[i] ?? DBNull.Value;
     }
 
-    /// <summary>One step of a transaction, which the disk may fail before.</summary>
+    /// <summary>One step of a transaction, before which the disk may fail.</summary>
     private int Execute(SqliteCommand command, SqliteTransaction transaction, params object?[] values)
     {
         Disk?.Invoke(false);
@@ -318,7 +318,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
     [GeneratedRegex(@"\$\w+")]
     private static partial Regex Parameter();
 
-    /// <summary>Microsoft.Data.Sqlite does its work on the caller's thread; what it throws is in the task.</summary>
+    /// <summary>Microsoft.Data.Sqlite does its work on the caller's thread; its exceptions are captured in the task.</summary>
     private static Task<T> Now<T>(Func<T> work)
     {
         try

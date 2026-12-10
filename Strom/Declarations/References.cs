@@ -8,16 +8,16 @@ public sealed record Ref : Property, IReference
 
     public Ref(string name) : base(name) { }
 
-    /// <summary>The types of the node it may name. Null: any.</summary>
+    /// <summary>The types of the node it can refer to. Null: any.</summary>
     public Func<NodeType[]>? To { get; init { field = value; _targets = new(value); } }
 
-    /// <summary>What whoever names a node needs on it. Null: to see it. For an argument: the action's permission.</summary>
+    /// <summary>The permission that a writer needs on each node it refers to. Null: seeing the node is enough. For an argument: the action's permission.</summary>
     public Permission? Needs { get; init; }
 
-    /// <summary>The node is nothing without the one it names: it exists only as long as that one does.</summary>
+    /// <summary>The node cannot exist without the node it refers to: it exists only as long as that one does.</summary>
     public bool Essential { get; init; }
 
-    /// <summary>What it names if nothing was ever written. Of this and <see cref="InitialFrom"/>, the one that is set last counts.</summary>
+    /// <summary>What it refers to if nothing was ever written. Of this and <see cref="InitialFrom"/>, the one set last applies.</summary>
     public Uuid? Initial { get; init { field = value; _initial = _ => value; } }
 
     /// <summary>The same, computed from the node. If it throws, there is none.</summary>
@@ -30,7 +30,7 @@ public sealed record Ref : Property, IReference
     internal override Held HeldOf(string? json) => new Held(json).TryRead<Uuid>(out var target) ? new Held(target) : Held.Nothing;
     internal override Held ReadStrictly(string json) => StromJson.TryRead<Uuid>(json, StromJson.Strict, out var target) ? target.IsEmpty ? Held.Nothing : new Held(target) : throw new Refused(Refusals.NoValue(this));
     internal override Held? SeenStrictly(string json) => ReadStrictly(json) is { IsNothing: false } held ? held : null;
-    internal override IEnumerable<string> Problems() => !Essential ? [] : Memory ? ["what is essential is kept, and Memory is not"] : To is null ? ["what is essential says what it may be"] : [];
+    internal override IEnumerable<string> Problems() => !Essential ? [] : Memory ? ["what is essential is stored, and Memory is not"] : To is null ? ["what is essential says which types it can refer to"] : [];
     Targets IReference.Targets => _targets;
 }
 
@@ -41,10 +41,10 @@ public sealed record Refs : Property, IReference
 
     public Refs(string name) : base(name) { }
 
-    /// <summary>The types of the nodes it may name. Null: any.</summary>
+    /// <summary>The types of the nodes it can refer to. Null: any.</summary>
     public Func<NodeType[]>? To { get; init { field = value; _targets = new(value); } }
 
-    /// <summary>What whoever names a node needs on it. Null: to see it. For an argument: the action's permission.</summary>
+    /// <summary>The permission that a writer needs on each node it refers to. Null: seeing the node is enough. For an argument: the action's permission.</summary>
     public Permission? Needs { get; init; }
 
     public int MaxCount { get; init; } = Bounds.Count;
@@ -63,10 +63,10 @@ public sealed record Refs<T> : Valued<T>, IReference
 
     public Refs(string name) : base(name) { }
 
-    /// <summary>The types of the nodes it may name. Null: any.</summary>
+    /// <summary>The types of the nodes it can refer to. Null: any.</summary>
     public Func<NodeType[]>? To { get; init { field = value; _targets = new(value); } }
 
-    /// <summary>What whoever names a node needs on it. Null: to see it. For an argument: the action's permission.</summary>
+    /// <summary>The permission that a writer needs on each node it refers to. Null: seeing the node is enough. For an argument: the action's permission.</summary>
     public Permission? Needs { get; init; }
 
     public int MaxCount { get; init; } = Bounds.Count;

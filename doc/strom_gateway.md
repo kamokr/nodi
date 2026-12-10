@@ -26,7 +26,7 @@ As in the core, the numbered statements (G1, G2, ...) are the laws, and the text
 | `GET /health` | Returns 200 while the server admits clients, and 503 before then and while it stops. Needs no authentication, so that load balancers and service managers can call it. |
 | `GET /connect` | Upgrades the request to a WebSocket. A request that is not an upgrade gets 400. While the server admits clients, the Gateway accepts every upgrade, and the first message authenticates the connection (G3); before then and while the server stops, it answers 503. |
 
-The body of `POST /sign-in` is a JSON object with exactly two members, the strings `login` and `password`, and takes at most 16 KiB. The Gateway hands the attempt to the kernel (`engine.SignInAsync`) with the client's IP address (G2), and answers:
+The body of `POST /sign-in` is a JSON object with exactly two members, the strings `login` and `password`, and takes at most 16 KiB. The Gateway passes the attempt to the kernel (`engine.SignInAsync`) with the client's IP address (G2), and answers:
 
 | Status | Body | When |
 |---|---|---|

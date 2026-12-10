@@ -4,7 +4,7 @@ using static Strom.Tests.TestServer;
 namespace Strom.Tests;
 
 /// <summary>What the random tests share: writes of every kind to any node, and what an account sees, as text.</summary>
-/// <remarks>Ids are put in order wherever they are picked from, so that a seed gives the same run each time.</remarks>
+/// <remarks>Ids are sorted wherever they are picked from, so that a seed gives the same run each time.</remarks>
 internal static class Randomly
 {
     private static readonly string[] Permissions =
@@ -114,10 +114,10 @@ internal static class Randomly
         }
     }
 
-    /// <summary>All nodes, hidden ones too.</summary>
+    /// <summary>All nodes, including hidden ones.</summary>
     public static List<Uuid> Nodes(Reader server) => [.. server.Schema.Types.SelectMany(m => server.World.Having(EveryNode.Type, m.TypeJson)).Order()];
 
-    /// <summary>Disabled ones too.</summary>
+    /// <summary>Including disabled ones.</summary>
     public static List<Uuid> Accounts(Reader server) => [.. server.World.Having(EveryNode.Type, server.Schema.Find(Core.Account)!.TypeJson)];
 
     /// <returns>Null: it is committed.</returns>
@@ -140,13 +140,13 @@ internal static class Randomly
 
     // ---- what is seen ----
 
-    /// <summary>All that a follower that begins now is sent: the account's whole view.</summary>
+    /// <summary>Everything that a new follower's first message holds: the account's whole view.</summary>
     public static HashSet<string> Fresh(Engine engine, Uuid? account) => [.. engine.Follow(account).Next()!.Facts.Where(f => f.Json is not null).Select(Text)];
 
-    /// <summary>All that a copy holds.</summary>
+    /// <summary>Everything that a copy holds.</summary>
     public static HashSet<string> Facts(Copy copy) => Facts(copy.Read());
 
-    /// <summary>All that a copy holds, as it reads.</summary>
+    /// <summary>Everything that a copy holds, as read from it.</summary>
     public static HashSet<string> Facts(Reader copy)
         => [.. copy.World.Nodes.SelectMany(n => n.Value.All.Select(f => Text(new Fact(n.Key, f.Property, f.Key.IsNone ? null : f.Key.ToString(), f.Held.ToJson()))))];
 
@@ -157,7 +157,7 @@ internal static class Randomly
 
     public static string Who(Uuid? account) => account is { } id ? NameOf(id) : "the server";
 
-    /// <summary>All that is broken now, and how badly, by node, rule or limit, and property.</summary>
+    /// <summary>Everything that is broken now, and how badly, by node, rule or limit, and property.</summary>
     public static Dictionary<string, int> Broken(Engine engine)
         => engine.Broken().ToDictionary(b => $"{(b.Problem.Node is { } node ? NameOf(node) : "")} {b.Problem.Name} {b.Problem.Property}".TrimEnd(), b => b.Broken);
 

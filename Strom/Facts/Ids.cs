@@ -4,8 +4,8 @@ using System.Collections.Immutable;
 namespace Strom;
 
 /// <summary>
-/// A set of nodes, which never changes. They come in the order of their ids, so that the order of those one sees tells nothing
-/// about others.
+/// An immutable set of nodes. They are in the order of their ids, so that the order of the nodes that a reader sees reveals
+/// nothing about the others.
 /// </summary>
 internal sealed class Ids : IReadOnlyCollection<Uuid>
 {

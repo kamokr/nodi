@@ -21,19 +21,19 @@ public sealed class ActionContext
     /// <summary>The node of the action, as it is in the scope.</summary>
     public Node Node => Scope.Get(_node);
 
-    /// <summary>Acts for the caller, or for the caller as the server. It is committed when the handler has returned.</summary>
+    /// <summary>The scope, which acts for the caller, or for the caller as the server. It is committed when the handler returns.</summary>
     public Scope Scope { get; private set; }
 
     public Values Arguments { get; }
     public Values Results { get; }
     public CancellationToken Cancelled { get; }
 
-    /// <summary>After waiting for something, such as a device: the scope goes on with the world as it is now, and what was read before does not count.</summary>
+    /// <summary>Called after waiting for something, such as a device: the scope continues with the world as it is now, and what it read before no longer counts.</summary>
     public void Renew() => Scope = Scope.Renew();
 }
 
-/// <summary>What an action answers, with the number of the commit that it made, or else of the last one.</summary>
+/// <summary>The result of an action, with the number of the commit that it made, or otherwise of the last commit.</summary>
 public sealed record Answer(long Sequence, Values Results);
 
-/// <summary>What a form for an action shows: the arguments with their initial values, and all that is wrong with them.</summary>
+/// <summary>What a form for an action shows: the arguments with their initial values, and everything that is wrong with them.</summary>
 public sealed record Form(Values Arguments, IReadOnlyList<Problem> Problems);

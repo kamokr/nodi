@@ -11,7 +11,7 @@ namespace Strom.Tests;
 ///   north: guard, gus (LiveView on a1); technician, tom (Management and ManageAmbits on north)
 ///     A: operator, olga (LiveView); manager, max (LiveView, ManageAccess); admin, ada (*); each on A
 ///       ra: a1, a2
-///       ga: names a2 and a1
+///       ga: refers to a2 and a1
 ///     B
 ///       rb: b1, b2
 /// </code>
@@ -24,7 +24,7 @@ internal sealed class TestServer
 
     private TestServer(Action<Server> setup, MemoryStore store, SignInSettings signIn) => (_setup, Store, SignIn) = (setup, store, signIn);
 
-    /// <summary>Of every account that <see cref="Fill"/> makes.</summary>
+    /// <summary>The password of every account that <see cref="Fill"/> creates.</summary>
     public const string Passphrase = "correct horse battery staple";
 
     /// <summary>Of <see cref="Passphrase"/>, the same in every test, so that two trees are alike.</summary>
@@ -39,13 +39,13 @@ internal sealed class TestServer
     public int LogLength { get; private init; } = 100_000;
     public Engine Engine { get; private set; } = null!;
 
-    /// <summary>The faults of modules, by where they were.</summary>
+    /// <summary>The faults of modules, by where they occurred.</summary>
     public ConcurrentQueue<string> Faults { get; } = [];
 
-    /// <summary>Of attempts to sign in, in their order.</summary>
+    /// <summary>The records of sign-in attempts, in their order.</summary>
     public ConcurrentQueue<SignInRecord> Records { get; } = [];
 
-    /// <param name="setup">What to load besides.</param>
+    /// <param name="setup">What to load in addition.</param>
     /// <param name="signIn">Null: <see cref="Quick"/>.</param>
     public static async Task<TestServer> StartAsync(Action<Server>? setup = null, int logLength = 100_000, SignInSettings? signIn = null)
     {
@@ -126,7 +126,7 @@ internal sealed class TestServer
     public Task<Answer> ChangePassword(string account, string of, string current, string next)
         => Invoke(account, of, Core.ChangePassword, v => v.Set(Core.CurrentPassword, new Secret(current)).Set(Core.NewPassword, new Secret(next)));
 
-    /// <summary>Whether the account's hash is of the password.</summary>
+    /// <summary>Whether the account's hash matches the password.</summary>
     public bool HasPassword(string account, string password) => Passwords.Matches(Read().Get(Id(account)).Get(Core.Password)!.Value, password);
 
     public static async Task<Refused> Fails(Why why, Func<Task> work)
@@ -176,7 +176,7 @@ internal sealed class TestServer
     }, Id(role));
 }
 
-/// <summary>Goes on only when a test says so, and its timers with it.</summary>
+/// <summary>Advances only when a test says so, and its timers with it.</summary>
 internal sealed class TestTime : TimeProvider
 {
     private readonly Lock _lock = new();

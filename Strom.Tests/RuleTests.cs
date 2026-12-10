@@ -89,7 +89,7 @@ public sealed class RuleTests
         Assert.Contains("the rule X.Works", t.Faults);
         await t.Do(null, s => s.Set(Id("t1"), size, 14));
 
-        // at the start it is accepted, like anything that is broken then, and other work goes on
+        // at startup it is accepted, like anything that is broken at that time, and other work continues
         var without = await t.RestartAsync(With([Core.Name, size]));
         await without.Do(null, s => s.Set(Id("t1"), size, 13));
         var started = await without.RestartAsync(With([Core.Name, size, color], works));
@@ -99,7 +99,7 @@ public sealed class RuleTests
         await started.Do(null, s => s.Set(Id("t1"), size, 1));
         await started.Fails(Why.Invalid, null, s => s.Set(Id("t1"), size, 101));
 
-        // once the formula works, the start writes what it gives
+        // once the formula works, the startup writes its result
         var mended = await started.RestartAsync(With([Core.Name, size, color with { Initial = "red" }]));
         Assert.AreEqual("red", mended.Read().Get(Id("t1")).Get(color));
     }

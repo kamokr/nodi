@@ -1,9 +1,9 @@
 namespace Strom;
 
-/// <summary>What cells say to whoever reads.</summary>
+/// <summary>The answers that cells give to a reader.</summary>
 internal static class Answers
 {
-    /// <summary>Whether two readers are told the same: one account then and now, or the server.</summary>
+    /// <summary>Whether two readers receive the same answer: one account at two moments, or the server.</summary>
     public static bool AreSame(Cell cell, Reader then, Reader now) => cell.Kind switch
     {
         CellKind.Fact => Held.AreSame(Fact(cell, then), Fact(cell, now)),

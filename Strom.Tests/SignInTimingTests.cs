@@ -5,13 +5,13 @@ using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>What sign-in states about time, with hashes of 600 000 iterations as servers make them. Each runs alone, as other tests would slow it down.</summary>
+/// <summary>What sign-in states about time, with hashes of 600 000 iterations as servers generate them. Each runs alone, because other tests would slow it down.</summary>
 [TestClass]
 public sealed class SignInTimingTests
 {
     public TestContext TestContext { get; set; } = null!;
 
-    /// <summary>L2: neither the answer nor its time tells why an attempt failed.</summary>
+    /// <summary>L2: neither the answer nor its timing reveals why an attempt failed.</summary>
     [TestMethod, DoNotParallelize]
     public async Task Every_kind_of_attempt_takes_as_long_as_the_others()
     {
@@ -20,7 +20,7 @@ public sealed class SignInTimingTests
         (string Kind, string Login, string Password, bool SignsIn)[] kinds =
         [
             ("the right password", "olga", Passphrase, true),
-            ("capitals in the login", "Olga", Passphrase, true),
+            ("upper case in the login", "Olga", Passphrase, true),
             ("a wrong password", "olga", Wrong, false),
             ("a login that no account has", "nobody", Passphrase, false),
             ("a disabled account", "max", Passphrase, false),
@@ -29,9 +29,9 @@ public sealed class SignInTimingTests
         var times = kinds.Select(_ => new List<double>()).ToArray();
         for (var round = 0; round <= 20; round++)   // the first warms up
         {
-            for (var k = 0; k < kinds.Length; k++)   // interleaved, so that what slows the machine slows each kind alike
+            for (var k = 0; k < kinds.Length; k++)   // interleaved, so that what slows the machine slows each kind equally
             {
-                var address = IPAddress.Parse($"10.0.{round}.{k}");   // a new one each time, so that no count refuses
+                var address = IPAddress.Parse($"10.0.{round}.{k}");   // a new one each time, so that no count throttles
                 var watch = Stopwatch.StartNew();
                 var signsIn = await SignsIn(t.Engine.SignInAsync(kinds[k].Login, kinds[k].Password, address));
                 var elapsed = watch.Elapsed.TotalMilliseconds;
@@ -58,7 +58,7 @@ public sealed class SignInTimingTests
         var signIns = Enumerable.Range(0, 300).Select(i => i % 3 == 0 ? known : IPAddress.Parse($"10.1.{i / 256}.{i % 256}"))
             .Select(address => t.Engine.SignInAsync("olga", Passphrase, address)).ToList();
         if (hashing.Done != done)
-            Assert.Inconclusive("A hash was done before the last sign-in was asked for.");
+            Assert.Inconclusive("A hash finished before the last sign-in was requested.");
         var atOnce = signIns.Select(s => s.IsCompleted).ToList();
         await Task.WhenAll(signIns.Select(async s => await SignsIn(s, "Strom.Busy")));
         var waited = watch.Elapsed;
@@ -70,16 +70,16 @@ public sealed class SignInTimingTests
             Assert.AreEqual(i < 102, signIns[i].IsCompletedSuccessfully, $"sign-in {i}");
         }
         var retryAfter = ((Refused)signIns[^1].Exception!.InnerException!).RetryAfter!.Value;
-        TestContext.WriteLine($"The last of those who waited was done after {waited.TotalSeconds:F1} s; those refused were told to try again after {retryAfter.TotalSeconds:F1} s");
-        Assert.IsInRange(waited / 2, waited * 2, retryAfter, "about when those who wait are done");
+        TestContext.WriteLine($"The last of those that waited finished after {waited.TotalSeconds:F1} s; those refused were told to try again after {retryAfter.TotalSeconds:F1} s");
+        Assert.IsInRange(waited / 2, waited * 2, retryAfter, "about when the waiting ones finish");
 
         var fromKnown = t.Records.Select(r => r.Address.Equals(known)).ToList();
         Assert.HasCount(102, fromKnown);
         Assert.IsLessThanOrEqualTo(2, fromKnown.Take(fromKnown.LastIndexOf(true)).Count(k => !k),
-            "those from a known address were hashed before the others that waited, but for one of the first two and one at the turn");
+            "those from a known address were hashed before the others that waited, except for one of the first two and one at the turn");
     }
 
-    /// <summary>L1 and L3: a hash takes 68 ms, a sign-in costs a hash, and a token is checked in 2 µs.</summary>
+    /// <summary>L1 and L3: a hash takes 68 ms, a sign-in costs a hash, and a token is verified in 2 µs.</summary>
     [TestMethod, DoNotParallelize]
     public async Task A_hash_a_sign_in_and_a_check_of_a_token_take_the_time_that_the_document_states()
     {
@@ -111,7 +111,7 @@ public sealed class SignInTimingTests
         Assert.IsLessThan(2.0 * 3, check);
     }
 
-    /// <summary>A test server whose hashes have as many iterations as a real one's, olga's and max's among them.</summary>
+    /// <summary>A test server whose hashes, including olga's and max's, have as many iterations as a real server's.</summary>
     private static async Task<TestServer> RealAsync()
     {
         var t = await StartAsync(signIn: new());
@@ -159,7 +159,7 @@ internal static class Attempts
 
     public static async Task NotSignedIn(Task<SignedIn> attempt) => Assert.IsFalse(await SignsIn(attempt));
 
-    /// <summary>Refused by a count: at once, with no hash.</summary>
+    /// <summary>Throttled by a count: at once, without a hash.</summary>
     /// <returns>When to try again.</returns>
     public static async Task<TimeSpan> Throttled(TestServer t, Func<Task> attempt)
     {

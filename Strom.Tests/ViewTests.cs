@@ -24,7 +24,7 @@ public sealed class ViewTests
         var t = await StartAsync();
         await t.Do(null, s => AddAccount(s, "north", "useless", "una", ["ga"], Ptz.Name));   // groups have nothing to move
         Assert.IsFalse(t.Sees("una", "ga") || t.Sees("una", "A"));
-        Assert.IsTrue(t.Sees("una", "north"));                                             // the way to the account
+        Assert.IsTrue(t.Sees("una", "north"));                                             // the path to the account
         await t.Do(null, s => s.Put(Id("useless"), Core.Permissions, LiveView.Name, true));
         Assert.IsTrue(t.Sees("una", "ga") && t.Sees("una", "A"));
     }
@@ -120,7 +120,7 @@ public sealed class ViewTests
         await t.Fails(Why.Forbidden, "olga", s => s.Remove(Id("ga"), Channels, Id("a2")));
         await t.Do(null, s => s.Delete(Id("a2")));
         Assert.AreEqual("", Names(t.Read().Get(Id("ga")).Get(Channels)));
-        await t.Do("tom", s => s.Remove(Id("ga"), Channels, Id("a2")));       // gone: nothing changes
+        await t.Do("tom", s => s.Remove(Id("ga"), Channels, Id("a2")));       // not there: nothing changes
     }
 
     [TestMethod]
@@ -213,7 +213,7 @@ public sealed class ViewTests
         await t.Fails(Why.Forbidden, "max", s => s.Create(FavouriteList, Id("olga"), v => v.Set(Core.Name, "x")));
         await t.Do(null, s => { s.Remove(Id("operator"), Core.Permissions, LiveView.Name); s.Put(Id("operator"), Core.Permissions, Ptz.Name, true); });
         await t.Fails(Why.Forbidden, "olga", s => s.Put(Id("mine"), Favourites, Id("a2")));   // sees it, but not live
-        await t.Do("olga", s => s.Remove(Id("mine"), Favourites, Id("a1")));                 // taking out needs nothing on the target
+        await t.Do("olga", s => s.Remove(Id("mine"), Favourites, Id("a1")));                 // removing needs nothing on the target
     }
 
     [TestMethod]

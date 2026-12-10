@@ -1,9 +1,9 @@
 namespace Strom;
 
-/// <summary>M3: what does not fit in a module.</summary>
+/// <summary>M3: finds what does not fit in a module.</summary>
 internal static class ModuleCheck
 {
-    /// <summary>The first module that does not fit among the others, and why. Where two use one name, it is the later one. Null: all fit.</summary>
+    /// <summary>The first module that does not fit among the others, and why. Where two modules use the same name, it is the later one. Null: all fit.</summary>
     public static (int At, IReadOnlyList<string> Problems)? FirstThatDoesNotFit(IReadOnlyList<Module> modules, Func<NodeAction, bool> isHandled)
     {
         var names = EveryNode.Names.ToDictionary(n => n, object (n) => n);
@@ -27,7 +27,7 @@ internal static class ModuleCheck
         public void Run()
         {
             if (!Names.IsValid(module.Name) || module.Name.Contains('.'))
-                Problems.Add($"{module}: a module's name is made of letters and digits, and starts with a capital");
+                Problems.Add($"{module}: a module's name consists of letters and digits, and starts with a capital letter");
             Once(module.Name, module);
             foreach (var permission in module.Permissions)
             {
@@ -46,7 +46,7 @@ internal static class ModuleCheck
                 if (!type.Memory)
                 {
                     var needed = type.Under().Concat(type.Properties.OfType<Ref>().Where(r => r.Essential).SelectMany(r => r.To?.Invoke() ?? []));
-                    Problems.AddRange(needed.Where(t => t.Memory).Select(t => $"{type}: is kept, and {t}, which it cannot be without, is gone after a restart"));
+                    Problems.AddRange(needed.Where(t => t.Memory).Select(t => $"{type}: is stored, but {t}, which it cannot exist without, is not stored"));
                 }
             }
             foreach (var extension in module.Extensions)
@@ -57,11 +57,11 @@ internal static class ModuleCheck
                 Check(extension.Of, extension.Properties, extension.Rules, extension.Actions, extension.Signals);
                 Twice(extension.Of, extension.Properties, extension.Of.Properties.Concat(modules.SelectMany(m => m.Extensions).TakeWhile(e => e != extension).Where(e => e.Of == extension.Of).SelectMany(e => e.Properties)));
                 Problems.AddRange(extension.Properties.Where(p => p.Required && !p.HasInitial)
-                    .Select(p => $"{p}: is required, and has no initial value for those who create a {extension.Of} and do not know {module}"));
+                    .Select(p => $"{p}: is required, but has no initial value for whoever creates a {extension.Of} without knowing {module}"));
                 if (!extension.Of.Memory)
                 {
                     Problems.AddRange(extension.Properties.OfType<Ref>().Where(r => r.Essential).SelectMany(r => r.To?.Invoke() ?? []).Where(t => t.Memory)
-                        .Select(t => $"{extension.Of}: is kept, and {t}, which it cannot be without, is gone after a restart"));
+                        .Select(t => $"{extension.Of}: is stored, but {t}, which it cannot exist without, is not stored"));
                 }
             }
         }
@@ -114,7 +114,7 @@ internal static class ModuleCheck
         private void Own(string name)
         {
             if (!name.StartsWith(module.Name + ".", StringComparison.Ordinal))
-                Problems.Add($"{name}: what {module} declares starts with {module}.");
+                Problems.Add($"{name}: a name that {module} declares starts with {module} and a dot");
         }
 
         private void Once(string name, object meaning)
@@ -136,7 +136,7 @@ internal static class ModuleCheck
         private void Valid(string name)
         {
             if (!Names.IsValid(name))
-                Problems.Add($"{name}: a name is made of letters and digits, in parts that start with a capital, with dots between them");
+                Problems.Add($"{name}: a name consists of parts of letters and digits, each starting with a capital letter, separated by dots");
         }
 
         private void Loaded(string by, IEnumerable<NodeType> types) => Problems.AddRange(types.Where(t => !_types.Contains(t)).Select(t => $"{by}: {t} is not loaded"));

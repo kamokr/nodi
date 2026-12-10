@@ -8,8 +8,8 @@ namespace Strom;
 internal sealed record Trouble(string Why, string Name, string Text, Uuid? Node = null, string? Property = null)
 {
     public static readonly Trouble Cancelled = new("cancelled", "Strom.Cancelled", "The request was cancelled before its commit started.");
-    public static readonly Trouble TooManyRequests = new("not_now", "Strom.TooManyRequests", "Too many requests wait on the connection.");
-    public static readonly Trouble Failed = new("failed", "Strom.Failed", "Something went wrong on the server.");
+    public static readonly Trouble TooManyRequests = new("not_now", "Strom.TooManyRequests", "Too many requests are waiting on the connection.");
+    public static readonly Trouble Failed = new("failed", "Strom.Failed", "An error occurred on the server.");
 
     public static Trouble Of(Problem problem) => new(WhyOf(problem.Why), problem.Name, problem.Text, problem.Node, problem.Property);
     public static Trouble Malformed(string text) => new("malformed", "Strom.Malformed", text);
@@ -44,7 +44,7 @@ internal static class Messages
         return buffer.WrittenSpan.ToArray();
     }
 
-    /// <param name="fields">Next to the id.</param>
+    /// <param name="fields">Alongside the id.</param>
     public static byte[] Answer(long id, Action<Utf8JsonWriter>? fields = null) => Write(w =>
     {
         w.WriteStartObject();

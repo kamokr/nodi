@@ -17,9 +17,9 @@ public sealed class FileTests
         await using (var first = await StartAsync(path, keys, fill: true))
         {
             await Assert.ThrowsAsync<IOException>(() => SqliteStore.OpenAsync(path, keys));
-            await first.Engine.DoAsync(s => s.Set(Id("rb"), Cctv.Port, 8001));   // and the first goes on
+            await first.Engine.DoAsync(s => s.Set(Id("rb"), Cctv.Port, 8001));   // and the first continues
         }
-        await using var next = await StartAsync(path, keys);   // once the first has let the file go
+        await using var next = await StartAsync(path, keys);   // once the first has released the file
         Assert.AreEqual(8001, next.Engine.Read().Get(Id("rb")).Get(Cctv.Port));
     }
 
@@ -54,7 +54,7 @@ public sealed class FileTests
             Scalar(db, "PRAGMA user_version = 2");
         }
         await Assert.ThrowsExactlyAsync<NotSupportedException>(() => SqliteStore.OpenAsync(path, keys));
-        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))   // the refused store has let the file go
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))   // the refused store has released the file
         {
         }
 
@@ -63,12 +63,12 @@ public sealed class FileTests
         await using (var server = await StartAsync(path, keys))   // and changed nothing
             Assert.AreEqual("Site A", server.Engine.Read().Get(Id("A")).Get(Core.Name));
 
-        File.WriteAllBytes(folder.File("empty.db"), []);   // an empty file is as none
+        File.WriteAllBytes(folder.File("empty.db"), []);   // an empty file counts as none
         await using var empty = await StartAsync(folder.File("empty.db"), keys);
         Assert.IsNotNull(empty.Engine.Read().Find(Core.RootId));
     }
 
-    /// <returns>How SQLite would do the query.</returns>
+    /// <returns>How SQLite would execute the query.</returns>
     private static string Plan(SqliteConnection db, string sql)
     {
         using var explain = db.CreateCommand();
