@@ -104,7 +104,7 @@ internal sealed class TestServer
     public bool Sees(string account, string node) => Read(account).Find(Id(node)) is not null;
     public bool Exists(string node) => Read().Find(Id(node)) is not null;
     public Scope Begin(string? account = null) => Engine.Begin(IdOf(account));
-    public Follower Follow(string? account, params string[] tops) => Engine.Follow(IdOf(account), [.. tops.DefaultIfEmpty("root").Select(n => new Part(Id(n)))]);
+    public Follower Follow(string? account) => Engine.Follow(IdOf(account));
 
     /// <summary>In one scope, which is committed once.</summary>
     public async Task<long> Do(string? account, Action<Scope> work)

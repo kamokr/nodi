@@ -73,15 +73,15 @@ public sealed class FollowerTests
     public async Task A_signal_reaches_who_holds_its_permission_with_the_state_of_its_commit_and_its_payload_through_the_view()
     {
         var t = await StartAsync();
-        var (olga, tom) = (t.Follow("olga"), t.Follow("tom", "B"));
+        var (ada, olga) = (t.Follow("ada"), t.Follow("olga"));
+        ada.Next();
         olga.Next();
-        tom.Next();
-        await t.Do(null, s => { s.Send(Id("a1"), Motion, v => v.Set(At, t.Time.Now).Put(SeenBy, Id("a1")).Put(SeenBy, Id("b1"))); s.Set(Id("a1"), State, RecorderState.Online); });
-        var change = olga.Next()!;
+        await t.Do(null, s => { s.Send(Id("ra"), Restarted, v => v.Set(At, t.Time.Now).Put(Interrupted, Id("a1")).Put(Interrupted, Id("b1"))); s.Set(Id("a1"), State, RecorderState.Online); });
+        var change = ada.Next()!;
         Assert.HasCount(1, change.Signals);
         Assert.HasCount(1, change.Facts);
-        Assert.IsNull(tom.Next());
-        Assert.AreEqual("a1", Names(change.Signals[0].Values.Get(SeenBy)));   // olga does not see b1
+        Assert.IsTrue(olga.Next() is { Signals.Count: 0, Facts.Count: 1 });   // olga sees ra, but does not hold DeviceInfo
+        Assert.AreEqual("a1", Names(change.Signals[0].Values.Get(Interrupted)));   // ada does not see b1
         Assert.AreEqual(t.Time.Now, change.Signals[0].Values.Get(At));
     }
 
@@ -91,19 +91,21 @@ public sealed class FollowerTests
         var t = await StartAsync();
         await t.Do(null, s => AddAccount(s, "A", "mover", "mia", ["A"], Ptz.Name));
         var mia = t.Follow("mia");
-        Assert.IsTrue(mia.Next()!.Facts.Any(f => f.Node == Id("a1")));
-        await t.Do(null, s => s.Send(Id("a1"), Motion, v => v.Set(At, t.Time.Now)));
+        Assert.IsTrue(mia.Next()!.Facts.Any(f => f.Node == Id("ra")));
+        await t.Do(null, s => s.Send(Id("ra"), Restarted, v => v.Set(At, t.Time.Now)));
         Assert.IsNull(mia.Next());
     }
 
     [TestMethod]
-    public async Task The_server_follows_everything_secrets_included()
+    public async Task The_server_follows_the_whole_world_secrets_included()
     {
         var t = await StartAsync();
-        var drivers = t.Engine.Follow(null, new Part(Id("A")) { Properties = [Host, Password] });
-        Assert.AreEqual("\"device\"", drivers.Next()!.Facts.Single(f => f.Node == Id("ra") && f.Property == Password.Name).Json);
+        var drivers = t.Engine.Follow(null);
+        var first = drivers.Next()!;
+        Assert.AreEqual("\"device\"", first.Facts.Single(f => f.Node == Id("ra") && f.Property == Password.Name).Json);
+        Assert.IsTrue(first.Facts.Any(f => f.Node == Id("max")) && first.Facts.Any(f => f.Node == Id("b1")));
         await t.Do("tom", s => s.Set(Id("ra"), Username, "root"));
-        Assert.IsNull(drivers.Next());
+        Assert.IsTrue(drivers.Next()!.Facts is [{ Property: "Cctv.Username", Json: "\"root\"" }]);
         await t.Do("tom", s => s.Set(Id("ra"), Host, "h"));
         Assert.IsTrue(drivers.Next()!.Facts is [{ Property: "Cctv.Host", Json: "\"h\"" }]);
         await t.Do("tom", s => s.Set(Id("ra"), Password, new Secret("other")));
@@ -114,7 +116,7 @@ public sealed class FollowerTests
     public async Task Of_a_secret_an_account_is_sent_only_that_it_is_set()
     {
         var t = await StartAsync();
-        var follower = t.Follow("tom", "A");
+        var follower = t.Follow("tom");
         Assert.AreEqual("true", follower.Next()!.Facts.Single(f => f.Node == Id("ra") && f.Property == Password.Name).Json);
         await t.Do("tom", s => s.Set(Id("ra"), Password, new Secret("other")));
         Assert.IsNull(follower.Next());
@@ -123,19 +125,7 @@ public sealed class FollowerTests
     }
 
     [TestMethod]
-    public async Task A_follower_of_some_properties_so_deep()
-    {
-        var t = await StartAsync();
-        var tree = t.Engine.Follow(Id("boss"), new Part(Core.RootId) { Depth = 2, Properties = [Core.Name] });
-        var first = tree.Next()!;
-        Assert.IsTrue(first.Facts.Any(f => f.Node == Id("A") && f.Property == Core.Name.Name));
-        Assert.IsFalse(first.Facts.Any(f => f.Node == Id("ra") || f.Property == Retention.Name));
-        await t.Do(null, s => { s.Set(Id("ra"), Host, "h"); s.Set(Id("A"), Retention, 5); });
-        Assert.IsNull(tree.Next());
-    }
-
-    [TestMethod]
-    public async Task A_node_that_parts_cover_is_sent_once_with_the_properties_that_they_list()
+    public async Task A_follower_is_sent_the_whole_view_every_node_that_the_account_sees_with_all_that_it_reads()
     {
         var compared = 0;
         for (var seed = 0; seed < 20; seed++)
@@ -147,60 +137,15 @@ public sealed class FollowerTests
             var (server, world) = (t.Engine.Read(), t.Engine.Read().World);
             foreach (var account in Randomly.Accounts(server).Where(a => t.Engine.TryLook(a, out _, out _)).Select(a => (Uuid?)a).Append(null))
             {
-                Part[] parts = [.. Enumerable.Range(0, random.Next(1, 5)).Select(_ => new Part(Randomly.Pick(random, Randomly.Nodes(server)))
-                {
-                    Depth = random.Next(4),
-                    Properties = random.Next(4) switch { 0 => null, 1 => [Core.Name], 2 => [], _ => [Host, Channels, Core.Name] },
-                })];
-                var all = t.Engine.Follow(account, new Part(Core.RootId)).Next()!.Facts;
-                var sent = t.Engine.Follow(account, parts).Next()!.Facts;
-                CollectionAssert.AreEquivalent(all.Where(Covered).Select(Randomly.Text).ToList(), sent.Select(Randomly.Text).ToList(), $"seed {seed}, {Randomly.Who(account)}: {string.Join("; ", parts.Select(p => p.ToString()))}");
+                // as the core says, without the follower's walk: every node there is, as the view finds it
+                var view = t.Engine.Read(account);
+                var expected = world.Nodes.Select(n => view.Find(n.Key)).OfType<Node>().SelectMany(n => n.Facts()).Select(Randomly.Text).ToList();
+                var sent = t.Engine.Follow(account).Next()!.Facts.Select(Randomly.Text).ToList();
+                CollectionAssert.AreEquivalent(expected, sent, $"seed {seed}, {Randomly.Who(account)}");
                 compared++;
-
-                // as the core says, without the follower's index
-                bool Covered(Fact fact)
-                {
-                    var (covered, all, listed) = (false, false, new HashSet<string>());
-                    var at = fact.Node;
-                    for (var level = 0; !at.IsEmpty; level++, at = world.Find(at)?.Parent ?? default)
-                    {
-                        foreach (var part in parts.Where(p => p.Node == at && p.Depth >= level))
-                        {
-                            covered = true;
-                            all |= part.Properties is null;
-                            listed.UnionWith(part.Properties?.Select(p => p.Name) ?? []);
-                        }
-                    }
-                    return covered && (fact.Property is "Strom.Type" or "Strom.Parent" or "Strom.May" || all || listed.Contains(fact.Property));
-                }
             }
         }
         Assert.IsGreaterThan(100, compared);
-    }
-
-    [TestMethod]
-    public void A_part_reaches_from_none_to_all_levels_under_its_node()
-    {
-        Assert.AreEqual(0, new Part(Core.RootId) { Depth = 0 }.Depth);
-        Assert.AreEqual(Bounds.Depth, new Part(Core.RootId).Depth);
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Part(Core.RootId) { Depth = -1 });
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Part(Core.RootId) { Depth = Bounds.Depth + 1 });
-    }
-
-    [TestMethod]
-    public async Task What_is_followed_can_change_and_the_next_message_is_the_difference_then_too()
-    {
-        var t = await StartAsync();
-        var (follower, copy) = (t.Engine.Follow(Id("boss"), new Part(Id("A")) { Depth = 1 }), new Copy(t.Engine.Schema));
-        Apply(copy, follower.Next());
-        Assert.IsTrue(copy.Read().Find(Id("ra")) is not null && copy.Read().Find(Id("a1")) is null);
-        follower.What = [new Part(Id("A")) { Depth = 1 }, new Part(Id("ra")) { Depth = 1 }];   // opens ra
-        var opened = follower.Next()!;
-        Apply(copy, opened);
-        Assert.AreEqual("a1 a2", Sorted(opened.Facts.Select(f => f.Node).Distinct()));   // and nothing again
-        follower.What = [new Part(Id("ra")) { Depth = 1 }];
-        Apply(copy, follower.Next());
-        Assert.IsTrue(copy.Read().Find(Id("A")) is null && copy.Read().Find(Id("ra")) is not null && copy.Read().Find(Id("a1")) is not null);
     }
 
     [TestMethod]
@@ -209,7 +154,7 @@ public sealed class FollowerTests
         var t = await StartAsync(logLength: 3);
         var (follower, copy) = (t.Follow("olga"), new Copy(t.Engine.Schema));
         Apply(copy, follower.Next());
-        await t.Do(null, s => s.Send(Id("a1"), Motion, v => v.Set(At, t.Time.Now)));
+        await t.Do(null, s => s.Send(Id("ra"), Restarted, v => v.Set(At, t.Time.Now)));
         for (var i = 0; i < 5; i++)
             await t.Do(null, s => s.Set(Id("a1"), Core.Name, $"{i}"));
         var change = follower.Next()!;
@@ -220,11 +165,11 @@ public sealed class FollowerTests
     }
 
     [TestMethod]
-    public async Task Following_what_is_not_there_is_no_mistake_and_it_is_sent_when_it_is_there()
+    public async Task What_comes_into_the_view_is_sent_in_the_next_message()
     {
         var t = await StartAsync();
-        var follower = t.Follow("gus", "r2");
-        Assert.IsTrue(follower.Next() is { Facts.Count: 0, Gone.Count: 0 });
+        var follower = t.Follow("gus");
+        follower.Next();
         await t.Do("tom", s => s.Create(Recorder, Id("A"), v => v.Set(Host, "h"), Id("r2")));
         Assert.IsNull(follower.Next());   // gus sees one channel, and the way to it
         await t.Do(null, s => { s.Create(Channel, Id("r2"), v => v.Set(Core.Name, "x"), Id("c")); s.Put(Id("guard"), Core.Nodes, Id("c")); });
@@ -263,11 +208,6 @@ public sealed class FollowerTests
         await t.Do(null, s => s.Set(Id("a1"), Core.Name, "seen"));
         Assert.IsTrue(await next);
         Assert.IsTrue(messages.Current.Facts is [{ Json: "\"seen\"" }]);
-
-        next = messages.MoveNextAsync().AsTask();
-        follower.What = [new Part(Id("ra"))];
-        Assert.IsTrue(await next);
-        Assert.AreEqual("root", Names(messages.Current.Gone));   // with all under it, and ra comes anew
 
         next = messages.MoveNextAsync().AsTask();
         stop.Cancel();

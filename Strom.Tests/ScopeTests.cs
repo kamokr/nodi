@@ -293,7 +293,7 @@ public sealed class ScopeTests
         var s = t.Begin("tom");
         s.Create(Recorder, Id("A"), v => v.Set(Host, "h2"), Id("r2"));
         s.Set(Id("ra"), Port, s.Get(Id("ra")).Get(Port) + 1);
-        s.Send(Id("a1"), Motion, v => v.Set(At, t.Time.Now));
+        s.Send(Id("ra"), Restarted, v => v.Set(At, t.Time.Now));
         Assert.AreEqual("Recorder 2", s.Get(Id("r2")).Get(Core.Name));
         await t.Do(null, o => { o.Create(Recorder, Id("A"), v => v.Set(Host, "h3"), Id("r3")); o.Set(Id("ra"), Port, 9000); });
         await Fails(Why.Conflict, () => s.CommitAsync());
@@ -301,7 +301,7 @@ public sealed class ScopeTests
         var renewed = s.Renew();
         Assert.AreEqual("Recorder 3", renewed.Get(Id("r2")).Get(Core.Name));
         Assert.AreEqual(8001, renewed.Get(Id("ra")).Get(Port));   // a write, which is not done again
-        var follower = t.Follow("olga");
+        var follower = t.Follow("ada");
         follower.Next();
         await renewed.CommitAsync();
         Assert.AreEqual("Recorder 3", t.Read().Get(Id("r2")).Get(Core.Name));

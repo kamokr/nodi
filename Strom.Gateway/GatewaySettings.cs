@@ -14,9 +14,6 @@ public sealed record GatewaySettings
     /// <summary>In one <c>write</c> or <c>form</c>.</summary>
     public int MaxWrites { get; init; } = 10_000;
 
-    /// <summary>In one <c>follow</c>, and properties in one part.</summary>
-    public int MaxParts { get; init; } = 1_000;
-
     /// <summary>Requests of one connection that run at once. <c>cancel</c> and <c>ping</c> do not count.</summary>
     public int MaxRunning { get; init; } = 64;
 

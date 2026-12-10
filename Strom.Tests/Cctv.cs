@@ -30,6 +30,11 @@ internal static class Cctv
     /// <summary>Asks the device, which takes a while, and writes what it has learned. The caller may not write that.</summary>
     public static readonly NodeAction Identify = new("Cctv.Identify", DeviceInfo) { Results = [Firmware], AsServer = true };
 
+    /// <summary>A rare event, which may be missed (the core's Recipes): what happens often is a <c>Memory</c> fact.</summary>
+    public static readonly Property<DateTimeOffset> At = new("Cctv.At") { Required = true };
+    public static readonly Refs Interrupted = new("Cctv.Interrupted") { To = () => [Channel!] };
+    public static readonly Signal Restarted = new("Cctv.Restarted", DeviceInfo) { Payload = [At, Interrupted] };
+
     public static readonly NodeType Recorder = new("Cctv.Recorder")
     {
         Under = () => [Core.Ambit], Read = DeviceInfo, Manage = Management,
@@ -41,20 +46,17 @@ internal static class Cctv
         ],
         Rules = [OwnHost],
         Actions = [GetDeviceInfo, Export, Identify],
+        Signals = [Restarted],
     };
 
     // ---- channels ----
-
-    public static readonly Property<DateTimeOffset> At = new("Cctv.At") { Required = true };
-    public static readonly Refs SeenBy = new("Cctv.SeenBy") { To = () => [Channel!] };
-    public static readonly Signal Motion = new("Cctv.Motion", LiveView) { Payload = [At, SeenBy] };
 
     public static readonly Property<string> Moved = new("Cctv.Moved");
     public static readonly NodeAction Move = new("Cctv.Move", Ptz) { Results = [Moved] };
 
     public static readonly NodeType Channel = new("Cctv.Channel")
     {
-        Under = () => [Recorder], Read = LiveView, Manage = Management, Properties = [Core.Name, Core.Tags with { Write = LiveView }, State], Actions = [Move], Signals = [Motion],
+        Under = () => [Recorder], Read = LiveView, Manage = Management, Properties = [Core.Name, Core.Tags with { Write = LiveView }, State], Actions = [Move],
     };
 
     // ---- what names channels and recorders ----

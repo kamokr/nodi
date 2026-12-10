@@ -28,8 +28,8 @@ public sealed class Gateway : IAsyncDisposable
 
     // the follower that watches the accounts with connections (G3)
     private readonly CancellationTokenSource _stopping = new();
-    private TaskCompletionSource _accountsChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private bool _accountsDiffer;
+    private TaskCompletionSource _admitting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private HashSet<Uuid> _admitted = [];   // accounts with connections admitted since the watcher last looked
     private Task _watching = Task.CompletedTask;
 
     public Gateway(Engine engine, GatewaySettings? settings = null) => (Engine, Settings) = (engine, settings ?? new());
@@ -104,9 +104,9 @@ public sealed class Gateway : IAsyncDisposable
             if (connections.Count >= Settings.MaxConnections)
                 return false;
             connections.Add(connection);
-            _accountsDiffer = connections.Count == 1 || _accountsDiffer;
+            _admitted.Add(connection.Account);
         }
-        AccountsChanged();
+        Interlocked.Exchange(ref _admitting, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
         return true;
     }
 
@@ -116,19 +116,14 @@ public sealed class Gateway : IAsyncDisposable
         {
             _all.Remove(connection);
             if (_byAccount.TryGetValue(connection.Account, out var connections) && connections.Remove(connection) && connections.Count == 0)
-            {
                 _byAccount.Remove(connection.Account);
-                _accountsDiffer = true;
-            }
         }
-        AccountsChanged();
     }
 
-    private void AccountsChanged() => Interlocked.Exchange(ref _accountsChanged, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
-
     /// <summary>
-    /// Follows <c>Strom.Password</c> and <c>Strom.Enabled</c> of each account that has a connection, as the server, and checks the
-    /// tokens of an account's connections when a commit changes them or takes the account out (G3).
+    /// Follows the whole world as the server, and checks the tokens of an account's connections when a commit changes its
+    /// <c>Strom.Password</c> or <c>Strom.Enabled</c>, or may have taken it out (G3). It also checks those of each connection that
+    /// is admitted, in case a commit made its token invalid between <c>hello</c> and the admission.
     /// </summary>
     private async Task WatchAsync()
     {
@@ -137,20 +132,25 @@ public sealed class Gateway : IAsyncDisposable
         {
             while (!_stopping.IsCancellationRequested)
             {
-                var different = watcher.Different;   // before looking, so that nothing is missed
-                var changed = Volatile.Read(ref _accountsChanged).Task;
-                List<Uuid>? accounts = null;
+                var (different, admitting) = (watcher.Different, Volatile.Read(ref _admitting).Task);   // before looking, so that nothing is missed
+                HashSet<Uuid> accounts;
                 lock (_lock)
-                {
-                    if (_accountsDiffer)
-                        (accounts, _accountsDiffer) = ([.. _byAccount.Keys], false);
-                }
-                if (accounts is not null)
-                    watcher.What = [.. accounts.Select(a => new Part(a) { Depth = 0, Properties = [Core.Password, Core.Enabled] })];
+                    (accounts, _admitted) = (_admitted, []);
                 if (watcher.Next() is { } change)
-                    Check(change.Gone.Concat(change.Facts.Select(f => f.Node)).ToHashSet());
-                else
-                    await Task.WhenAny(different, changed).WaitAsync(_stopping.Token).ConfigureAwait(false);
+                {
+                    if (change.Gone.Count > 0)   // what goes takes the accounts under it, which the change does not list
+                    {
+                        lock (_lock)
+                            accounts.UnionWith(_byAccount.Keys);
+                    }
+                    accounts.UnionWith(change.Facts.Where(f => f.Property == Core.Password.Name || f.Property == Core.Enabled.Name).Select(f => f.Node));
+                }
+                else if (accounts.Count == 0)
+                {
+                    await Task.WhenAny(different, admitting).WaitAsync(_stopping.Token).ConfigureAwait(false);
+                    continue;
+                }
+                Check(accounts);
             }
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)

@@ -17,9 +17,9 @@ public sealed class MessageTests
                 new Fact(Id("ra"), "Strom.Tags", "Entrance", """{"value":"north","description":null}"""),
                 new Fact(Id("ra"), "Cctv.Host", null, null),
             ],
-            [new SentSignal(Id("a1"), Cctv.Motion, new Values().Set(Cctv.At, at))], SignalsLost: true);
+            [new SentSignal(Id("ra"), Cctv.Restarted, new Values().Set(Cctv.At, at))], SignalsLost: true);
         Assert.AreEqual(
-            $$$"""{"op":"change","sequence":1048577,"gone":["{{{Id("rb")}}}"],"facts":[["{{{Id("ra")}}}","Strom.Name",null,"Recorder 7"],["{{{Id("ra")}}}","Strom.Tags","Entrance",{"value":"north","description":null}],["{{{Id("ra")}}}","Cctv.Host",null,null]],"signals":[{"node":"{{{Id("a1")}}}","signal":"Cctv.Motion","values":{"Cctv.At":"2026-12-08T14:30:00+01:00"}}],"signals_lost":true}""",
+            $$$"""{"op":"change","sequence":1048577,"gone":["{{{Id("rb")}}}"],"facts":[["{{{Id("ra")}}}","Strom.Name",null,"Recorder 7"],["{{{Id("ra")}}}","Strom.Tags","Entrance",{"value":"north","description":null}],["{{{Id("ra")}}}","Cctv.Host",null,null]],"signals":[{"node":"{{{Id("ra")}}}","signal":"Cctv.Restarted","values":{"Cctv.At":"2026-12-08T14:30:00+01:00"}}],"signals_lost":true}""",
             Encoding.UTF8.GetString(Messages.Change(change)));
         Assert.AreEqual("""{"op":"change","sequence":7,"gone":[],"facts":[],"signals":[],"signals_lost":false}""", Encoding.UTF8.GetString(Messages.Change(new Change(7, [], [], [], false))));
     }

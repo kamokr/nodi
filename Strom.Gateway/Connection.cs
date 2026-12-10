@@ -35,7 +35,6 @@ internal sealed class Connection
     private long _waitingBytes;
     private int _running;
     private long _arrivals;
-    private long _followed = -1;   // the arrival of the follow whose parts are followed
 
     // what is sent (G6, G8)
     private readonly Queue<Outgoing> _answers = new();
@@ -186,7 +185,7 @@ internal sealed class Connection
             Op op;
             try
             {
-                op = Requests.Read(root, Settings, Engine.Schema);
+                op = Requests.Read(root, Settings);
             }
             catch (Refusing refusing)
             {
@@ -257,12 +256,19 @@ internal sealed class Connection
         helloTimeout?.Dispose();
         Expire(expires);
         var seconds = Messages.ExpiresIn(expires, Time.GetUtcNow());
-        Answer(new(Messages.Answer(id, w =>
+        var answer = new Outgoing(Messages.Answer(id, w =>
         {
             w.WriteNumber("protocol", hello.Protocol);
             w.WriteString("account", account.ToString());
             w.WriteNumber("expires_in", seconds);
-        })));
+        }));
+        bool tooMuch;
+        lock (_lock)
+        {
+            tooMuch = Enqueue(answer);
+            _follower = Engine.Follow(account);   // its first change message comes after the answer, which is queued first (G5)
+        }
+        Sent(tooMuch);
     }
 
     private void NoHello()
@@ -403,24 +409,6 @@ internal sealed class Connection
         {
             switch (request.Op)
             {
-                case FollowRequest follow:
-                    lock (_lock)
-                    {
-                        if (request.Arrival > _followed)   // of follows that run at once, the last to arrive is followed
-                        {
-                            _followed = request.Arrival;
-                            if (_follower is null)
-                                _follower = Engine.Follow(_account, follow.Parts);
-                            else
-                                _follower.What = follow.Parts;
-                        }
-                    }
-                    var followed = Engine.Sequence;
-                    return Named(Messages.Answer(id, w => w.WriteNumber("sequence", followed)));
-
-                case SearchRequest search:
-                    return Search(id, search);
-
                 case WriteRequest { Form: false } write:
                     var sequence = await Engine.DoAsync(s => Apply(s, write.Writes), Account, cancelled).ConfigureAwait(false);
                     Record(request, sequence);
@@ -490,35 +478,6 @@ internal sealed class Connection
     {
         foreach (var write in writes)
             write.Apply(scope);
-    }
-
-    private Outgoing Search(long id, SearchRequest search)
-    {
-        var view = Engine.Read(Account);
-        IEnumerable<Node> found;
-        if (search.Property is { } property)
-        {
-            found = search.HasValue ? view.Where(property, search.Value)
-                : search.Key is { } key ? view.WhereKey(property, key)
-                : view.WhereNode(property, search.Node!.Value);
-            if (search.Type is { } type)
-            {
-                _ = view.OfType(type);   // refuses a type that no module declares
-                found = found.Where(n => n.Type.Name == type);
-            }
-        }
-        else
-            found = view.OfType(search.Type!);
-        var ids = found.Select(n => n.Id).Distinct().Order().Take(Requests.MaxFound + 1).ToList();
-        return new(Messages.Answer(id, w =>
-        {
-            w.WriteNumber("sequence", view.Sequence);
-            w.WriteStartArray("nodes");
-            foreach (var node in ids.Take(Requests.MaxFound))
-                w.WriteStringValue(node.ToString());
-            w.WriteEndArray();
-            w.WriteBoolean("more", ids.Count > Requests.MaxFound);
-        }), NamesCommit: true);
     }
 
     private Outgoing Form(long id, WriteRequest form)

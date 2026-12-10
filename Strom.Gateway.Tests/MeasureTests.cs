@@ -56,12 +56,12 @@ internal static class W
 public sealed class MeasureTests
 {
     /// <summary>How long the follower takes to compute the first message, at best of three, after one to warm up.</summary>
-    private static double Computing(Engine engine, Part part)
+    private static double Computing(Engine engine)
     {
         var best = double.MaxValue;
         for (var round = 0; round < 4; round++)
         {
-            var follower = engine.Follow(Id("boss"), part);
+            var follower = engine.Follow(Id("boss"));
             var watch = Stopwatch.StartNew();
             Assert.IsNotNull(follower.Next());
             if (round > 0)
@@ -70,18 +70,17 @@ public sealed class MeasureTests
         return best;
     }
 
-    /// <summary>The first message through the Gateway: its facts, and its size as JSON and on the connection, compressed, with the answer that follows it.</summary>
-    private static async Task<(int Facts, int Json, long Wire)> FirstMessageAsync(GatewayHost host, TestServer test, string part)
+    /// <summary>The first message through the Gateway: its facts, and its size as JSON and on the connection, compressed, with the answer to <c>hello</c> before it.</summary>
+    private static async Task<(int Facts, int Json, long Wire)> FirstMessageAsync(GatewayHost host, TestServer test)
     {
         await using var proxy = new Proxy(host.Port);
-        await using var boss = await RawClient.HelloAsync(host, await test.Token("boss"), proxy.Port, compression: true);
+        await using var boss = await RawClient.ConnectAsync(host, proxy.Port, compression: true);
         var before = proxy.FromServer;
-        await boss.SendAsync($$$"""{"id": 1, "op": "follow", "parts": [{{{part}}}]}""");
+        await boss.SendAsync($$"""{"id": 0, "op": "hello", "protocol": 1, "token": "{{await test.Token("boss")}}"}""");
+        Assert.IsTrue((await boss.ReceiveAsync())!.Value.TryGetProperty("account", out _));
         var change = (await boss.ReceiveAsync())!.Value;
-        Assert.AreEqual("change", change.GetProperty("op").GetString(), "the change message comes before the answer (G8)");
-        var json = boss.LastSize;
-        Assert.IsTrue((await boss.ReceiveAsync())!.Value.TryGetProperty("sequence", out _));
-        return (change.GetProperty("facts").GetArrayLength(), json, proxy.FromServer - before);
+        Assert.AreEqual("change", change.GetProperty("op").GetString(), "the first change message comes after the answer to hello (G5)");
+        return (change.GetProperty("facts").GetArrayLength(), boss.LastSize, proxy.FromServer - before);
     }
 
     private static void Near(double stated, double measured, string what)
@@ -91,38 +90,24 @@ public sealed class MeasureTests
     }
 
     [TestMethod]
-    public async Task First_messages_in_the_example_world_are_as_large_and_take_as_long_as_the_document_states()
+    public async Task The_first_message_in_the_example_world_is_as_large_and_takes_as_long_as_the_document_states()
     {
         var test = await W.StartAsync();
-        var everything = new Part(Core.RootId);
-        var recorders = new Part(Id("site")) { Depth = 1, Properties = [Core.Name, W.State] };
-        var (allTime, siteTime) = (Computing(test.Engine, everything), Computing(test.Engine, recorders));
-        Console.WriteLine($"computed in {allTime:F0} ms and {siteTime:F0} ms");
+        var time = Computing(test.Engine);
+        Console.WriteLine($"computed in {time:F0} ms");
 
         await using var host = await GatewayHost.StartAsync(test.Engine);
-        var all = await FirstMessageAsync(host, test, $$$"""{"node": "{{{Core.RootId}}}"}""");
+        var all = await FirstMessageAsync(host, test);
         Near(110_000, all.Facts, "facts of everything");
         Near(6.5e6, all.Json, "bytes of everything");
         Near(0.76e6, all.Wire, "bytes of everything on the connection");
-        var site = await FirstMessageAsync(host, test, $$$"""{"node": "{{{Id("site")}}}", "depth": 1, "properties": ["Strom.Name", "W.State"]}""");
-        Near(6_000, site.Facts, "facts of the recorders");
-        Near(0.37e6, site.Json, "bytes of the recorders");
-        Near(40e3, site.Wire, "bytes of the recorders on the connection");
+        Assert.IsLessThanOrEqualTo(3 * 330, time, "the first message of everything");
 
-        Assert.IsLessThanOrEqualTo(3 * 330, allTime, "the first message of everything");
-        Assert.IsLessThanOrEqualTo(3 * 30, siteTime, "the first message of the recorders");
-
-        // searches in it: of the 20 000 channels, the first 10 000 come, with more
-        await using var boss = await RawClient.HelloAsync(host, await test.Token("boss"));
-        var channels = await boss.AskAsync("""{"id": 1, "op": "search", "type": "W.Channel"}""");
-        var found = channels.GetProperty("nodes").EnumerateArray().Select(n => n.GetString()).ToList();
-        Assert.AreEqual((10_000, 10_000, true), (found.Count, found.Distinct().Count(), channels.GetProperty("more").GetBoolean()));
-        CollectionAssert.AreEqual(found.Order(StringComparer.Ordinal).ToList(), found, "in the order of their ids");
-        var everyRecorder = await boss.AskAsync("""{"id": 2, "op": "search", "type": "W.Recorder"}""");
-        Assert.AreEqual((1000, false), (everyRecorder.GetProperty("nodes").GetArrayLength(), everyRecorder.GetProperty("more").GetBoolean()));
-        var named = await boss.AskAsync("""{"id": 3, "op": "search", "property": "Strom.Name", "value": "Channel 1", "type": "W.Channel"}""");
-        Assert.AreEqual(1000, named.GetProperty("nodes").GetArrayLength(), "the channels of that name");
-        named = await boss.AskAsync("""{"id": 4, "op": "search", "property": "Strom.Name", "value": "Channel 1", "type": "W.Recorder"}""");
-        Assert.AreEqual(0, named.GetProperty("nodes").GetArrayLength(), "no recorder has that name");
+        // a client searches its copy, which finds what the kernel finds in the view
+        await using var boss = await StromClient.ConnectAsync(host.Server(test.Engine), await test.Token("boss"));
+        var view = test.Engine.Read(Id("boss"));
+        Assert.AreEqual((20_000, 1_000), (boss.Copy.OfType(W.Channel).Count(), boss.Copy.OfType(W.Recorder).Count()));
+        CollectionAssert.AreEquivalent(view.Where(Core.Name, "Channel 1").Select(n => n.Id).ToList(), boss.Copy.Where(Core.Name, "Channel 1").Select(n => n.Id).ToList());
+        Assert.AreEqual(1_000, boss.Copy.Where(Core.Name, "Channel 1").Count(), "the channels of that name");
     }
 }

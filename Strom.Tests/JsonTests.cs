@@ -48,7 +48,7 @@ public sealed class JsonTests
             s.Set(Id("ra"), "Cctv.Password", "\"pw\"");
             s.Set(Id("a1"), "Strom.Name", "\"Gate\"");
         });
-        var (one, other) = (Randomly.Fresh(typed.Engine, null, [new Part(Core.RootId)]), Randomly.Fresh(named.Engine, null, [new Part(Core.RootId)]));
+        var (one, other) = (Randomly.Fresh(typed.Engine, null), Randomly.Fresh(named.Engine, null));
         Assert.IsTrue(one.SetEquals(other), Randomly.Difference(one, other));
         Assert.AreEqual("b1 a1", Names(named.Read().Get(Id("ga")).Get(Channels)));
     }
@@ -179,12 +179,12 @@ public sealed class JsonTests
     [TestMethod]
     public void Values_are_written_as_values_objects_and_read_back()
     {
-        var json = $$"""{"Cctv.At":"2026-12-08T14:30:00+01:00","Cctv.SeenBy":["{{A2}}","{{A1}}"]}""";
-        var read = Values.FromJson(json, Motion.Payload);
+        var json = $$"""{"Cctv.At":"2026-12-08T14:30:00+01:00","Cctv.Interrupted":["{{A2}}","{{A1}}"]}""";
+        var read = Values.FromJson(json, Restarted.Payload);
         Assert.AreEqual(json, read.ToJson());
-        Assert.AreEqual("a2 a1", Names(read.Get(SeenBy)));
+        Assert.AreEqual("a2 a1", Names(read.Get(Interrupted)));
         Assert.AreEqual(new DateTimeOffset(2026, 12, 8, 14, 30, 0, TimeSpan.FromHours(1)), read.Get(At));
-        Assert.AreEqual("""{"Cctv.At":"2026-12-08T14:30:00+01:00"}""", Values.FromJson("""{"Cctv.Other": 1, "Cctv.At": "2026-12-08T14:30:00+01:00", "Cctv.SeenBy": null}""", Motion.Payload).ToJson());
+        Assert.AreEqual("""{"Cctv.At":"2026-12-08T14:30:00+01:00"}""", Values.FromJson("""{"Cctv.Other": 1, "Cctv.At": "2026-12-08T14:30:00+01:00", "Cctv.Interrupted": null}""", Restarted.Payload).ToJson());
 
         var values = new Values().Set(Host, "h").Set(Firmware, null).Put(Core.Tags, "E", new Tag("x")).Put(Positions, Id("a1"), 7).Set(Shown, Id("a2")).Set(Password, new Secret("s"));
         Assert.AreEqual($$$$"""{"Cctv.Host":"h","Cctv.Password":"s","Cctv.Shown":"{{{{A2}}}}","Probe.Positions":{"{{{{A1}}}}":7},"Strom.Tags":{"E":{"value":"x","description":null}}}""", values.ToJson());
@@ -192,16 +192,17 @@ public sealed class JsonTests
     }
 
     [TestMethod]
-    public async Task A_node_has_the_facts_that_a_follower_of_it_is_sent()
+    public async Task A_node_has_the_facts_that_a_follower_is_sent_of_it()
     {
         var t = await StartAsync();
         var compared = 0;
         foreach (var account in new[] { "boss", "olga", "tom", "gus", "max" }.Select(a => (Uuid?)Id(a)).Append(null))
         {
             var view = t.Engine.Read(account);
+            var all = t.Engine.Follow(account).Next()!.Facts.Where(f => f.Json is not null).ToList();
             foreach (var id in Randomly.Nodes(t.Engine.Read()).Where(id => view.Find(id) is not null))
             {
-                var sent = Randomly.Fresh(t.Engine, account, [new Part(id) { Depth = 0 }]);
+                var sent = all.Where(f => f.Node == id).Select(Randomly.Text).ToHashSet();
                 var facts = view.Get(id).Facts().Select(Randomly.Text).ToHashSet();
                 Assert.IsTrue(sent.SetEquals(facts), Randomly.Difference(sent, facts));
                 compared++;
@@ -251,7 +252,7 @@ public sealed class JsonTests
     public void The_schema_finds_what_the_loaded_modules_declare_by_name()
     {
         var schema = Schema.Of(Cctv.Module, Probe);
-        Assert.AreEqual((Recorder, Export, Motion, LiveView), (schema.FindType("Cctv.Recorder"), schema.FindAction("Cctv.Export"), schema.FindSignal("Cctv.Motion"), schema.FindPermission("Cctv.LiveView")));
+        Assert.AreEqual((Recorder, Export, Restarted, LiveView), (schema.FindType("Cctv.Recorder"), schema.FindAction("Cctv.Export"), schema.FindSignal("Cctv.Restarted"), schema.FindPermission("Cctv.LiveView")));
         Assert.AreEqual(("Cctv.Host", typeof(Property<string>)), (schema.FindProperty("Cctv.Host")?.Name, schema.FindProperty("Cctv.Host")?.GetType()));
         Assert.AreEqual("Cctv.Retention", schema.FindProperty("Cctv.Retention")?.Name);   // of an extension
         Assert.AreEqual((Core.Ambit, Core.ChangePassword), (schema.FindType("Strom.Ambit"), schema.FindAction("Strom.ChangePassword")));

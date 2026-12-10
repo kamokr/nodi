@@ -102,8 +102,6 @@ public sealed class RecordTests
         // not recorded: what changes nothing, and what does not reach the kernel
         Assert.IsTrue((await boss.AskAsync($$$"""{"id": 7, "op": "form", "writes": [{"do": "set", "node": "{{{a}}}", "property": "Strom.Name", "value": "z"}]}""")).TryGetProperty("problems", out _));
         Assert.IsTrue((await boss.AskAsync($$$"""{"id": 8, "op": "action_form", "node": "{{{Id("gus")}}}", "action": "Strom.SetPassword", "arguments": {"Strom.NewPassword": "x"}}""")).TryGetProperty("arguments", out _));
-        Assert.IsTrue((await boss.AskAsync("""{"id": 9, "op": "search", "type": "Strom.Ambit"}""")).TryGetProperty("nodes", out _));
-        Assert.IsTrue((await boss.AskAsync($$$"""{"id": 10, "op": "follow", "parts": [{"node": "{{{a}}}"}]}""")).TryGetProperty("sequence", out _));
         Assert.AreEqual("malformed Strom.Malformed", (await boss.AskAsync("""{"id": 11, "op": "write"}""")).Refusal());
         Assert.AreEqual("malformed Strom.Malformed", (await boss.AskAsync("""{"id": 12, "op": "invoke", "node": "nobody", "action": "Echo.Say"}""")).Refusal());
         string Expectations(long id, int count) => $$$"""{"id": {{{id}}}, "op": "write", "writes": [{{{string.Join(", ", Enumerable.Repeat($$"""{"do": "expect_nothing", "node": "{{a}}", "property": "Strom.Tags"}""", count))}}}]}""";

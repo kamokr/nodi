@@ -5,8 +5,8 @@ using System.Text.Json;
 namespace Strom;
 
 /// <summary>
-/// One connection to a server, with a copy of what it follows that reads like a view. It connects again by itself after it is
-/// lost, with the same token and the same parts, and renews its token when half of the token's lifetime has passed.
+/// One connection to a server, with a copy of the account's whole view that reads like a view (G5). It connects again by itself
+/// after it is lost, with the same token, and renews its token when half of the token's lifetime has passed.
 /// </summary>
 public sealed class StromConnection : IAsyncDisposable
 {
@@ -17,8 +17,6 @@ public sealed class StromConnection : IAsyncDisposable
     private DateTimeOffset _expires = DateTimeOffset.MinValue;
     private volatile Copy _copy;
     private long _answered;                // the last commit that an answer named: the copy has reached it (G8)
-    private IReadOnlyList<Part>? _parts;   // those of the last follow that the Gateway accepted, followed again after a lost connection; null: none
-    private long _follows, _partsOf;      // the follows sent so far, numbered in the order in which they were sent, and the one that gave _parts
     private long _lastId = -1;
     private Link? _link;                  // null while the connection is made again
     private TaskCompletionSource<Link> _ready = NewReady();
@@ -58,6 +56,15 @@ public sealed class StromConnection : IAsyncDisposable
         lock (connection._lock)
             connection._expires = link.Expires;
         connection.Begin(link);
+        try
+        {
+            await link.First.Task.WaitAsync(cancelled).ConfigureAwait(false);   // the copy holds the whole view (G5)
+        }
+        catch (Exception)
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
         connection._ready.TrySetResult(link);
         connection.RenewIn((link.Expires - server.Time.GetUtcNow()) / 2);
         connection._pings = server.Time.CreateTimer(_ => _ = connection.PingAsync(), null, server.PingInterval, server.PingInterval);
@@ -66,53 +73,8 @@ public sealed class StromConnection : IAsyncDisposable
 
     // ---- requests ----
 
-    /// <summary>Sets what the connection follows (G5). The parts replace those followed so far.</summary>
-    /// <returns>The commit that the copy has reached, or a later one, with these parts.</returns>
-    public async Task<long> FollowAsync(IReadOnlyList<Part> parts, CancellationToken cancelled = default)
-    {
-        long mine = 0;
-        var answer = await RequestAsync("follow", w => Wire.WriteParts(w, parts), cancelled, () => { lock (_lock) mine = ++_follows; }).ConfigureAwait(false);   // refused, it changes nothing
-        lock (_lock)
-        {
-            if (mine > _partsOf)   // of follows that run at once, the Gateway takes the one that arrived last (G5): the last one sent
-                (_parts, _partsOf) = (parts, mine);
-        }
-        return answer.GetProperty("sequence").GetInt64();
-    }
-
-    public Task<Found> SearchAsync(NodeType type, CancellationToken cancelled = default)
-        => SearchAsync(type.Name, null, w => { }, cancelled);
-
-    public Task<Found> SearchAsync<T>(Property<T> property, T value, NodeType? type = null, CancellationToken cancelled = default)
-        => SearchAsync(type?.Name, property, w => { w.WritePropertyName("value"); w.WriteRawValue(Wire.Json(value), skipInputValidation: true); }, cancelled);
-
-    public Task<Found> SearchAsync<T>(Map<T> map, string key, NodeType? type = null, CancellationToken cancelled = default)
-        => SearchAsync(type?.Name, map, w => w.WriteString("key", key), cancelled);
-
-    public Task<Found> SearchAsync(Ref reference, Uuid node, NodeType? type = null, CancellationToken cancelled = default)
-        => SearchAsync(type?.Name, reference, w => w.WriteString("node", node.ToString()), cancelled);
-
-    public Task<Found> SearchAsync(Refs list, Uuid node, NodeType? type = null, CancellationToken cancelled = default)
-        => SearchAsync(type?.Name, list, w => w.WriteString("node", node.ToString()), cancelled);
-
-    public Task<Found> SearchAsync<T>(Refs<T> list, Uuid node, NodeType? type = null, CancellationToken cancelled = default)
-        => SearchAsync(type?.Name, list, w => w.WriteString("node", node.ToString()), cancelled);
-
-    private async Task<Found> SearchAsync(string? type, Property? property, Action<Utf8JsonWriter> condition, CancellationToken cancelled)
-    {
-        var answer = await RequestAsync("search", w =>
-        {
-            if (type is not null)
-                w.WriteString("type", type);
-            if (property is not null)
-                w.WriteString("property", property.Name);
-            condition(w);
-        }, cancelled).ConfigureAwait(false);
-        return new Found(answer.GetProperty("sequence").GetInt64(), [.. answer.GetProperty("nodes").EnumerateArray().Select(n => Uuid.Parse(n.GetString()!))], answer.GetProperty("more").GetBoolean());
-    }
-
     /// <summary>Performs writes in one scope for the account, and commits them (S1 to S5).</summary>
-    /// <returns>The number of the commit. When the task completes, the copy holds the writes, as far as the parts reach (G8).</returns>
+    /// <returns>The number of the commit. When the task completes, the copy holds the writes (G8).</returns>
     /// <exception cref="Refused">Nothing was written.</exception>
     /// <exception cref="ConnectionLost">The answer never came: the writes may have been committed.</exception>
     public async Task<long> WriteAsync(Action<Writes> writes, CancellationToken cancelled = default)
@@ -227,18 +189,17 @@ public sealed class StromConnection : IAsyncDisposable
     }
 
     /// <summary>Waits while the connection is made again, and then sends the request on it.</summary>
-    /// <param name="sending">Called just before the request is sent: requests that are sent later call it later.</param>
-    private async Task<JsonElement> RequestAsync(string op, Action<Utf8JsonWriter>? fields, CancellationToken cancelled, Action? sending = null)
+    private async Task<JsonElement> RequestAsync(string op, Action<Utf8JsonWriter>? fields, CancellationToken cancelled)
     {
         Task<Link> ready;
         lock (_lock)
             ready = _stopped is { } stopped ? Task.FromException<Link>(stopped) : _ready.Task;
         var link = await ready.WaitAsync(cancelled).ConfigureAwait(false);
-        return await SendOnAsync(link, op, fields, cancelled, sending).ConfigureAwait(false);
+        return await SendOnAsync(link, op, fields, cancelled).ConfigureAwait(false);
     }
 
     /// <exception cref="ConnectionLost">The link ended before the answer came.</exception>
-    private async Task<JsonElement> SendOnAsync(Link link, string op, Action<Utf8JsonWriter>? fields, CancellationToken cancelled, Action? sending = null)
+    private async Task<JsonElement> SendOnAsync(Link link, string op, Action<Utf8JsonWriter>? fields, CancellationToken cancelled)
     {
         cancelled.ThrowIfCancellationRequested();
         var id = Interlocked.Increment(ref _lastId);
@@ -251,7 +212,7 @@ public sealed class StromConnection : IAsyncDisposable
         }
         try
         {
-            await link.SendAsync(Wire.Request(id, op, fields), compress: true, sending).ConfigureAwait(false);
+            await link.SendAsync(Wire.Request(id, op, fields), compress: true).ConfigureAwait(false);
         }
         catch (Exception e) when (e is WebSocketException or IOException or ObjectDisposedException or OperationCanceledException)
         {
@@ -308,7 +269,7 @@ public sealed class StromConnection : IAsyncDisposable
             Account = Uuid.Parse(answer.GetProperty("account").GetString()!);
             var expires = _server.Time.GetUtcNow() + TimeSpan.FromSeconds(answer.GetProperty("expires_in").GetInt64());
             _lastId = Math.Max(_lastId, 0);
-            return new Link(socket) { Expires = expires };
+            return new Link(socket, _server.Schema) { Expires = expires };
         }
         catch (Exception e)
         {
@@ -355,6 +316,7 @@ public sealed class StromConnection : IAsyncDisposable
                 (_copy, link.Fresh) = (copy, null);   // the old copy is kept until now (G11)
                 Interlocked.Exchange(ref _answered, 0);   // the numbers of commits that another connection named need not mean the same
             }
+            link.First.TrySetResult();
             try
             {
                 Changed?.Invoke(this, change);
@@ -418,6 +380,7 @@ public sealed class StromConnection : IAsyncDisposable
         }
         foreach (var answer in pending)
             answer.TrySetException(lost);
+        link.First.TrySetException(lost);
 
         bool again;
         Exception? stopped;
@@ -444,7 +407,7 @@ public sealed class StromConnection : IAsyncDisposable
         _ = ConnectAgainAsync();
     }
 
-    /// <summary>With the same token and parts (G11). The copy is replaced when the first change message arrives.</summary>
+    /// <summary>With the same token (G11). The copy is replaced when the first change message arrives.</summary>
     private async Task ConnectAgainAsync()
     {
         while (!_disposed.IsCancellationRequested)
@@ -481,35 +444,14 @@ public sealed class StromConnection : IAsyncDisposable
             {
                 return;
             }
-            IReadOnlyList<Part>? parts;
-            lock (_lock)
-                parts = _parts;
-            if (parts is not null)
-                link.Fresh = new Copy(_server.Schema);
             Begin(link);
-            if (parts is not null)
+            try
             {
-                try
-                {
-                    await SendOnAsync(link, "follow", w => Wire.WriteParts(w, parts), CancellationToken.None).ConfigureAwait(false);   // answered after the first change message (G8)
-                }
-                catch (Exception e) when (e is not (ConnectionLost or OperationCanceledException))   // refused: after an upgrade, for example, the Gateway no longer takes these parts, and only the application can choose others
-                {
-                    Stop(e);
-                    try
-                    {
-                        await link.Socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-                    }
-                    catch (Exception)
-                    {
-                        link.Socket.Abort();
-                    }
-                    return;
-                }
-                catch (Exception)   // lost again, or cancelled as the Gateway closes the connection: its end makes it again
-                {
-                    return;
-                }
+                await link.First.Task.ConfigureAwait(false);   // requests wait for the new copy, as they waited for the answer to follow
+            }
+            catch (Exception)   // lost again: its end makes it again
+            {
+                return;
             }
             lock (_lock)
             {
@@ -562,7 +504,7 @@ public sealed class StromConnection : IAsyncDisposable
     private static TaskCompletionSource<Link> NewReady() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>One WebSocket of the connection.</summary>
-    private sealed class Link(ClientWebSocket socket)
+    private sealed class Link(ClientWebSocket socket, Schema schema)
     {
         private readonly SemaphoreSlim _sending = new(1, 1);
 
@@ -570,17 +512,16 @@ public sealed class StromConnection : IAsyncDisposable
         public Lock Lock { get; } = new();
         public Dictionary<long, TaskCompletionSource<JsonElement>> Pending { get; } = [];   // under Lock
         public ConnectionLost? Ended { get; set; }                                         // under Lock
-        public Copy? Fresh { get; set; }   // the copy that replaces the old one with the first change message
+        public Copy? Fresh { get; set; } = new(schema);   // the copy that replaces the old one with the first change message
+        public TaskCompletionSource First { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);   // completed once it has replaced it
         public DateTimeOffset Expires { get; init; }   // when the token expires, as the answer to hello gave it
         public Task Receiving { get; set; } = Task.CompletedTask;
 
-        /// <param name="sending">Called once the message is the next to be sent.</param>
-        public async Task SendAsync(byte[] message, bool compress, Action? sending = null)
+        public async Task SendAsync(byte[] message, bool compress)
         {
             await _sending.WaitAsync().ConfigureAwait(false);
             try
             {
-                sending?.Invoke();
                 await socket.SendAsync(message, WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage | (compress ? 0 : WebSocketMessageFlags.DisableCompression), CancellationToken.None).ConfigureAwait(false);
             }
             finally

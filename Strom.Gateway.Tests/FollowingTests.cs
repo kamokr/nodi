@@ -1,55 +1,26 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using static Strom.Tests.Randomly;
 using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
 
-/// <summary>G5, G6 and G8: what a copy holds after each change message, which of several follows is followed, and when answers come.</summary>
+/// <summary>G5, G6 and G8: what a copy holds after each change message, and when the first message and answers come.</summary>
 [TestClass]
 public sealed class FollowingTests
 {
     private static readonly string[] Clients = ["boss", "olga", "tom", "gus", "ada", "max"];
-    private static readonly string[] Tops = ["root", "north", "A", "B", "ra", "rb", "ga", "a1", "olga"];
     private static readonly string[] Roles = ["guard", "operator", "manager", "admin", "technician"];
     private static readonly string[] Permissions = [Cctv.LiveView.Name, Cctv.DeviceInfo.Name, Cctv.Management.Name, Core.ManageAccess.Name, Core.SeeAccess.Name];
-    private static readonly Property[][] Lists = [[Core.Name], [Core.Name, Cctv.Host], [Cctv.Channels, Core.Nodes, Core.Permissions], [Cctv.Firmware, Core.Login], []];
 
-    /// <summary>What a copy holds as G5 says: each node that the account sees and a part covers, with its type, its parent, what the account may do there, and those of its properties that the account reads and a covering part lists.</summary>
-    internal static HashSet<string> Expected(Reader view, IReadOnlyList<Part> parts)
-    {
-        var (world, facts) = (view.World, new HashSet<string>());
-        foreach (var (id, _) in world.Nodes)
-        {
-            if (view.Find(id) is not { } node)
-                continue;
-            var (covered, all, listed) = (false, false, new HashSet<string>());
-            var at = id;
-            for (var level = 0; !at.IsEmpty; level++, at = world.Find(at)?.Parent ?? default)
-            {
-                foreach (var part in parts.Where(p => p.Node == at && p.Depth >= level))
-                {
-                    covered = true;
-                    all |= part.Properties is null;
-                    listed.UnionWith(part.Properties?.Select(p => p.Name) ?? []);
-                }
-            }
-            if (covered)
-                facts.UnionWith(node.Facts().Where(f => f.Property is "Strom.Type" or "Strom.Parent" or "Strom.May" || all || listed.Contains(f.Property)).Select(Text));
-        }
-        return facts;
-    }
-
-    internal static IReadOnlyList<Part> RandomParts(Random random)
-        => [.. Enumerable.Range(0, random.Next(1, 4)).Select(_ => new Part(Id(Pick(random, Tops)))
-        {
-            Depth = random.Next(5) == 0 ? 100 : random.Next(4),
-            Properties = random.Next(3) == 0 ? null : Pick(random, Lists),
-        })];
+    /// <summary>What a copy holds as G5 says: each node that the account sees, with its type, its parent, what the account may do there, and the properties that the account reads.</summary>
+    internal static HashSet<string> Expected(Reader view)
+        => [.. view.World.Nodes.Select(n => view.Find(n.Key)).OfType<Node>().SelectMany(n => n.Facts()).Select(Text)];
 
     [TestMethod]
     [DataRow(1)]
     [DataRow(2)]
-    public async Task After_each_change_message_the_copy_is_the_view_at_its_commit_as_far_as_the_parts_reach(int seed)
+    public async Task After_each_change_message_the_copy_is_the_view_at_its_commit(int seed)
     {
         var test = await TestServer.StartAsync();
         await using var host = await GatewayHost.StartAsync(test.Engine);
@@ -65,41 +36,40 @@ public sealed class FollowingTests
             }
         }
 
-        var clients = new List<Follows>();
+        var clients = new List<Copies>();
         try
         {
             foreach (var name in Clients)
             {
-                var connection = await StromClient.ConnectAsync(server, (await test.SignInAsync(name)).Token);
-                clients.Add(new Follows(name, connection, RandomParts(random)));
+                var token = (await test.SignInAsync(name)).Token;
+                Keep();
+                clients.Add(new Copies(name, await StromClient.ConnectAsync(server, token)));
             }
-            Keep();
-            foreach (var client in clients)
-                await client.FollowAsync(client.Parts);
-
-            using (var stop = new CancellationTokenSource())
+            for (var n = 0; n < 400; n++)
             {
-                var following = clients.Select((c, i) => FollowAtRandomAsync(c, new Random(seed * 10 + i), stop.Token)).ToList();
-                for (var n = 0; n < 400; n++)
-                {
-                    await Try(test.Engine, null, s => ServerWrite(random, test.Read(), s));
-                    Keep();
-                    await Task.Delay(random.Next(4));
-                }
-                await stop.CancelAsync();
-                await Task.WhenAll(following);
+                await Try(test.Engine, null, s => ServerWrite(random, test.Read(), s));
+                Keep();
+                await Task.Delay(random.Next(4));
             }
-            foreach (var client in clients)
-                await client.FollowAsync(client.Parts);   // the last messages, after the last commit
+            var last = await test.Do(null, s => s.Set(Core.RootId, Core.Name, "the end"));   // which all of them see
+            Keep();
+            using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
+            {
+                foreach (var client in clients)
+                {
+                    while (client.Connection.Sequence < last)
+                        await Task.Delay(5, stop.Token);
+                }
+            }
 
             var checkedMessages = 0;
             foreach (var client in clients)
             {
-                foreach (var (sequence, copy, parts) in client.Seen)
+                foreach (var (sequence, copy) in client.Seen)
                 {
                     Assert.IsTrue(views.TryGetValue((sequence, client.Name), out var view), $"{client.Name}: no commit {sequence}");
-                    var expected = Expected(view, parts);
-                    Assert.IsTrue(copy.SetEquals(expected), $"seed {seed}, {client.Name} at {sequence} with {string.Join("; ", parts)}: {Difference(copy, expected)}");
+                    var expected = Expected(view);
+                    Assert.IsTrue(copy.SetEquals(expected), $"seed {seed}, {client.Name} at {sequence}: {Difference(copy, expected)}");
                     checkedMessages++;
                 }
             }
@@ -126,59 +96,55 @@ public sealed class FollowingTests
         var (answers, unchanged, value) = (0, 0, 0);
         for (var round = 0; round < 60; round++)
         {
-            var parts = RandomParts(random);
-            Assert.IsGreaterThanOrEqualTo(await boss.FollowAsync(parts), boss.Sequence);
             var now = test.Read();
             var nodes = Nodes(now).Where(id => now.Get(id).Type is var type && (type == Core.Ambit || type == Cctv.Recorder || type == Cctv.Channel || type == Cctv.Group)).ToList();
             var batch = random.Next(3) == 0 ? random.Next(2, 6) : 1;
-            var written = Enumerable.Range(0, batch).Select(_ => Pick(random, nodes)).Distinct().ToDictionary(id => id, id => (Name: $"v{value++}", Invoked: random.Next(4) == 0 && now.Get(id).Type == Cctv.Recorder));
+            var written = Enumerable.Range(0, batch).Select(_ => Pick(random, nodes)).Distinct().ToDictionary(id => id, id => (Name: $"v{value++}", Invoked: random.Next(3) == 0 && (now.Get(id).Type == Cctv.Recorder || now.Get(id).Type == Cctv.Channel)));
             var copyBefore = Facts(boss.Copy);
             var requests = written.Select(async w =>
             {
-                var sequence = w.Value.Invoked
-                    ? (await boss.InvokeAsync(w.Key, Cctv.Identify)).Sequence   // writes the firmware
-                    : await boss.WriteAsync(x => x.Set(w.Key, Core.Name, w.Value.Name));
+                var sequence = !w.Value.Invoked ? await boss.WriteAsync(x => x.Set(w.Key, Core.Name, w.Value.Name))
+                    : now.Get(w.Key).Type == Cctv.Recorder ? (await boss.InvokeAsync(w.Key, Cctv.Identify)).Sequence   // writes the firmware
+                    : (await boss.InvokeAsync(w.Key, Cctv.Move)).Sequence;                                            // writes nothing: names the last commit
                 Assert.IsGreaterThanOrEqualTo(sequence, boss.Sequence, "the copy has not reached the commit that the answer names");
-                if (!w.Value.Invoked && Expected(test.Engine.Read(Id("boss")), parts).Contains($"{NameOf(w.Key)} {Core.Name.Name}  \"{w.Value.Name}\""))
+                if (!w.Value.Invoked && Expected(test.Engine.Read(Id("boss"))).Contains($"{NameOf(w.Key)} {Core.Name.Name}  \"{w.Value.Name}\""))
                     Assert.AreEqual(w.Value.Name, boss.Copy.Get(w.Key).Get(Core.Name), "the copy does not hold the write that the answer names");
                 Interlocked.Increment(ref answers);
                 return sequence;
             }).ToList();
             var sequences = await Task.WhenAll(requests);
-            var (copy, expected) = (Facts(boss.Copy), Expected(test.Engine.Read(Id("boss")), parts));
+            var (copy, expected) = (Facts(boss.Copy), Expected(test.Engine.Read(Id("boss"))));
             Assert.IsTrue(copy.SetEquals(expected), $"seed {seed}, round {round}: {Difference(copy, expected)}");
             if (batch == 1 && copy.SetEquals(copyBefore))
-                unchanged++;   // the commit made no difference to the copy
+                unchanged++;   // the answer named a commit that made no difference to the copy
         }
-        Console.WriteLine($"seed {seed}: {answers} answers, {unchanged} commits that made no difference to the copy");
+        Console.WriteLine($"seed {seed}: {answers} answers, {unchanged} that made no difference to the copy");
         Assert.IsGreaterThan(60, answers);
         Assert.IsGreaterThan(0, unchanged);
     }
 
     [TestMethod]
-    public async Task Of_follows_that_run_at_once_the_follower_takes_the_parts_of_the_one_that_arrived_last()
+    public async Task The_first_change_message_comes_after_the_answer_to_hello_and_before_every_answer_that_names_a_commit()
     {
         var test = await TestServer.StartAsync();
         await using var host = await GatewayHost.StartAsync(test.Engine);
         var token = await test.Token("boss");
-        Uuid[] nodes = [.. new[] { "root", "north", "A", "B", "ra", "rb", "a1", "a2", "b1", "b2", "ga" }.Select(Id)];
-        for (var round = 0; round < 30; round++)
+        for (var round = 0; round < 20; round++)
         {
-            await using var boss = await RawClient.HelloAsync(host, token);   // a new follower in each round
-            var follows = Enumerable.Range(0, 40).Select(i => (Id: i + 1L, Node: nodes[(round + i) % nodes.Length])).ToList();
-            foreach (var (follow, node) in follows)   // sent at once, so that they can run at once: which of them takes the lock last is up to the threads
-                await boss.SendAsync($$$"""{"id": {{{follow}}}, "op": "follow", "parts": [{"node": "{{{node}}}", "depth": 0, "properties": ["Strom.Name"]}]}""");
-            foreach (var (follow, _) in follows)
-                await boss.AnswerAsync(follow);
-            var renamed = await test.Do(null, s =>
-            {
-                foreach (var node in nodes)
-                    s.Set(node, Core.Name, $"round {round}");
-            });
-            var change = (await boss.ReceiveAsync())!.Value;   // the follower's differences were all sent before the answers (G8)
-            Assert.AreEqual(renamed, change.GetProperty("sequence").GetInt64());
-            var named = change.GetProperty("facts").EnumerateArray().Select(f => f[0].GetString()).ToList();
-            CollectionAssert.AreEqual(new[] { follows[^1].Node.ToString() }, named, $"round {round}");
+            await using var boss = await RawClient.ConnectAsync(host);
+            await boss.SendAsync($$"""{"id": 0, "op": "hello", "protocol": 1, "token": "{{token}}"}""");
+            await boss.SendAsync($$$"""{"id": 1, "op": "write", "writes": [{"do": "set", "node": "{{{Id("a1")}}}", "property": "Strom.Name", "value": "round {{{round}}}"}]}""");   // before the answer to hello
+            var hello = (await boss.ReceiveAsync())!.Value;
+            Assert.AreEqual(0, hello.GetProperty("id").GetInt64(), $"round {round}");
+            var first = (await boss.ReceiveAsync())!.Value;
+            Assert.AreEqual("change", first.GetProperty("op").GetString(), $"round {round}");
+            Assert.AreEqual(Expected(test.Engine.Read(Id("boss"))).Count, first.GetProperty("facts").GetArrayLength(), "the whole view");
+            var reached = first.GetProperty("sequence").GetInt64();
+            JsonElement answer;
+            while ((answer = (await boss.ReceiveAsync())!.Value).TryGetProperty("op", out _))
+                reached = answer.GetProperty("sequence").GetInt64();
+            Assert.AreEqual(1, answer.GetProperty("id").GetInt64());
+            Assert.IsGreaterThanOrEqualTo(answer.GetProperty("sequence").GetInt64(), reached, $"round {round}");
         }
     }
 
@@ -204,54 +170,19 @@ public sealed class FollowingTests
         }
     }
 
-    private static async Task FollowAtRandomAsync(Follows client, Random random, CancellationToken stop)
+    /// <summary>A client that keeps what its copy held after each change message.</summary>
+    private sealed class Copies
     {
-        while (!stop.IsCancellationRequested)
+        public Copies(string name, StromConnection connection)
         {
-            try
-            {
-                await Task.Delay(random.Next(30, 120), stop);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-            await client.FollowAsync(RandomParts(random));
-        }
-    }
-
-    /// <summary>A client that keeps what its copy held after each change message, with the parts that it followed then.</summary>
-    private sealed class Follows
-    {
-        private int _following;   // follows that have no answer yet: the parts of a message are not known meanwhile
-
-        public Follows(string name, StromConnection connection, IReadOnlyList<Part> parts)
-        {
-            (Name, Connection, Parts) = (name, connection, parts);
-            connection.Changed += (_, change) =>
-            {
-                if (Volatile.Read(ref _following) == 0)
-                    Seen.Enqueue((change.Sequence, Facts(connection.Copy), Parts));
-            };
+            (Name, Connection) = (name, connection);
+            var first = connection.Copy;   // with the first message, which ConnectAsync waited for, or a later one
+            Seen.Enqueue((first.Sequence, Facts(first)));
+            connection.Changed += (_, change) => Seen.Enqueue((change.Sequence, Facts(connection.Copy)));
         }
 
         public string Name { get; }
         public StromConnection Connection { get; }
-        public IReadOnlyList<Part> Parts { get; private set; }
-        public ConcurrentQueue<(long Sequence, HashSet<string> Copy, IReadOnlyList<Part> Parts)> Seen { get; } = [];
-
-        public async Task FollowAsync(IReadOnlyList<Part> parts)
-        {
-            Interlocked.Increment(ref _following);
-            try
-            {
-                await Connection.FollowAsync(parts);
-                Parts = parts;
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _following);
-            }
-        }
+        public ConcurrentQueue<(long Sequence, HashSet<string> Copy)> Seen { get; } = [];
     }
 }

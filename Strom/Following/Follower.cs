@@ -3,31 +3,18 @@ using System.Runtime.CompilerServices;
 namespace Strom;
 
 /// <summary>
-/// Tells a client, or a service, what is different for it, whatever has made the difference: commits, its account's access, or
-/// what it follows (D1). There is no queue: whoever asks less often is told more at once. It is for one thread at a time, but
-/// <see cref="What"/> can be set from any.
+/// Tells a client, or a service, what is different in its account's whole view, or for the server in the whole world, whatever
+/// has made the difference: commits, or its account's access (D1). There is no queue: whoever asks less often is told more at
+/// once. It is for one thread at a time.
 /// </summary>
 public sealed class Follower
 {
     private readonly Engine _engine;
     private readonly Uuid? _account;
-    private volatile Parts _what;
-    private TaskCompletionSource _otherWhat = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _hasBegun;
     private Seen? _sent;   // null: nothing, as the account is disabled
 
-    internal Follower(Engine engine, Uuid? account, IReadOnlyList<Part> what) => (_engine, _account, _what) = (engine, account, new(what));
-
-    /// <summary>The parts that it follows. The next message has the difference that others make.</summary>
-    public IReadOnlyList<Part> What
-    {
-        get => _what.List;
-        set
-        {
-            _what = new(value);
-            Interlocked.Exchange(ref _otherWhat, new(TaskCreationOptions.RunContinuationsAsynchronously)).SetResult();
-        }
-    }
+    internal Follower(Engine engine, Uuid? account) => (_engine, _account) = (engine, account);
 
     /// <summary>The commit that the copy has reached with what was sent, also if the last commits made no difference to it.</summary>
     public long Sequence { get; private set; }
@@ -46,8 +33,8 @@ public sealed class Follower
         }
     }
 
-    /// <summary>Completed when there may be another message: by the next commit, or when <see cref="What"/> is set. Whoever waits for it takes it before asking for <see cref="Next"/>, so that nothing is missed in between.</summary>
-    public Task Different => Task.WhenAny(_engine.NextCommit, Volatile.Read(ref _otherWhat).Task);
+    /// <summary>Completed when there may be another message: by the next commit. Whoever waits for it takes it before asking for <see cref="Next"/>, so that nothing is missed in between.</summary>
+    public Task Different => _engine.NextCommit;
 
     /// <summary>The message for now. Null: nothing is different, and it is not the first one.</summary>
     public Change? Next()
@@ -62,43 +49,34 @@ public sealed class Follower
     }
 
     /// <summary>What a copy is made from.</summary>
-    private sealed record Seen(Reader Reader, Parts What)
+    private sealed record Seen(Reader Reader)
     {
         public World World => Reader.World;
-        public bool Has(Uuid id) => What.Covers(World, id, out _) && Reader.Contains(id);
+        public bool Has(Uuid id) => Reader.Contains(id);
 
-        /// <summary>Of a node in it, the properties that it has. Null: all of them.</summary>
-        public IReadOnlySet<string>? PropertiesOf(Uuid id) => What.Covers(World, id, out var properties) ? properties : throw new InvalidOperationException();
-
-        /// <summary>All nodes in it, each once.</summary>
+        /// <summary>All nodes in it, each once: those under the root that whoever reads sees, as everything that is seen is seen with the way to it (V2).</summary>
         public IEnumerable<Uuid> All()
         {
-            var reached = new Dictionary<Uuid, int>();   // the most levels that were left under each node when it was reached
-            var next = new Stack<(Uuid Id, int Left)>(What.List.Where(p => Reader.Contains(p.Node)).Select(p => (p.Node, p.Depth)));
-            while (next.TryPop(out var at))
+            var next = new Stack<Uuid>(Reader.Contains(Core.RootId) ? [Core.RootId] : []);
+            while (next.TryPop(out var id))
             {
-                var isNew = !reached.TryGetValue(at.Id, out var left);
-                if (!isNew && left >= at.Left)
-                    continue;
-                reached[at.Id] = at.Left;
-                if (isNew)
-                    yield return at.Id;
-                foreach (var child in at.Left > 0 ? World.Having(EveryNode.Parent, at.Id).Where(Reader.Contains) : [])
-                    next.Push((child, at.Left - 1));
+                yield return id;
+                foreach (var child in World.Having(EveryNode.Parent, id).Where(Reader.Contains))
+                    next.Push(child);
             }
         }
     }
 
     private Seen? Look(out long sequence)
     {
-        var (what, world, access) = (_what, (World?)null, (Access?)null);
+        var (world, access) = ((World?)null, (Access?)null);
         var sees = true;
         if (_account is { } account)
             sees = _engine.TryLook(account, out world, out access);
         else
             (world, _) = _engine.Look(null);
         sequence = world.Sequence;
-        return sees ? new Seen(new WorldReader(_engine.Schema, world, access), what) : null;
+        return sees ? new Seen(new WorldReader(_engine.Schema, world, access)) : null;
     }
 
     // ---- nodes ----
@@ -106,8 +84,7 @@ public sealed class Follower
     private (List<Uuid> Gone, List<Fact> Facts) Difference(Seen? before, Seen? now)
     {
         // with the same access, only the nodes that commits have touched can be different, and what may be done on them is the same
-        var sameWhat = ReferenceEquals(before?.What, now?.What);
-        var same = sameWhat && before is not null && now is not null && Equals(before.Reader.Access, now.Reader.Access);
+        var same = before is not null && now is not null && Equals(before.Reader.Access, now.Reader.Access);
         var asked = same ? _engine.LogBetween(before!.World, now!.World)?.SelectMany(l => l.Touched) : null;
 
         var (gone, facts) = (new HashSet<Uuid>(), new List<Fact>());
@@ -117,20 +94,9 @@ public sealed class Follower
             if (was && !isThere)
                 gone.Add(id);
             else if (isThere)
-                facts.AddRange(Difference(was && (sameWhat || !IsUnderWhatGoes(id)) ? FactsOf(before!, id, !same) : null, FactsOf(now!, id, !same || !was)).Select(w => w.ToFact()));
+                facts.AddRange(Difference(was ? FactsOf(before!, id, !same) : null, FactsOf(now!, id, !same || !was)).Select(w => w.ToFact()));
         }
         return ([.. gone.Where(id => !gone.Contains(before!.World.Find(id)!.Parent))], facts);
-
-        // what goes takes all that is under it out of the copy, so what is still followed there comes anew
-        bool IsUnderWhatGoes(Uuid id)
-        {
-            for (var above = before!.World.Find(id)!.Parent; before.Has(above); above = before.World.Find(above)!.Parent)
-            {
-                if (!now!.Has(above))
-                    return true;
-            }
-            return false;
-        }
     }
 
     /// <param name="was">Null: the copy does not have the node.</param>
@@ -147,7 +113,7 @@ public sealed class Follower
     }
 
     /// <summary>All that a copy has of a node.</summary>
-    private static IEnumerable<Write> FactsOf(Seen seen, Uuid id, bool withMay) => seen.Reader.Find(id)!.Writes(withMay, seen.PropertiesOf(id));
+    private static IEnumerable<Write> FactsOf(Seen seen, Uuid id, bool withMay) => seen.Reader.Find(id)!.Writes(withMay);
 
     // ---- signals (D2) ----
 

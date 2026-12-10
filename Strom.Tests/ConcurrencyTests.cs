@@ -62,7 +62,7 @@ public sealed class ConcurrencyTests
         using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var followers = new[] { "boss", "olga", "gus", "tom", null }
             .Select(name => name is null ? (Uuid?)null : Id(name))
-            .Select(account => (Account: account, Follower: t.Engine.Follow(account, new Part(Core.RootId)), Copy: new Copy(t.Engine.Schema)))
+            .Select(account => (Account: account, Follower: t.Engine.Follow(account), Copy: new Copy(t.Engine.Schema)))
             .ToList();
         var reading = followers.Select(f => Task.Run(async () =>
         {
@@ -100,7 +100,7 @@ public sealed class ConcurrencyTests
                 await Task.Delay(5, stop.Token);
             lock (copy)
             {
-                var (mine, fresh) = (Facts(copy), Fresh(t.Engine, account, follower.What));
+                var (mine, fresh) = (Facts(copy), Fresh(t.Engine, account));
                 Assert.IsTrue(mine.SetEquals(fresh), $"the copy of {Who(account)} is not the view. {Difference(mine, fresh)}");
             }
         }

@@ -27,11 +27,10 @@ public sealed class Node : Holder, IEquatable<Node>
     public T? Old<T>(string name) => _reader.Old(this, name) is { } held && held.TryRead<T>(out var value) ? value : default;
 
     /// <summary>All that a copy holds of it, as change messages carry it: its type, its parent, what an account that reads may do on it (V5), and all that whoever reads may read of it.</summary>
-    public IReadOnlyList<Fact> Facts() => [.. Writes(withMay: true, properties: null).Select(w => w.ToFact())];
+    public IReadOnlyList<Fact> Facts() => [.. Writes(withMay: true).Select(w => w.ToFact())];
 
     /// <param name="withMay">With what an account that reads may do on it.</param>
-    /// <param name="properties">Only these. Null: all.</param>
-    internal IEnumerable<Write> Writes(bool withMay, IReadOnlySet<string>? properties)
+    internal IEnumerable<Write> Writes(bool withMay)
     {
         var facts = _reader.World.Find(Id)!;
         yield return new(Cell.Fact(Id, EveryNode.Type), facts[EveryNode.Type]);
@@ -39,7 +38,7 @@ public sealed class Node : Holder, IEquatable<Node>
             yield return new(Cell.Fact(Id, EveryNode.Parent), parent);
         foreach (var permission in withMay && _reader.Access is not null ? May : [])
             yield return new(Cell.Fact(Id, EveryNode.May, permission.Name), Held.True);
-        foreach (var property in Members.Properties.Where(p => properties?.Contains(p.Name) ?? true))
+        foreach (var property in Members.Properties)
         {
             foreach (var (key, held) in property.HasElements ? _reader.ElementsOf(this, property) : [])
                 yield return new(Cell.Fact(Id, property.Name, key), held);

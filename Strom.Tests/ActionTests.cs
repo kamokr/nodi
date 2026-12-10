@@ -242,10 +242,10 @@ public sealed class ActionTests
             .Load(new Module("X") { Extensions = [new Extension(Channel) { Read = LiveView, Manage = Management, Actions = [alarm] }] })
             .Handle(alarm, c =>
             {
-                c.Scope.Send(c.Node.Id, Motion, v => v.Set(At, c.Scope.Get(c.Node.Id).Get(Core.Name) == "Channel 1" ? DateTimeOffset.UnixEpoch : default));
+                c.Scope.Send(c.Node.Parent!.Id, Restarted, v => v.Set(At, c.Scope.Get(c.Node.Id).Get(Core.Name) == "Channel 1" ? DateTimeOffset.UnixEpoch : default));
                 return Task.CompletedTask;
             }));
-        var follower = t.Follow("gus");
+        var follower = t.Follow("tom");
         follower.Next();
         var answer = await t.Invoke("olga", "a1", alarm);
         Assert.AreEqual(t.Engine.Sequence, answer.Sequence);

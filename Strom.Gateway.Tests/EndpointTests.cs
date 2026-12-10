@@ -159,7 +159,6 @@ public sealed class EndpointTests
         var server = secure.Server(test.Engine);
         var signedIn = await StromClient.SignInAsync(server, "boss", Passphrase);
         await using var boss = await StromClient.ConnectAsync(server, signedIn.Token);
-        await boss.FollowAsync([new Part(Id("A")) { Depth = 1 }]);
         var sequence = await boss.WriteAsync(w => w.Set(Id("A"), Core.Name, "Site A over TLS"));
         Assert.IsGreaterThanOrEqualTo(sequence, boss.Sequence);
         Assert.AreEqual("Site A over TLS", boss.Copy.Get(Id("A")).Get(Core.Name));

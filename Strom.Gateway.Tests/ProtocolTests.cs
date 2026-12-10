@@ -161,14 +161,14 @@ public sealed class ProtocolTests
             Assert.AreEqual((WebSocketCloseStatus)4401, max.CloseStatus);
             await OthersAreOpen(olga1, olga2, max);
 
-            // an account is disabled, and another one taken out
+            // an account is disabled, and another one taken out: each on its own, as a delete has the Gateway check every account
             await test.Do("boss", s => s.Set(Id("tom"), Core.Enabled, false));
+            Assert.IsEmpty(await tom.ClosedAsync());
+            Assert.AreEqual((WebSocketCloseStatus)4401, tom.CloseStatus);
+            await OthersAreOpen(olga1, olga2, max, tom);
             await test.Do("boss", s => s.Delete(Id("gus")));
-            foreach (var client in new[] { tom, gus })
-            {
-                Assert.IsEmpty(await client.ClosedAsync());
-                Assert.AreEqual((WebSocketCloseStatus)4401, client.CloseStatus);
-            }
+            Assert.IsEmpty(await gus.ClosedAsync());
+            Assert.AreEqual((WebSocketCloseStatus)4401, gus.CloseStatus);
             await OthersAreOpen(olga1, olga2, max, tom, gus);
 
             // a request runs when the password is set: its answer comes before the close frame
@@ -289,17 +289,14 @@ public sealed class ProtocolTests
             ($$$"""{"id": 1, "op": "write", "writes": [{"do": "set", "node": "not an id", "property": "Strom.Name", "value": "x"}]}""", "malformed Strom.Malformed"),
             ($$$"""{"id": 1, "op": "write", "writes": [{"do": "sets", "node": "{{{ra}}}"}]}""", "malformed Strom.Malformed"),
             ($$$"""{"id": 1, "op": "write", "writes": [{"do": "put", "node": "{{{ga}}}", "property": "Cctv.Channels", "key": "{{{a1}}}", "before": "{{{a1}}}", "after": "{{{a1}}}"}]}""", "malformed Strom.Malformed"),
-            ($$$"""{"id": 1, "op": "follow", "parts": [{"node": "{{{a}}}", "deep": 1}]}""", "malformed Strom.Malformed"),
-            ($$$"""{"id": 1, "op": "follow", "parts": [{"node": "{{{a}}}", "depth": 101}]}""", "malformed Strom.Malformed"),
+            ($$$"""{"id": 1, "op": "follow", "parts": [{"node": "{{{a}}}"}]}""", "malformed Strom.Malformed"),   // no longer an op: the copy is the whole view (G5)
             ($$$"""{"id": 1, "op": "invoke", "node": "{{{ra}}}", "action": "Cctv.Identify", "argument": {}}""", "malformed Strom.Malformed"),
-            ($$$"""{"id": 1, "op": "search", "type": "Cctv.Recorder", "property": "Cctv.Host"}""", "malformed Strom.Malformed"),
+            ($$$"""{"id": 1, "op": "search", "type": "Cctv.Recorder"}""", "malformed Strom.Malformed"),   // no longer an op: a client searches its copy
             ($$$"""{"id": 1, "op": "writes", "writes": []}""", "malformed Strom.Malformed"),
             ($$$"""{"id": 1, "op": "write", "op": "write", "writes": []}""", "malformed Strom.Malformed"),
             // fields of the wrong form, and fields that do not go together
             ($$$"""{"id": 1, "op": "invoke", "node": "{{{ra}}}", "action": "Cctv.Identify", "arguments": []}""", "malformed Strom.Malformed"),
             ($$$"""{"id": 1, "op": "write", "writes": [{"do": "put", "node": "{{{ra}}}", "property": "Strom.Tags", "key": "k", "value": null}]}""", "malformed Strom.Malformed"),
-            ($$$"""{"id": 1, "op": "follow", "parts": [5]}""", "malformed Strom.Malformed"),
-            ($$$"""{"id": 1, "op": "search", "type": "Cctv.Recorder", "value": "x"}""", "malformed Strom.Malformed"),
             // members of values that their types do not declare, or that are given twice
             ($$$"""{"id": 1, "op": "write", "writes": [{"do": "create", "type": "Strom.Ambit", "parent": "{{{a}}}", "node": "{{{fresh}}}", "values": {"Strom.Name": "x", "Strom.Nmae": "y"}}]}""", "invalid Strom.NoProperty"),
             ($$$"""{"id": 1, "op": "write", "writes": [{"do": "create", "type": "Strom.Ambit", "parent": "{{{a}}}", "node": "{{{fresh}}}", "values": {"Strom.Name": "x", "Strom.Name": "y"}}]}""", "invalid Strom.NoValue"),
@@ -313,9 +310,6 @@ public sealed class ProtocolTests
             ($$$"""{"id": 1, "op": "write", "writes": [{"do": "create", "type": "Strom.ambit", "parent": "{{{a}}}", "node": "{{{fresh}}}"}]}""", "invalid Strom.NoType"),
             ($$$"""{"id": 1, "op": "invoke", "node": "{{{ra}}}", "action": "Cctv.identify"}""", "invalid Strom.NoAction"),
             ($$$"""{"id": 1, "op": "invoke", "node": "{{{a}}}", "action": "Cctv.Identify"}""", "invalid Strom.NoAction"),
-            ($$$"""{"id": 1, "op": "follow", "parts": [{"node": "{{{a}}}", "properties": ["Strom.name"]}]}""", "invalid Strom.NoProperty"),
-            ($$$"""{"id": 1, "op": "search", "type": "Cctv.recorder"}""", "invalid Strom.NoType"),
-            ($$$"""{"id": 1, "op": "search", "property": "Cctv.host", "value": "x"}""", "invalid Strom.NoProperty"),
             // values of the wrong type
             ($$$"""{"id": 1, "op": "write", "writes": [{"do": "set", "node": "{{{ra}}}", "property": "Cctv.Port", "value": "80"}]}""", "invalid Strom.NoValue"),
             ($$$"""{"id": 1, "op": "write", "writes": [{"do": "set", "node": "{{{ra}}}", "property": "Cctv.Port", "value": 80.5}]}""", "invalid Strom.NoValue"),

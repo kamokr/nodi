@@ -1,6 +1,6 @@
 namespace Strom;
 
-/// <summary>A client's copy of what it follows, which changes only by the messages that it applies. It is read like a world on the server.</summary>
+/// <summary>A client's copy of its account's view, which changes only by the messages that it applies. It is read like a world on the server.</summary>
 /// <param name="schema">Made from the same declarations as the server's.</param>
 public sealed class Copy(Schema schema)
 {

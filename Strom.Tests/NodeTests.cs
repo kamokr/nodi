@@ -143,7 +143,7 @@ public sealed class NodeTests
         await t.Do(null, s => s.Delete(Id("ra")));
         await t.Fails(Why.NotFound, null, s => s.Set(Id("a1"), State, RecorderState.Online));
         await t.Fails(Why.NotFound, null, s => s.Put(Id("ga"), Channels, Id("a1")));
-        await t.Fails(Why.NotFound, null, s => s.Send(Id("a1"), Motion, v => v.Set(At, default)));
+        await t.Fails(Why.NotFound, null, s => s.Send(Id("ra"), Restarted, v => v.Set(At, default)));
         await t.Fails(Why.NotFound, null, s => s.Delete(Id("a1")));
         await t.Fails(Why.NotFound, null, s => s.Set(Id("nothing"), Core.Name, "x"));
         await t.Do(null, s =>
@@ -160,8 +160,8 @@ public sealed class NodeTests
         Assert.AreEqual("Strom.WrongTarget", (await t.Fails(Why.Invalid, null, s => s.Put(Id("ga"), Channels, Id("rb")))).Name);
         Assert.AreEqual("Strom.NoProperty", (await t.Fails(Why.Invalid, null, s => s.Set(Id("A"), Host, "h"))).Name);
         Assert.AreEqual("Strom.NoProperty", (await t.Fails(Why.Invalid, null, s => s.Create(Core.Ambit, Id("A"), v => v.Set(Core.Name, "x").Set(Host, "h")))).Name);
-        Assert.AreEqual("Strom.NoSignal", (await t.Fails(Why.Invalid, null, s => s.Send(Id("rb"), Motion, v => v.Set(At, default)))).Name);
-        Assert.AreEqual("Strom.Required", (await t.Fails(Why.Invalid, null, s => s.Send(Id("b1"), Motion))).Name);
+        Assert.AreEqual("Strom.NoSignal", (await t.Fails(Why.Invalid, null, s => s.Send(Id("b1"), Restarted, v => v.Set(At, default)))).Name);
+        Assert.AreEqual("Strom.Required", (await t.Fails(Why.Invalid, null, s => s.Send(Id("rb"), Restarted))).Name);
         Assert.AreEqual("Strom.NoType", (await t.Fails(Why.Invalid, null, s => s.Create(new NodeType("Cctv.Other") { Under = () => [], Manage = LiveView }, Id("A")))).Name);
     }
 

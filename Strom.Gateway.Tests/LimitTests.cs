@@ -12,7 +12,6 @@ public sealed class LimitTests
         TrustedProxies = GatewayHost.Loopback,
         MaxMessageBytes = 64 * 1024,
         MaxWrites = 3,
-        MaxParts = 2,
         MaxRunning = 2,
         MaxWaiting = 2,
         MaxWaitingBytes = 4 * 1024,
@@ -27,10 +26,11 @@ public sealed class LimitTests
         return start + new string('x', size - start.Length - end.Length) + end;
     }
 
-    private static string Search(long id, string type) => $$$"""{"id": {{{id}}}, "op": "search", "type": "{{{type}}}"}""";
+    /// <summary>A form of a new ambit with a long name: a request that commits nothing, and whose answer is a few hundred bytes.</summary>
+    private static string Form(long id) => $$$"""{"id": {{{id}}}, "op": "form", "writes": [{"do": "create", "type": "Strom.Ambit", "parent": "{{{Id("A")}}}", "node": "{{{Uuid.NewRandom()}}}", "values": {"Strom.Name": "{{{new string('x', 200)}}}"}}]}""";
 
     [TestMethod]
-    public async Task Beyond_the_limits_on_writes_parts_and_properties_a_request_is_refused_and_beyond_the_size_the_connection_is_closed()
+    public async Task Beyond_the_limit_on_writes_a_request_is_refused_and_beyond_the_size_the_connection_is_closed()
     {
         var test = await TestServer.StartAsync();
         await using var host = await GatewayHost.StartAsync(test.Engine, Small);
@@ -45,11 +45,6 @@ public sealed class LimitTests
         Assert.AreEqual(3, facts.Select(f => f[0].GetString()).Distinct().Count(), "a form shows the nodes that it creates");
         Assert.AreEqual(3, facts.Count(f => f[1].GetString() == "Strom.Name" && f[3].GetString() == "x"));
         Assert.IsTrue((await boss.AskAsync(Creates(4, 3))).TryGetProperty("sequence", out _));
-
-        var (a, b, ra) = (Id("A"), Id("B"), Id("ra"));
-        Assert.AreEqual("invalid Strom.TooMany", (await boss.AskAsync($$$"""{"id": 5, "op": "follow", "parts": [{"node": "{{{a}}}"}, {"node": "{{{b}}}"}, {"node": "{{{ra}}}"}]}""")).Refusal());
-        Assert.AreEqual("invalid Strom.TooMany", (await boss.AskAsync($$$"""{"id": 6, "op": "follow", "parts": [{"node": "{{{a}}}", "properties": ["Strom.Name", "Strom.Tags", "Cctv.Retention"]}]}""")).Refusal());
-        Assert.IsTrue((await boss.AskAsync($$$"""{"id": 7, "op": "follow", "parts": [{"node": "{{{a}}}", "properties": ["Strom.Name", "Strom.Tags"]}, {"node": "{{{b}}}"}]}""")).TryGetProperty("sequence", out _));
 
         Assert.AreEqual("malformed Strom.Malformed", (await boss.AskAsync(Padded(8, 64 * 1024))).Refusal(), "a message of the largest size is read");
         await boss.SendAsync(Padded(9, 64 * 1024 + 1));
@@ -130,7 +125,7 @@ public sealed class LimitTests
         await using (var reading = await RawClient.HelloAsync(host, await test.Token("boss")))
         {
             for (var id = 1; id <= 1500; id++)
-                Assert.IsTrue((await reading.AskAsync(Search(id, "Strom.Account"))).TryGetProperty("nodes", out _));
+                Assert.IsTrue((await reading.AskAsync(Form(id))).TryGetProperty("facts", out _));
             Assert.IsGreaterThan(256 * 1024, reading.LastSize * 1500L);
         }
         await ProtocolTests.WaitAsync(() => host.Gateway.Connections == 0);
@@ -142,7 +137,7 @@ public sealed class LimitTests
             for (; host.Gateway.Closing.Single() is null; sent++)
             {
                 Assert.IsLessThan(2_000_000, sent, "the answers never waited");
-                await boss.SendAsync(Search(sent + 1, "Strom.Account"));
+                await boss.SendAsync(Form(sent + 1));
             }
             Assert.AreEqual(WebSocketCloseStatus.PolicyViolation, host.Gateway.Closing.Single());
             var read = await boss.ClosedAsync();
@@ -158,7 +153,7 @@ public sealed class LimitTests
         for (var sent = 0; host.Gateway.Closing.Single() is null; sent++)
         {
             Assert.IsLessThan(2_000_000, sent, "the answers never waited");
-            await olga.SendAsync(Search(sent + 1, "Strom.Ambit"));
+            await olga.SendAsync(Form(sent + 1));
         }
         test.Time.Now += TimeSpan.FromSeconds(9);
         await Task.Delay(200);

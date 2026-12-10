@@ -92,10 +92,5 @@ public sealed class ConnectionLost(WebSocketCloseStatus? closeStatus = null, str
     public WebSocketCloseStatus? CloseStatus => closeStatus;
 }
 
-/// <summary>The answer to a search: the first nodes found, in the order of their ids.</summary>
-/// <param name="Sequence">The commit at which they were found.</param>
-/// <param name="More">Whether more were found than the answer lists.</param>
-public sealed record Found(long Sequence, IReadOnlyList<Uuid> Nodes, bool More);
-
 /// <summary>The answer to a form of writes: what the nodes that they create would hold, and the problems for which a commit would be refused now.</summary>
 public sealed record WriteForm(IReadOnlyList<Fact> Facts, IReadOnlyList<Problem> Problems);

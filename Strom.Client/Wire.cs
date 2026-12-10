@@ -29,26 +29,6 @@ internal static class Wire
     /// <summary>JSON of a value, as the server writes it (W7).</summary>
     public static string Json<T>(T value) => JsonSerializer.Serialize(value, StromJson.Options);
 
-    public static void WriteParts(Utf8JsonWriter w, IReadOnlyList<Part> parts)
-    {
-        w.WriteStartArray("parts");
-        foreach (var part in parts)
-        {
-            w.WriteStartObject();
-            w.WriteString("node", part.Node.ToString());
-            w.WriteNumber("depth", part.Depth);
-            if (part.Properties is { } properties)
-            {
-                w.WriteStartArray("properties");
-                foreach (var property in properties)
-                    w.WriteStringValue(property.Name);
-                w.WriteEndArray();
-            }
-            w.WriteEndObject();
-        }
-        w.WriteEndArray();
-    }
-
     /// <summary>What a refusal means here: the kernel's <see cref="Refused"/>, or one of the Gateway's own problems.</summary>
     public static Exception Refusal(JsonElement answer, CancellationToken cancelled)
     {

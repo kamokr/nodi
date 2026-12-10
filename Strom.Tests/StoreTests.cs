@@ -82,7 +82,7 @@ public sealed class StoreTests
         };
         var before = t.Engine.Sequence;
         await t.Do(null, s => s.Set(Id("ra"), State, RecorderState.Online));        // Memory
-        await t.Do(null, s => s.Send(Id("a1"), Motion, v => v.Set(At, t.Time.Now)));   // a signal
+        await t.Do(null, s => s.Send(Id("ra"), Restarted, v => v.Set(At, t.Time.Now)));   // a signal
         Assert.AreEqual(before + 2, t.Engine.Sequence);
         await t.Invoke("ada", "a1", Move);                                            // writes nothing, and is not committed
         Assert.AreEqual(before + 2, t.Engine.Sequence);

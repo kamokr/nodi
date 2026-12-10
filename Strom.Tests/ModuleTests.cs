@@ -102,7 +102,7 @@ public sealed class ModuleTests
         Assert.AreEqual("IP address", new Property<string>("Cctv.IPAddress").DisplayName);
         Assert.AreEqual("Get device info", GetDeviceInfo.DisplayName);
         Assert.AreEqual("Recorder", Recorder.DisplayName);
-        Assert.AreEqual("Motion", Motion.DisplayName);
+        Assert.AreEqual("Restarted", Restarted.DisplayName);
         Assert.AreEqual("Channel 2 name", new Property<string>("X.Channel2Name").DisplayName);
         Assert.AreEqual("Camera", new NodeType("Cctv.Channel") { Under = () => [], Manage = LiveView, DisplayName = "Camera" }.DisplayName);
         Assert.AreEqual("Cctv.Host", Host.ToString());

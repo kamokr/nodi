@@ -22,15 +22,9 @@ public sealed class LawTests
         {
             var random = new Random(seed);
             var t = await StartAsync(logLength: seed % 2 == 0 ? 100_000 : 4);
-            Part[] tree = [.. new[] { "A", "ra", "b1", "gus" }.Select(n => new Part(Id(n)) { Depth = 1, Properties = [Core.Name, Channels, State] })];
-            Part[] treeAndDetail = [.. tree, new Part(Id("rb")) { Depth = 0 }, new Part(Id("A")) { Depth = 2, Properties = [Host] }];
-            var clients = new (string? Account, IReadOnlyList<Part> What)[]
-                {
-                    ("boss", [new(Core.RootId)]), ("olga", [new(Core.RootId)]), ("max", [new(Core.RootId)]), ("ada", [new(Id("A"))]), ("gus", [new(Core.RootId)]), ("tom", [new(Id("north"))]),
-                    ("tom", [new(Id("B"))]), (null, [new(Core.RootId)]), ("boss", tree), ("gus", tree), ("tom", [new(Core.RootId) { Depth = 3 }]), ("boss", treeAndDetail), (null, treeAndDetail),
-                }
-                .Select(c => (Account: c.Account is null ? (Uuid?)null : Id(c.Account), c.What))
-                .Select(c => (c.Account, Follower: t.Engine.Follow(c.Account, c.What), Copy: new Copy(t.Engine.Schema)))
+            var clients = new[] { "boss", "olga", "max", "ada", "gus", "tom", null, "boss", "gus", "tom" }   // some twice, sent messages at other times
+                .Select(name => name is null ? (Uuid?)null : Id(name))
+                .Select(account => (Account: account, Follower: t.Engine.Follow(account), Copy: new Copy(t.Engine.Schema)))
                 .ToList();
 
             for (var i = 0; i < 400; i++)
@@ -39,17 +33,9 @@ public sealed class LawTests
                 accepted += await Try(t.Engine, null, s => Writes(random, t.Engine.Read(), s)) ? 1 : 0;
                 foreach (var (account, follower, copy) in clients.Where(_ => random.Next(6) == 0))
                 {
-                    if (random.Next(8) == 0)
-                    {
-                        follower.What = [.. Enumerable.Range(0, random.Next(4)).Select(_ => new Part(Pick(random, Tops(t.Engine.Read(), random)))
-                        {
-                            Depth = random.Next(5) is var depth and < 4 ? depth : Bounds.Depth,
-                            Properties = random.Next(6) switch { 0 or 1 => [Core.Name, Channels], 2 => [State, Host], 3 => [], _ => null },
-                        })];
-                    }
                     if (follower.Next() is { } change)
                         copy.Apply(change);
-                    var (mine, fresh) = (Facts(copy), Fresh(t.Engine, account, follower.What));
+                    var (mine, fresh) = (Facts(copy), Fresh(t.Engine, account));
                     Assert.IsTrue(mine.SetEquals(fresh), $"seed {seed}, commit {i}: the copy of {Who(account)} is not the view. {Difference(mine, fresh)}");
                     compared++;
                 }
@@ -57,8 +43,6 @@ public sealed class LawTests
         }
         TestContext.WriteLine($"{accepted} commits accepted, {compared} copies compared");
         Assert.IsGreaterThan(4000, accepted);
-
-        static List<Uuid> Tops(Reader server, Random random) => [.. server.World.Having(EveryNode.Parent, Id(Pick(random, Places))), Id("A"), Core.RootId];
     }
 
     [TestMethod]
@@ -75,7 +59,7 @@ public sealed class LawTests
             foreach (var account in Accounts(server).Where(a => t.Engine.TryLook(a, out _, out _)))
             {
                 var (view, copy) = (t.Engine.Read(account), new Copy(t.Engine.Schema));
-                copy.Apply(t.Engine.Follow(account, new Part(Core.RootId)).Next()!);
+                copy.Apply(t.Engine.Follow(account).Next()!);
                 var mine = copy.Read();
                 foreach (var id in Nodes(server))
                 {
@@ -240,7 +224,7 @@ public sealed class LawTests
                     }
                     (committed, refused) = outcome == "done" ? (committed + 1, refused) : (committed, refused + 1);
                     Assert.AreEqual(outcome, Outcome(await Commit(serial.Engine, account, work)), $"seed {seed}, step {i}");
-                    var (concurrent, alone) = (Fresh(t.Engine, null, [new(Core.RootId)]), Fresh(serial.Engine, null, [new(Core.RootId)]));
+                    var (concurrent, alone) = (Fresh(t.Engine, null), Fresh(serial.Engine, null));
                     Assert.IsTrue(concurrent.SetEquals(alone), $"seed {seed}, step {i}: not serializable. {Difference(concurrent, alone)}");
                 }
             }
@@ -323,7 +307,7 @@ public sealed class LawTests
             if (!t.Engine.TryLook(account, out _, out _))
                 continue;   // disabled or deleted
             var (one, other) = (await t.RestartAsync(), await t.RestartAsync());
-            HashSet<string> Seen(TestServer server) => Fresh(server.Engine, account, [new Part(Core.RootId)]);
+            HashSet<string> Seen(TestServer server) => Fresh(server.Engine, account);
 
             // the other one changes where the account does not see it
             for (var i = 0; i < 12; i++)
@@ -334,7 +318,7 @@ public sealed class LawTests
             }
             Assert.IsTrue(Seen(one).SetEquals(Seen(other)), $"seed {seed}: they do not look the same");
             pairs++;
-            differing += Fresh(one.Engine, null, [new(Core.RootId)]).SetEquals(Fresh(other.Engine, null, [new(Core.RootId)])) ? 0 : 1;
+            differing += Fresh(one.Engine, null).SetEquals(Fresh(other.Engine, null)) ? 0 : 1;
 
             foreach (var (property, key) in Searches(one.Engine.Read().World).Union(Searches(other.Engine.Read().World)))
             {

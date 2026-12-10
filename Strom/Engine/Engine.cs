@@ -94,8 +94,9 @@ public sealed partial class Engine
 
     // ---- following ----
 
-    /// <param name="account">Null: for the server, which is sent everything, secrets included.</param>
-    public Follower Follow(Uuid? account, params IReadOnlyList<Part> parts) => new(this, account, parts);
+    /// <summary>A follower of the account's whole view (D1).</summary>
+    /// <param name="account">Null: for the server, which is sent the whole world, secrets included.</param>
+    public Follower Follow(Uuid? account) => new(this, account);
 
     /// <summary>Completed by the next commit.</summary>
     internal Task NextCommit => Volatile.Read(ref _next).Task;

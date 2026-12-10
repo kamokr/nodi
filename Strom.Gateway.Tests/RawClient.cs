@@ -36,13 +36,16 @@ internal sealed class RawClient : IAsyncDisposable
         return new RawClient(socket);
     }
 
-    /// <summary>Connects, and authenticates with <c>hello</c>.</summary>
+    /// <summary>Connects, authenticates with <c>hello</c>, and reads the first change message, which comes right after the answer (G5) and is the first of <see cref="Changes"/>.</summary>
     public static async Task<RawClient> HelloAsync(GatewayHost host, string token, int? port = null, bool compression = false)
     {
         var client = await ConnectAsync(host, port, compression);
         var answer = await client.AskAsync($$"""{"id": 0, "op": "hello", "protocol": 1, "token": "{{token}}"}""");
         Assert.IsTrue(answer.TryGetProperty("account", out _), answer.ToString());
         client.Hello = answer;
+        var first = await client.ReceiveAsync() ?? throw new ClosedException(client.CloseStatus);
+        Assert.AreEqual("change", first.GetProperty("op").GetString(), first.ToString());
+        client.Changes.Add(first);
         return client;
     }
 
@@ -115,14 +118,19 @@ internal sealed class RawClient : IAsyncDisposable
     /// <summary>Of the last message received, in bytes, as the server wrote it before any compression.</summary>
     public int LastSize { get; private set; }
 
-    /// <summary>Reads until the server closes the connection.</summary>
-    /// <returns>The messages that came before the close frame.</returns>
+    /// <summary>Reads until the server closes the connection, and keeps the change messages on the way.</summary>
+    /// <returns>The answers that came before the close frame.</returns>
     public async Task<List<JsonElement>> ClosedAsync(TimeSpan? within = null)
     {
         var before = new List<JsonElement>(_early);
         _early.Clear();
         while (await ReceiveAsync(within) is { } message)
-            before.Add(message);
+        {
+            if (message.TryGetProperty("op", out var op) && op.GetString() == "change")
+                Changes.Add(message);
+            else
+                before.Add(message);
+        }
         return before;
     }
 

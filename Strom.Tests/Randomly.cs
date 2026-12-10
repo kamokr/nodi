@@ -140,8 +140,8 @@ internal static class Randomly
 
     // ---- what is seen ----
 
-    /// <summary>All that a follower that begins now is sent: what the account sees of what is followed.</summary>
-    public static HashSet<string> Fresh(Engine engine, Uuid? account, IReadOnlyList<Part> what) => [.. engine.Follow(account, what).Next()!.Facts.Where(f => f.Json is not null).Select(Text)];
+    /// <summary>All that a follower that begins now is sent: the account's whole view.</summary>
+    public static HashSet<string> Fresh(Engine engine, Uuid? account) => [.. engine.Follow(account).Next()!.Facts.Where(f => f.Json is not null).Select(Text)];
 
     /// <summary>All that a copy holds.</summary>
     public static HashSet<string> Facts(Copy copy) => Facts(copy.Read());

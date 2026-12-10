@@ -9,10 +9,8 @@ namespace Strom.Tests;
 public sealed class ReconnectTests
 {
     private static readonly string[] Clients = ["boss", "olga", "tom", "gus", "ada", "max"];
-    private static readonly string[] Tops = ["root", "north", "A", "B", "ra", "rb", "ga"];
     private static readonly string[] Parents = ["root", "north", "A", "B"];
     private static readonly string[] Roles = ["guard", "operator", "manager", "admin", "technician"];
-    private static readonly Property[][] Lists = [[Core.Name], [Core.Name, Cctv.Host], [Cctv.Channels, Core.Nodes], []];
 
     [TestMethod]
     [DataRow(1)]
@@ -31,9 +29,8 @@ public sealed class ReconnectTests
             foreach (var name in Clients)
             {
                 var signedIn = await test.SignInAsync(name);
-                var client = new Client(name, await StromClient.ConnectAsync(server, signedIn.Token), RandomParts(random));
+                var client = new Client(name, await StromClient.ConnectAsync(server, signedIn.Token));
                 client.Connection.Lost += (_, _) => Interlocked.Increment(ref client.Losses);
-                await client.Connection.FollowAsync(client.Parts);
                 clients.Add(client);
             }
 
@@ -54,8 +51,8 @@ public sealed class ReconnectTests
 
             foreach (var client in clients)
             {
-                await client.Connection.FollowAsync(client.Parts);   // once it is connected again; answered after the copy has reached the last commit (G8)
-                var (copy, fresh) = (Facts(client.Connection.Copy), Fresh(test.Engine, Id(client.Name), client.Parts));
+                await client.Connection.WriteAsync(_ => { });   // once it is connected again; answered after the copy has reached the last commit (G8)
+                var (copy, fresh) = (Facts(client.Connection.Copy), Fresh(test.Engine, Id(client.Name)));
                 Assert.IsTrue(copy.SetEquals(fresh), $"{client.Name}, which lost its connection {client.Losses} times: {Difference(copy, fresh)}");
             }
             var now = test.Read();
@@ -81,13 +78,6 @@ public sealed class ReconnectTests
                 await client.Connection.DisposeAsync();
         }
     }
-
-    private static IReadOnlyList<Part> RandomParts(Random random)
-        => [.. Enumerable.Range(0, random.Next(1, 4)).Select(_ => new Part(Id(Pick(random, Tops)))
-        {
-            Depth = random.Next(5) == 0 ? 100 : random.Next(4),
-            Properties = random.Next(3) == 0 ? null : Pick(random, Lists),
-        })];
 
     /// <summary>No account is changed, and no ambit deleted, so that every token stays valid.</summary>
     private static void ServerWrite(Random random, Reader server, Scope s)
@@ -154,12 +144,11 @@ public sealed class ReconnectTests
         }
     }
 
-    private sealed class Client(string name, StromConnection connection, IReadOnlyList<Part> parts)
+    private sealed class Client(string name, StromConnection connection)
     {
         public int Losses;
         public string Name => name;
         public StromConnection Connection => connection;
-        public IReadOnlyList<Part> Parts => parts;
     }
 
     private enum Outcome { Committed, Refused, Unknown }

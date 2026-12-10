@@ -10,13 +10,9 @@ internal abstract record Op
 }
 
 internal sealed record HelloRequest(long Protocol, string Token) : Op;
-internal sealed record FollowRequest(IReadOnlyList<Part> Parts) : Op { public override bool NamesCommit => true; }
 internal sealed record RenewRequest : Op;
 internal sealed record CancelRequest(long Request) : Op;
 internal sealed record PingRequest : Op;
-
-/// <param name="Value">The JSON of the value looked for, if the search has one. <c>null</c> as JSON finds nothing.</param>
-internal sealed record SearchRequest(string? Type, string? Property, string? Value, bool HasValue, string? Key, Uuid? Node) : Op { public override bool NamesCommit => true; }
 
 /// <param name="Form">A <c>form</c>, which never commits.</param>
 internal sealed record WriteRequest(IReadOnlyList<Written> Writes, bool Form) : Op { public override bool NamesCommit => !Form; }
@@ -43,12 +39,6 @@ internal static class Requests
     /// <summary>The largest id, which JavaScript represents exactly.</summary>
     public const long MaxId = (1L << 53) - 1;
 
-    /// <summary>Of a part (G5): all levels below its node.</summary>
-    public const int MaxDepth = 100;
-
-    /// <summary>Nodes in the answer to a search.</summary>
-    public const int MaxFound = 10_000;
-
     /// <summary>G7: the id of a request, if it has exactly one of the form that the Gateway can answer.</summary>
     public static bool TryGetId(JsonElement request, out long id)
     {
@@ -67,7 +57,7 @@ internal static class Requests
     }
 
     /// <exception cref="Refusing">It is malformed, or asks for more than the limits allow.</exception>
-    public static Op Read(JsonElement request, GatewaySettings settings, Schema schema)
+    public static Op Read(JsonElement request, GatewaySettings settings)
     {
         var op = request.TryGetProperty("op", out var named) && named.ValueKind == JsonValueKind.String ? named.GetString()! : null;
         switch (op)
@@ -76,24 +66,6 @@ internal static class Requests
             {
                 var f = new Fields(request, "The request", "id", "op", "protocol", "token");
                 return new HelloRequest(f.Integer("protocol", long.MinValue, long.MaxValue), f.String("token"));
-            }
-            case "follow":
-            {
-                var f = new Fields(request, "The request", "id", "op", "parts");
-                var parts = f.Array("parts");
-                if (parts.GetArrayLength() > settings.MaxParts)
-                    throw new Refusing(Trouble.TooMany($"A follow has at most {settings.MaxParts} parts."));
-                return new FollowRequest([.. parts.EnumerateArray().Select(p => PartOf(p, settings, schema))]);
-            }
-            case "search":
-            {
-                var f = new Fields(request, "The request", "id", "op", "type", "property", "value", "key", "node");
-                var (type, property, key, node) = (f.OptionalString("type"), f.OptionalString("property"), f.OptionalString("key"), f.OptionalId("node"));
-                var hasValue = f.Has("value");
-                var conditions = (hasValue ? 1 : 0) + (key is null ? 0 : 1) + (node is null ? 0 : 1);
-                if (property is null ? conditions > 0 || type is null : conditions != 1)
-                    throw new Refusing(Trouble.Malformed("A search has a type, a property with one of value, key and node, or both."));
-                return new SearchRequest(type, property, hasValue ? f.Json("value") : null, hasValue, key, node);
             }
             case "write" or "form":
             {
@@ -123,25 +95,6 @@ internal static class Requests
         }
     }
 
-    private static Part PartOf(JsonElement element, GatewaySettings settings, Schema schema)
-    {
-        var f = new Fields(element, "A part", "node", "depth", "properties");
-        var node = f.Id("node");
-        var depth = f.Has("depth") ? (int)f.Integer("depth", 0, MaxDepth) : MaxDepth;
-        if (f.Optional("properties") is not { } listed)
-            return new Part(node) { Depth = depth };
-        if (listed.ValueKind != JsonValueKind.Array)
-            throw f.WrongForm("properties");
-        if (listed.GetArrayLength() > settings.MaxParts)
-            throw new Refusing(Trouble.TooMany($"A part has at most {settings.MaxParts} properties."));
-        var properties = new List<Property>();
-        foreach (var name in listed.EnumerateArray())
-        {
-            var text = name.ValueKind == JsonValueKind.String ? name.GetString()! : throw f.WrongForm("properties");
-            properties.Add(schema.FindProperty(text) ?? throw new Refusing(new Trouble("invalid", "Strom.NoProperty", $"A node has no {text}.", node, text)));
-        }
-        return new Part(node) { Depth = depth, Properties = properties };
-    }
 
     private static Written WrittenOf(JsonElement element)
     {
