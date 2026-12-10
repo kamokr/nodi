@@ -274,19 +274,17 @@ await engine.DoAsync(s =>                                        // for the serv
 
 ## Followers
 
-**D1.** A **follower** follows nodes with what is under them, for an account or for the server. What it follows can change at any time. Every message is the difference between what it was sent last and what there is now: first the nodes that are gone, each with all that is under it in the follower's copy, then the facts that are new, different or gone. So the copy is exactly the view at that commit, whatever made the difference, and however many commits ago the last message was.
+**D1.** A **follower** follows the whole view of an account, or, for the server, the whole world. Each message is the difference between what the follower was sent last and what there is now: first the nodes that are gone, each with everything under it in the follower's copy, then the facts that are new, different or gone. So after each message, the copy is exactly the view at the message's commit, whatever made the difference and however many commits have passed since the last message.
 
-**D2.** A **signal** reaches the followers of its node that hold the signal's permission there, with the state of the commit that sent it, or of a later one. It is not kept: a follower that is too far behind is told that it has missed signals.
+**D2.** A **signal** reaches every follower that holds the signal's permission on its node, with the state of the commit that sent it, or of a later one. It is not kept: a follower that is too far behind is told that it has missed signals.
 
 ```csharp
-var follower = engine.Follow(account,
-    new Part(ambit) { Depth = 2, Properties = [Core.Name, State] },   // both are optional
-    new Part(recorder.Id));                                          // the recorder and all under it, with every property
+var follower = engine.Follow(account);                           // engine.Follow(null) for the server
 await foreach (var change in follower.ReadAllAsync(cancelled))   // waits until something is different
     Show(change);                                                // nodes with the facts that are new, different or gone, and signals
 ```
 
-`follower.Next()` gives the message for now without waiting, or null if nothing is different, and `follower.Different` completes when there may be one: after the next commit, or when `What` changes. A message (`Change`) has the number of the commit that the copy reaches with it, the nodes that are gone, the facts, the signals, and whether signals were missed. A `Copy` applies messages in their order, and reads like a view.
+`follower.Next()` returns the message for now without waiting, or null if nothing is different. `follower.Different` completes when there may be one, which is after the next commit. A message (`Change`) holds the number of the commit that the copy reaches with it, the nodes that are gone, the facts, the signals, and whether signals were missed. A `Copy` applies messages in their order, and reads like a view.
 
 ### What follows
 
@@ -294,11 +292,11 @@ await foreach (var change in follower.ReadAllAsync(cancelled))   // waits until 
 - **There is one kind of message,** for edits, deletes, and permissions given and taken. A user who gets a role is sent the nodes they see now, one who loses it loses them, and the copy of a disabled account empties. Nothing has to be loaded again.
 - **No one is sent, or can notice, what they may not read.** A commit that changes nothing in a view makes no message.
 - **No queue overflows.** A client that is slow, or wants fewer messages, gets fewer and larger ones, and skips what was in between. What no one may miss is therefore a fact, such as a counter or a time.
+- **Signals are not merged as facts are.** A follower receives every signal whose permission it holds on the signal's node, unless it falls too far behind (D2). What happens often on many nodes, such as motion, is therefore better kept as a `Memory` fact, which a slow client receives only in its latest state. Signals suit what is rare.
 - **A deleted node is one entry,** without what was under it. References to it elsewhere are gone in the same message.
-- **Following what is not there is no mistake.** It is sent when it is there.
-- **A tree is loaded as it is opened.** When a user opens a node, the client follows one more. The next message is the difference then too, with nothing it already has.
-- **Services follow too,** for the server: they see everything, secrets included, and need no events of their own (see [Recipes](#recipes)). They get no `May`, as the server may do everything.
-- **A client reads its copy like the server reads a world,** with the same `Node`: `Get`, `Children`, `Where`. Of a reference to a node that the client does not follow, it has the id.
+- **Showing something needs no request.** When a user opens a node in a tree, a detail view or a search, the client reads its copy, which already holds everything the account sees. A search of the copy finds the nodes that a search on the server would find at the commit the copy has reached, because both find a node only by what the account reads there.
+- **Services follow too,** for the server: they see everything, secrets included, and need no events of their own (see [Recipes](#recipes)). Every commit that changes anything makes a message for them, so a service compares what it runs with what is there, and does nothing where the two match. They get no `May`, because the server may do everything.
+- **A client reads its copy like the server reads a world,** with the same `Node`: `Get`, `Children`, `Where`. Every reference in the copy names a node that is in the copy, because a reference to a node that the account does not see is not there for it (N5).
 
 ---
 
@@ -437,6 +435,8 @@ public static class Cctv
 
     public static readonly Property<RecorderState> State = new("Cctv.State")
         { Read = Permission.Anyone, Write = Permission.Nobody, Memory = true, Initial = RecorderState.Unknown };
+    public static readonly Property<DateTimeOffset> At = new("Cctv.At") { Required = true };
+    public static readonly Signal Restarted = new("Cctv.Restarted", DeviceInfo) { Payload = [At] };
     // Host, Port, Password, Firmware, Channels, OwnHost and Identify as above
 
     public static readonly NodeType Recorder = new("Cctv.Recorder")
@@ -445,15 +445,15 @@ public static class Cctv
         Properties = [Core.Name, Core.Tags, State, Host, Port, Password, Firmware],
         Rules = [OwnHost],
         Actions = [Identify],
+        Signals = [Restarted],
     };
 
-    public static readonly Property<DateTimeOffset> At = new("Cctv.At") { Required = true };
-    public static readonly Signal Motion = new("Cctv.Motion", LiveView) { Payload = [At] };
+    public static readonly Property<bool> Moving = new("Cctv.Moving")
+        { Read = LiveView, Write = Permission.Nobody, Memory = true, Initial = false };
     public static readonly NodeType Channel = new("Cctv.Channel")
     {
         Under = () => [Recorder], Read = LiveView, Manage = Management,
-        Properties = [Core.Name, Core.Tags, State],
-        Signals = [Motion],
+        Properties = [Core.Name, Core.Tags, State, Moving],
     };
 
     public static readonly NodeType Group = new("Cctv.Group")
@@ -500,6 +500,16 @@ They are looked for in this order: first whether what the scope read has changed
 ---
 
 ## Recipes
+
+**Which kind of data holds what.** Each kind of information has one place in the core:
+
+| Information | Kept as | Because |
+|---|---|---|
+| What people configure, such as a host, a name or a retention time | A property | It is kept, rules check it, and the audit log records each change. |
+| What a device or service reports about the present, such as whether a recorder is online or a channel sees motion | A `Memory` property that only the server writes (a state, see below) | A client that falls behind receives only the latest value, and after a restart the service reports it again. |
+| What no one may miss, such as an alarm | A node for each occurrence, or a counter on the node that raises it | Facts are merged without losing anything, and they are kept. |
+| A rare event that clients show as it happens, and that may be missed, such as a recorder restarting | A signal | It reaches every follower that holds its permission, but it is neither kept nor merged (D2). |
+| What needs a device, a check, or the old value of a property | An action | Its handler checks and writes in one scope (C3). |
 
 **The next free name.** A form shows it before anything is created. If two create a recorder at once, the second is done again with the next name.
 
@@ -550,7 +560,7 @@ public static readonly NodeType FavouriteList = new("Cctv.FavouriteList")
 **A service that keeps something running for each node,** such as drivers, compares what runs with what is there. It need not know what has happened.
 
 ```csharp
-var follower = engine.Follow(null, new Part(Core.RootId) { Properties = [Host, Port, Password] });
+var follower = engine.Follow(null);                                   // wakes after every commit that changes anything
 await foreach (var _ in follower.ReadAllAsync(stopping))
 {
     var there = engine.Read().OfType(Cctv.Recorder).ToDictionary(r => r.Id);
@@ -573,7 +583,7 @@ The kernel is tested against the statements themselves, with random commits, bes
 
 | Test | Checks |
 |---|---|
-| Followers of all kinds (of everything, of parts, for the server, far behind) are sent messages at random times, and what they follow changes. | The copy is the view read anew (D1), and is read the same way |
+| Followers for accounts and for the server, some far behind, are sent messages at random times, while random commits change the world and the accounts' access. | The copy is the view read anew (D1), and is read the same way |
 | After every commit, all rules are computed anew. | The kernel checked every rule that the commit affects, and none is worse (R2) |
 | Someone takes over every account they can, and writes and deletes at random through all of them. | None of these accounts can ever do more than the first could (A3) |
 | Scopes that read and write the same nodes overlap at random. | The result is that of the same work done one after another (S1 to S3) |
@@ -598,6 +608,7 @@ Most of these differ from Strom 4. All were confirmed before the kernel was buil
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
 | **Followers get states, not histories.** | No queues that overflow, no order of events, nothing to load again. | A door that opens and closes between two messages was never open for that client. What must not be missed is a fact, such as a counter. A signal reaches everyone but those too far behind. A full history would be an eighth part. |
+| **A follower follows its account's whole view.** In Strom 4, and in the Gateway as first built, a client chose the nodes and properties it followed. | One kind of follower and no request to say what to follow. Nothing is loaded on demand, every reference in a copy resolves, and a client can search its copy itself. After a lost connection, the client only connects again. | Every connection receives the whole view first, and again after each reconnect: in the core's example world, an account that may do everything receives 110 000 facts, which is 6.5 MB of JSON (0.76 MB compressed), computed in about 330 ms. Every commit that changes something an account sees makes a message for each of its connections, and a service wakes after every commit that changes anything. Each signal reaches everyone who holds its permission, so what happens often is kept as a `Memory` fact. Choosing what to follow again would bring parts back, each with a depth and a list of properties. |
 | **A world is kept in memory** as a whole. | Scopes and followers read worlds that no one changes under them, and reading is an ordinary call. | Memory grows with the number of facts: in the kernel, 1 000 recorders with 20 channels each (88 000 facts) take 21 MB, with rules and indexes. Loading parts on demand would change the API: reading would be asynchronous everywhere. |
 | **A handler reads one world,** and calls `Renew` after it has waited for a device. | What it read is either still so, or its commit is refused. | A handler that forgets `Renew` often gets a `Conflict`, which tests show. |
 | **Who writes a role or account can do all it can** (A3). Strom 4 compares only what an edit adds or takes away. | One statement instead of the delegation rule, the rules about credentials and those about what has no effect. | A manager cannot even rename, disable or delete an account that can do more than they can, nor delete an ambit that holds one, which Strom 4's `RemoveSite` does without asking. An exception for taking away would need a list of what takes away. |

@@ -2,13 +2,13 @@
 
 ## What this is
 
-The Gateway is the component of the server that clients connect to. It serves three HTTPS endpoints: one to sign in, one for health checks, and one that opens a WebSocket connection. Over a connection, a client follows its account's view, searches it, writes, asks for forms and invokes actions, as the core describes under [What a client can do](strom_core_reference.md#what-a-client-can-do). The Gateway authorizes nothing itself. It hands every request to the kernel for the connection's account, so access control stays in the views, scopes and actions of the core.
+The Gateway is the component of the server that clients connect to. It serves three HTTPS endpoints: one to sign in, one for health checks, and one that opens a WebSocket connection. Over a connection, a client keeps a copy of its account's whole view, writes, asks for forms and invokes actions, as the core describes under [What a client can do](strom_core_reference.md#what-a-client-can-do). The Gateway authorizes nothing itself. It hands every request to the kernel for the connection's account, so access control stays in the views, scopes and actions of the core.
 
-This document specifies the endpoints, how a connection is authenticated and kept, the messages and their JSON, the limits for each connection, the records that the Gateway makes for the audit log, and the .NET client library, `Strom.Client`. It uses [values and names](strom_values_and_names.md) for the JSON of ids, names, values and facts, and [Sign-in](strom_sign_in.md) for passwords and tokens. No law of the core changes. The Gateway and `Strom.Client` use only the kernel's public API, as the [core](strom_core_reference.md) and Sign-in describe it. Among other things, a follower follows a list of parts, each with its own depth and properties (G5), and the kernel takes the names and JSON that clients send, and deserializes them strictly (G9).
+This document specifies the endpoints, how a connection is authenticated and kept, the messages and their JSON, the limits for each connection, the records that the Gateway makes for the audit log, and the .NET client library, `Strom.Client`. It uses [values and names](strom_values_and_names.md) for the JSON of ids, names, values and facts, and [Sign-in](strom_sign_in.md) for passwords and tokens. No law of the core changes. The Gateway and `Strom.Client` use only the kernel's public API, as the [core](strom_core_reference.md) and Sign-in describe it. Among other things, the kernel takes the names and JSON that clients send, and deserializes them strictly (G9).
 
 It is written for those who build the Gateway and `Strom.Client`; for authors of clients in other languages, who use the messages directly; and for those who run servers and configure TLS, proxies and limits.
 
-Its decisions are confirmed (2026-12-08). It is built, in `Strom.Gateway` and `Strom.Client`, and its laws are checked by the tests in `Strom.Gateway.Tests`. The sizes and times of first messages were measured with the kernel, built for release, in the core's example world, with .NET 10 on an AMD Ryzen 5 5500.
+Its decisions are confirmed (2026-12-08), and so is the change that followers follow their account's whole view (2026-12-10), which the build does not have yet. It is built, in `Strom.Gateway` and `Strom.Client`, and its laws are checked by the tests in `Strom.Gateway.Tests`. The sizes and times of first messages were measured with the kernel, built for release, in the core's example world, with .NET 10 on an AMD Ryzen 5 5500.
 
 ### How to read it
 
@@ -66,23 +66,17 @@ If the client offers permessage-deflate (RFC 7692) in the upgrade, the Gateway a
 
 - **A connection's account never changes.** To act for another account, a client opens another connection.
 - **A client can send requests right after `hello`,** without waiting for its answer, because the Gateway handles `hello` before it reads the next message.
-- **The Gateway does not poll tokens.** A follower of its own, for the server, follows `Strom.Password` and `Strom.Enabled` of each account that has a connection. When a commit changes them or takes the account out, the Gateway checks the tokens of that account's connections. It also checks each token when the token expires.
+- **The Gateway does not poll tokens.** It has a follower of its own, for the server. When a change message from it changes `Strom.Password` or `Strom.Enabled` of an account that has a connection, or takes the account out, the Gateway checks the tokens of that account's connections. It also checks each token when the token expires.
 - **Changing one's own password closes one's connections,** including the one that invoked `Strom.ChangePassword`, after its answer. The client signs in with the new password and connects again (G11). Setting another account's password closes that account's connections in the same way, which is how an administrator ends another account's sessions (Sign-in).
 - **The connections of a disabled account are closed,** because its tokens are not valid while it is disabled. If the account is enabled again before a token expires, the client can connect again with that token (Sign-in).
-- **A client reads its account's name by following its account,** which it sees through `Self` (V4). Strom 4 sent the name with `hello`.
+- **A client reads its account's name in its copy,** because the account sees itself through `Self` (V4). Strom 4 sent the name with `hello`.
 - **Compression makes a first message eight to nine times smaller** (G6). Only `hello` and the answer to `renew` carry a token, so leaving them uncompressed costs nothing measurable.
 
 ---
 
 ## Following
 
-**G5.** Each connection has one **follower** for its account (D1), and its client keeps one **copy**. The client sets what the follower follows with `follow`, which gives a list of **parts**: each is a node with a depth and a list of properties. A node is in the copy if the account sees it and it is the node of a part, or lies at most that part's depth below it. For each node in the copy, the copy holds the node's type, its parent, what the account may do there (`Strom.May`, V5), and those of its properties that the account reads (V3) and that a part covering the node lists. Each `follow` replaces the whole list of parts. Where several `follow` requests run at once, the follower takes the parts of the one that arrived last.
-
-| Field of a part | Meaning | If left out |
-|---|---|---|
-| `node` | The id of the node | Required |
-| `depth` | How many levels below the node are followed: 0 to 100 | 100: all levels |
-| `properties` | The names of the properties followed | All properties |
+**G5.** Each connection has one **follower** for its account (D1), and its client keeps one **copy** of the account's whole view. The Gateway creates the follower when `hello` succeeds, and sends the first change message after the answer to `hello`. For each node that the account sees, the copy holds the node's type, its parent, what the account may do there (`Strom.May`, V5), and the properties that the account reads (V3). The client does not choose what its copy holds: no request changes what the follower follows.
 
 **G6.** The Gateway sends what the follower computes as **change messages**. Each brings the copy to the commit that it names, as D1 says. The Gateway sends a change message when there is a difference and the previous message has been sent. It computes the message at that moment, from everything that has changed since the last one, and keeps no queue of changes: a slow client receives fewer and larger messages, and never the states in between.
 
@@ -93,7 +87,7 @@ If the client offers permessage-deflate (RFC 7692) in the upgrade, the Gateway a
            ["9uWm4pJLbwV2FUbnYtaFPv", "Strom.Tags", "Entrance", {"value": "north", "description": null}],
            ["9uWm4pJLbwV2FUbnYtaFPv", "Strom.May", "Cctv.LiveView", true],
            ["9uWm4pJLbwV2FUbnYtaFPv", "Cctv.Host", null, null]],
- "signals": [{"node": "Lhkg1nfwzrsefEbxzFd6aN", "signal": "Cctv.Motion", "values": {"Cctv.At": "2026-12-08T14:30:00+01:00"}}],
+ "signals": [{"node": "9uWm4pJLbwV2FUbnYtaFPv", "signal": "Cctv.Restarted", "values": {"Cctv.At": "2026-12-08T14:30:00+01:00"}}],
  "signals_lost": false}
 ```
 
@@ -108,15 +102,14 @@ Each fact is an array of the four parts of W11:
 
 Each signal names its node and the signal, and carries what the signal tells as a values object ([Values objects](#values-objects)). `signals_lost` is `true` when the follower fell too far behind to know which signals it missed (D2).
 
-A client applies a change message in three steps. It removes each node in `gone` from its copy, together with every node under it in the copy. It then sets each cell in `facts` to its value, and removes the cell where the value is `null`. Finally, it passes the signals, in their order, to whatever shows them. The copy is now the account's view at `sequence`, as far as the parts reach (D1).
+A client applies a change message in three steps. It removes each node in `gone` from its copy, together with every node under it in the copy. It then sets each cell in `facts` to its value, and removes the cell where the value is `null`. Finally, it passes the signals, in their order, to whatever shows them. The copy is now the account's view at `sequence` (D1).
 
 ### What follows
 
-- **Opening a node in a tree is one `follow`:** the client adds a part for that node, with depth 1 and the properties that the tree shows. The next change message brings the node's children, and nothing that the copy already holds.
-- **A detail view costs only its node.** A part with depth 0 and no `properties` brings every property of one node, while the parts of the tree go on bringing only names and states.
-- **A node that two parts cover is sent once,** with the properties of both.
+- **A client is ready once the first change message has arrived.** Until then its copy is empty. A client that sends a request right after `hello` receives the first change message before any answer that names a commit (G8).
+- **Showing and searching need no request.** A tree, a detail view and a search read the copy. A search of the copy finds what the kernel would find in the account's view at the copy's commit (the core's Followers), so there is no `search` request.
 - **No client reloads.** A change message is the difference from whatever the copy holds, also after the account's access has changed (D1), so there is no `resync`.
-- **A first message can be large.** In the core's example world, an account that may do everything follows the root with every property and receives 110 000 facts: 6.5 MB of JSON, or 0.76 MB compressed on the connection, which the follower computes in about 330 ms. A part for the ambit that holds the 1 000 recorders, with depth 1 and the properties `Strom.Name` and `Cctv.State`, brings them in 6 000 facts: 0.37 MB, or 40 KB compressed, computed in 14 to 30 ms.
+- **A first message can be large.** In the core's example world, an account that may do everything receives 110 000 facts: 6.5 MB of JSON, or 0.76 MB compressed on the connection, which the follower computes in about 330 ms. An account that sees less receives less, in proportion to the facts it reads.
 
 ---
 
@@ -124,13 +117,11 @@ A client applies a change message in three steps. It removes each node in `gone`
 
 **G7.** A **request** is one JSON text message with an `id`, which the client chooses, an `op`, and the fields of the operation. The Gateway answers each request exactly once, with a message that carries the same `id`. It runs the requests of one connection concurrently, so answers can arrive in another order than their requests. An `id` is an integer from 0 to 2^53 − 1, the range that JavaScript represents exactly, and no two requests on one connection that have not been answered have the same `id`.
 
-**G8.** Before the Gateway sends an answer that names a commit, it asks the follower for a change message, and sends that message first if there is one. The copy has then reached that commit or a later one, with the parts as they are now. So when a client receives the answer to its write, its copy holds the write, as far as the parts reach, and everything committed before it.
+**G8.** Before the Gateway sends an answer that names a commit, it asks the follower for a change message, and sends that message first if there is one. The copy has then reached that commit or a later one. So when a client receives the answer to its write, its copy holds the write and everything committed before it.
 
 | `op` | Fields | Answer |
 |---|---|---|
 | `hello` | `protocol`, `token` | `protocol`, `account`, `expires_in` (G3) |
-| `follow` | `parts` | `sequence` (G5) |
-| `search` | `type`, a condition on a property, or both | `sequence`, `nodes`, `more` ([Searching](#searching)) |
 | `write` | `writes` | `sequence` ([Writing](#writing)) |
 | `form` | `writes` | `facts`, `problems` ([Forms](#forms)) |
 | `invoke` | `node`, `action`, `arguments` | `sequence`, `results` ([Actions](#actions)) |
@@ -185,19 +176,6 @@ The client chooses the id of every node it creates. If the client sends a reques
 
 `invoke` calls an action on a node for the connection's account (C1 to C3). Its `arguments` and the answer's `results` are values objects. The answer's `sequence` is the number of the action's commit, or that of the last commit if the handler neither wrote nor sent a signal.
 
-### Searching
-
-`search` finds nodes in the account's view (V1), at the commit that its answer names:
-
-| Fields | Finds | In the kernel |
-|---|---|---|
-| `type` | The nodes of this type | `OfType` |
-| `property` and `value` | The nodes whose property holds exactly this value | `Where` |
-| `property` and `key` | The nodes whose `Map` has an element with this key | `Where` |
-| `property` and `node` | The nodes whose `Ref`, `Refs` or `Refs<T>` names this node | `Where` |
-
-A search with both `type` and a condition finds the nodes that meet both. The answer's `nodes` lists the ids of the first 10 000 nodes found, in the order of their ids, and `more` is `true` if there are others. As in the kernel, a search finds a node only by what the account reads there. Records, arrays and secrets cannot be searched by value (`Strom.NotLookedUp`), and a search for `null` finds nothing.
-
 ### Refusals
 
 A refusal lists the problems that the kernel reports, in the kernel's order ([Errors](strom_core_reference.md#errors)):
@@ -221,7 +199,7 @@ The body of a refused `POST /sign-in` has the same members, without `id`. The Ga
 | `why` | `name` | When |
 |---|---|---|
 | `malformed` | `Strom.Malformed` | The request breaks the protocol: an unknown `op`; a field that is missing, unknown, given twice or of the wrong form; a request before `hello`, or a second `hello` |
-| `invalid` | `Strom.TooMany` | The request has more writes, parts or properties than G10 allows |
+| `invalid` | `Strom.TooMany` | The request has more writes than G10 allows |
 | `cancelled` | `Strom.Cancelled` | The request was cancelled before its commit started |
 | `not_now` | `Strom.TooManyRequests` | Too many requests wait on the connection (G10) |
 | `failed` | `Strom.Failed` | A handler failed, or the store failed to keep the commit ([Persistence](strom_persistence.md)). Only the server's log holds the details. |
@@ -251,7 +229,6 @@ The Gateway cannot answer a message that is binary, is not valid JSON, has no `i
 |---|---|---|
 | Size of a message from the client | 16 MiB | The connection is closed (1009). |
 | Writes in one `write` or `form` | 10 000 | The request is refused (`Strom.TooMany`). |
-| Parts in one `follow`, and properties in one part | 1 000 each | The request is refused (`Strom.TooMany`). |
 | Requests running | 64 | Further requests wait, in the order in which they arrived. `cancel` and `ping` are handled at once and do not count. |
 | Requests waiting | 1 024, with 64 MiB of messages in total | The request is refused at once (`Strom.TooManyRequests`). |
 | Answers not yet sent | 64 MiB | The connection is closed (1008). |
@@ -269,7 +246,7 @@ The defaults are settings of the Gateway. A change message has no limit of its o
 
 ## Losing a connection
 
-**G11.** A lost connection cannot be resumed. A client that connects again authenticates again and follows again: the first change message holds everything that it follows, and replaces its copy. Of the requests that were running or waiting on the lost connection, the Gateway cancels those whose commit has not started, as `cancel` does, and lets the others complete. It sends no answers.
+**G11.** A lost connection cannot be resumed. A client that connects again authenticates again, and the first change message on the new connection holds the account's whole view and replaces the client's copy. Of the requests that were running or waiting on the lost connection, the Gateway cancels those whose commit has not started, as `cancel` does, and lets the others complete. It sends no answers.
 
 The Gateway sends a WebSocket ping frame on each connection every 15 seconds. When nothing has arrived on a connection for 45 seconds, neither a message nor a pong frame, the Gateway aborts the connection without a close frame. A client detects a dead connection by sending `ping` every 15 seconds and expecting the answer.
 
@@ -287,7 +264,7 @@ Once the Gateway has decided to close a connection, it still reads the messages 
 ### What follows
 
 - **The Gateway keeps nothing for a client that is gone,** and needs no acknowledgements. A commit's number matters only within one connection, so a restart of the server needs no handling of its own, although the server gives out the numbers of commits that kept nothing again (Persistence's open question 1).
-- **Connecting again costs one first message:** 6.5 MB for a client that follows the whole example world with every property, and 0.37 MB for one that follows 1 000 recorders by name and state (G6).
+- **Connecting again costs one first message:** 6.5 MB of JSON, or 0.76 MB compressed, for an account that may do everything in the example world (G6).
 - **A client does not know the outcome of a request that got no answer:** it may have committed. A client that sends the request again relies on the core's recipe: a creation with the same id is refused with a `Conflict` that names the id, and an edit with `expect` is refused if it has been made already.
 
 ---
@@ -299,7 +276,7 @@ Once the Gateway has decided to close a connection, it still reads the messages 
 ### What follows
 
 - **Every write that a client attempts is in the audit log,** with the address it came from. A committed write is there twice: in the record of its request, and in the record of its commit, which holds everything that the commit changed (P4).
-- **Following, searches and forms are not recorded,** because they change nothing. Requests that never reach the kernel are not recorded either: malformed ones, and those refused by the limits.
+- **Following and forms are not recorded,** because they change nothing. Requests that never reach the kernel are not recorded either: malformed ones, and those refused by the limits.
 - **A record is not a commit.** The Gateway passes each record to a function in its settings, as Sign-in does (L7). Where records are kept, and for how long, is for Audit to decide (Persistence's open question 2).
 - **No secret reaches the audit log.** A secret in a write or an argument is recorded as `true`, which is all that accounts read of it (V3).
 
@@ -311,8 +288,7 @@ Once the Gateway has decided to close a connection, it still reads the messages 
 
 ```csharp
 SignedIn signedIn = await StromClient.SignInAsync(server, login, password);           // POST /sign-in
-await using var connection = await StromClient.ConnectAsync(server, signedIn.Token);  // GET /connect, then hello
-await connection.FollowAsync([new Part(ambit) { Depth = 1, Properties = [Core.Name, Cctv.State, Cctv.Host] }]);
+await using var connection = await StromClient.ConnectAsync(server, signedIn.Token);  // GET /connect, hello, and the first change message
 foreach (var node in connection.Copy.Get(ambit).Children)
     Show(node.Get(Core.Name), node.Get(Cctv.State));
 
@@ -324,11 +300,12 @@ await connection.WriteAsync(w =>
 Answer answer = await connection.InvokeAsync(recorder, Cctv.Identify);
 ```
 
-- **The copy** applies change messages in their order, and raises `Changed` after each one.
+- **`ConnectAsync` completes** once the copy has applied the first change message, so the copy holds the account's whole view from the start (G5).
+- **The copy** applies change messages in their order, and raises `Changed` after each one. It is read, and searched, like a view: `Get`, `Children`, `OfType`, `Where`.
 - **The task of a request** completes after the copy has applied every change message that arrived before the answer (G8).
 - **Tokens** are renewed halfway through the time that `expires_in` gives them, counted from the answer to `hello` or to the last `renew` (G4).
 - **A lost connection is noticed** through `ping`: the library sends one every 15 seconds, and takes the connection for lost if the answer has not come 15 seconds later (G11).
-- **After a lost connection,** the library connects again with the same token and follows the same parts: those of the accepted `follow` that arrived last (G5), because a refused one changes nothing. It keeps the old copy until the first change message arrives, and then replaces it. Requests that were running or waiting fail with `ConnectionLost`, which says that their outcome is unknown; the library never sends them again by itself. Requests that the application makes meanwhile wait for the new connection. If the Gateway refuses those parts on the new connection, for example after an upgrade that lowered a limit, the library stops, and requests fail with that refusal. After close code 4401, it raises `SignInAgain` and stops, because only the application has the password.
+- **After a lost connection,** the library connects again with the same token. It keeps the old copy until the first change message on the new connection arrives, and then replaces it (G11). Requests that were running or waiting fail with `ConnectionLost`, which says that their outcome is unknown; the library never sends them again by itself. Requests that the application makes meanwhile wait for the new connection. After close code 4401, it raises `SignInAgain` and stops, because only the application has the password.
 
 ---
 
@@ -336,8 +313,8 @@ Answer answer = await connection.InvokeAsync(recorder, Cctv.Identify);
 
 | Test | Checks |
 |---|---|
-| Clients follow parts that change at random, while random commits change the world and the accounts' access, over connections that are slow at random. | After each change message, the copy is the account's view at the message's commit, as far as the parts reach (G5, G6) |
-| `follow` requests sent at once, so that they run at once. | The follower takes the parts of the one that arrived last (G5) |
+| Clients keep copies while random commits change the world and the accounts' access, over connections that are slow at random. | After each change message, the copy is the account's view at the message's commit (G5, G6) |
+| Clients send requests right after `hello`, before the first change message. | The first change message comes after the answer to `hello` and before every answer that names a commit (G5, G8) |
 | Clients write and invoke, also where a commit makes no difference to their copies, and read their copies when the answers arrive. | The copy has reached the commit that the answer names, and every answer arrives (G8) |
 | Requests with unknown fields, unknown or repeated members in values, misspelled names, and values of the wrong type. | Each is refused as G9 says, and nothing is written |
 | Tokens expire, and passwords are set and changed, accounts disabled and deleted, while connections are open. | Each affected connection is closed with 4401 after the answers that it was owed, and no other connection is closed (G3) |
@@ -355,13 +332,13 @@ Answer answer = await connection.InvokeAsync(recorder, Cctv.Identify);
 
 ## Decisions
 
-All are confirmed (2026-12-08). Those that keep what Strom 4 decided say so.
+All are confirmed (2026-12-08), and the row on one copy for each connection was changed and confirmed again (2026-12-10). Those that keep what Strom 4 decided say so.
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
-| **A lost connection is not resumed: the client follows anew** (G11). This answers the core's open question 3, and Persistence's open question 1. | The Gateway keeps nothing for clients that are gone, and needs no acknowledgements. Commit numbers need no meaning beyond one connection, so a restart needs no handling of its own. | Every reconnect sends the whole copy again: 6.5 MB for the whole example world with every property, 0.37 MB for 1 000 recorders by name and state. Resuming from a commit would need followers kept for a while after their connections are lost, acknowledgements, and an id for each run of the server. |
+| **A lost connection is not resumed: the client receives its copy anew** (G11). This answers the core's open question 3, and Persistence's open question 1. | The Gateway keeps nothing for clients that are gone, and needs no acknowledgements. Commit numbers need no meaning beyond one connection, so a restart needs no handling of its own. | Every reconnect sends the whole copy again: 6.5 MB of JSON, or 0.76 MB compressed, for an account that may do everything in the example world. Resuming from a commit would need followers kept for a while after their connections are lost, acknowledgements, and an id for each run of the server. |
 | **What clients send is read strictly** (G9), as in Strom 4. The kernel still reads stored values leniently. | A misspelled member is refused instead of silently lost. | A client built for a newer version of a module cannot send members that an older server lacks. |
-| **One copy for each connection, made of parts** (G5), each with its own depth and properties. | A tree and a detail view share one copy and one stream of messages, a node is sent once, and an answer waits for one copy only. | The kernel's `Following` becomes a list of parts, and the core's example code changes with it; no law changes. With several followers for each connection, an answer would wait for all of them. |
+| **One copy for each connection, of the account's whole view** (G5), as the core's D1 decides. On 2026-12-08 the copy was made of parts that the client chose, each with its own depth and properties. | No `follow` and no `search`: a client shows and searches its copy. After a lost connection, the client only connects again, with no parts to remember or to have refused. An answer waits for one copy only. | Every connection receives the whole view first, and every change to it: the costs are in the core's Decisions. Letting clients choose again would bring back `follow`, its limits, and the parts that a client follows again after a lost connection. |
 | **One WebSocket per client, carrying JSON text messages,** as in Strom 4. | Either side sends when it needs to, browsers support it, and one ordered stream carries both change messages and answers (G8). | Proxies must let WebSockets through. A binary encoding would save bytes, but messages could no longer be read in logs and tools. |
 | **The token travels in `hello`** (G3), not in a header or the URL. Strom 4 read it from the `Authorization` header, or from the query string for browsers. | Browsers cannot set headers on a WebSocket, and URLs end up in logs. | The Gateway accepts upgrades before it knows who opens them, and closes those that send no `hello` within 30 seconds. |
 | **A connection lasts only as long as its token is valid** (G3), including the connection that changed its own password. Strom 4 gave that connection a new token. | One rule, and no action that the Gateway treats specially. | A client that changes its password connects again and receives its copy anew. |
@@ -370,14 +347,13 @@ All are confirmed (2026-12-08). Those that keep what Strom 4 decided say so.
 | **`expires_in` and `retry_after` count whole seconds,** as in Strom 4. | They count from when the answer arrives, so the clocks of client and server need not agree. | A client that needs a point in time adds the seconds to its own clock. |
 | **Records of writes and invocations** (G12), with at most 64 KiB of a request that committed or whose handler ran, and 4 KiB of any other, as in Strom 4. | The record of a commit holds everything that it changed (P4). The record of the request adds who asked, from where, with which arguments, and the refusals. | A large request is recorded only in part. |
 | **Compression, except for messages that carry a token** (G3). | A first message becomes eight to nine times smaller. A token that never passes through the compressor cannot be inferred from the sizes of compressed messages. | CPU time on both sides. |
-| **Limits for each connection:** those of Strom 4, and limits on the writes and parts in one request (G10). | Memory and time stay bounded, and a busy connection is never taken for a dead one. | All are settings. |
+| **Limits for each connection:** those of Strom 4, and a limit on the writes in one request (G10). | Memory and time stay bounded, and a busy connection is never taken for a dead one. | All are settings. |
 
 ---
 
 ## Open questions
 
-1. **Many followers of the same thing** (the core's open question 4): whether connections whose accounts may do the same share the work of computing change messages. The protocol does not depend on the answer.
-2. **Searches beyond exact values** (the core's open question 2): text, ranges, more than one condition on properties, and pages. A search now returns at most 10 000 nodes, and says whether there are more.
+1. **Many followers of the same thing** (the core's open question 4): whether connections whose accounts may do the same share the work of computing change messages. Every connection of one account now follows the same view, so sharing would save the most there. The protocol does not depend on the answer.
 
 ---
 
@@ -402,8 +378,8 @@ All are confirmed (2026-12-08). Those that keep what Strom 4 decided say so.
 | `hello` with the protocol version, answered with the user's id and name | `hello` with the protocol version and the token, answered with the account's id and when the token expires; the client reads the name by following its account (G3) |
 | No `hello` within 30 seconds closes the connection | The same (G3) |
 | Request ids: integers, or strings of 1 to 64 characters | Integers (G7) |
-| `getNode`, `getNodes`, `getChildren` with pages, `getProperties` | `follow` (G5) |
-| `subscribe`, `unsubscribe`, events, `PropertiesChanged` | Parts and change messages (G5, G6) |
+| `getNode`, `getNodes`, `getChildren` with pages, `getProperties` | The copy of the whole view (G5) |
+| `subscribe`, `unsubscribe`, events, `PropertiesChanged` | Change messages (G5, G6) |
 | `resync`, the queue of events, "Reads and events" | None: a change message is the difference from the copy (D1) |
 | `setProperties` with `expectedVersion` | `write`, with `expect` |
 | `invoke`, `getActionDefaults` | `invoke`, `action_form` |
@@ -413,9 +389,9 @@ All are confirmed (2026-12-08). Those that keep what Strom 4 decided say so.
 | `cancel`, `ping`, keepalive | The same (G7, G11) |
 | `NodeError`, with codes and details | Refusals, with problems ([Refusals](#refusals)) |
 | `Strom.Error.Protocol` | `Strom.Malformed` |
-| Limits for each connection; 100 connections per user | The same, with limits on the writes and parts in one request (G10) |
+| Limits for each connection; 100 connections per user | The same, with a limit on the writes in one request (G10) |
 | Close codes 1001, 1008, 1009, 4400, 4401, 4429 | The same (G11) |
-| Reconnecting: `hello`, subscribing again, reloading | `hello` and `follow`; the first change message holds everything (G11) |
+| Reconnecting: `hello`, subscribing again, reloading | `hello`; the first change message holds everything (G11) |
 | Audit records of action calls and `setProperties`, with up to 64 KiB of the parameters, and 4 KiB for calls refused before their handler ran | Records of `write` and `invoke`, with the same limits (G12) |
 | The client's address from `X-Forwarded-For` behind trusted proxies | The same (G2) |
 | `Strom.Client` | The same, with a copy ([Strom.Client](#stromclient)) |
