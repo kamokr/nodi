@@ -231,7 +231,7 @@ public sealed class ProtocolTests
     {
         var gate = new Gate();
         var test = await gate.StartAsync();
-        await using var host = await GatewayHost.StartAsync(test.Engine);
+        await using var host = await GatewayHost.StartAsync(test.Engine, new() { TrustedProxies = GatewayHost.Loopback, MaxRunning = 1 });
         var token = await test.Token("boss");
         string[] unanswerable =
         [
@@ -262,8 +262,10 @@ public sealed class ProtocolTests
             Assert.IsFalse((await client.AskAsync("""{"id": 9007199254740991, "op": "ping"}""")).TryGetProperty("refused", out _), "the largest id");
             await client.SendAsync(Signing.Identify(5, "ra"));
             await gate.ReachedByAsync(1);
+            await client.SendAsync(Signing.Identify(6, "ra"));   // waits
             await client.SendAsync(Signing.Ping(5));   // the id of a request that has not been answered
-            gate.Open();
+            Assert.AreEqual("cancelled Strom.Cancelled", (await client.AnswerAsync(6)).Refusal(), "the waiting request is cancelled, so the connection is closing");
+            gate.Open();   // not before: once request 5 is answered, its id can be used again
             var owed = await client.ClosedAsync();
             Assert.AreEqual((WebSocketCloseStatus)4400, client.CloseStatus);
             Assert.HasCount(1, owed);
