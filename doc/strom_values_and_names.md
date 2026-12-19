@@ -43,7 +43,9 @@ The members inside a value have no names of their own, so their translation keys
 | A member of a record, including one of a record or an array nested in it | The property's name, a dot, and the member's JSON key | `Cctv.Address.host_name` |
 | A member of an enum, including one inside a record or an array | The property's name, a dot, and the member as it is serialized | `Cctv.State.online` |
 
-For example, the `city` of a `location` record in `Cctv.Address` has the key `Cctv.Address.city`, and so does the `city` of each record in an array there. Such a key is never a name, because JSON keys start with a lower-case letter and the parts of a name with a capital (W1). Only a member to which a module gives its own JSON name, starting with a capital, can produce a key that coincides with a name. The keys are used by whatever sends declarations to clients, so they are generated where the Type descriptions document specifies; the kernel does not use them.
+For example, the `city` of a `location` record in `Cctv.Address` has the key `Cctv.Address.city`, and so does the `city` of each record in an array there. Such a key is never a name, because JSON keys start with a lower-case letter and the parts of a name with a capital (W1). Only a member to which a module gives its own JSON name, starting with a capital, can produce a key that coincides with a name. Clients compose these keys from the [description](strom_type_descriptions.md) of the loaded modules, which holds both parts of each key. The kernel does not use them.
+
+Until a client has a translation for a member, it shows the member's **display name**, which is derived from the member's .NET name in the same way as the `DisplayName` of a declaration. A module can give a member another one with the attribute `[Display(Name = "…")]`, on the member itself or, in a positional record, on the parameter that declares it.
 
 ### What follows
 
@@ -73,7 +75,7 @@ For example, the `city` of a `location` record in `Cctv.Address` has the key `Cc
 
 ## Values
 
-**W7.** A **value** has one of the types in this table, or is a record or an immutable array composed of them, and is serialized as the table specifies. A `Secret` is never inside a record or an array.
+**W7.** A **value** has one of the types in this table, or is a record or an immutable array composed of them, and is serialized as the table specifies. A `Secret` is never inside a record or an array, and an array contains no `null`.
 
 | Type | JSON | Example |
 |---|---|---|
@@ -88,10 +90,14 @@ For example, the `city` of a `location` record in `Cctv.Address` has the key `Cc
 | An enum | The member's name in `snake_case`, as a string. Never a number. | `"on_motion"` |
 | `Uuid` | Its 22 characters (W4) | `"Kc4bQK5MSCtgUjvi7aqpak"` |
 | `Secret` | The secret as a string, where the server reads it; `true`, where an account reads that it is set (V3) | `true` |
-| A record | An object with its members' names in `snake_case`, in declaration order, and `null` for a member that holds nothing | `{"host":"10.0.0.8","port":null}` |
+| A record | An object with its members' names in `snake_case`, in declaration order, and `null` for a member that holds nothing. The members that a derived record declares itself come before those that it inherits. | `{"host":"10.0.0.8","port":null}` |
 | `ImmutableArray<T>` | An array | `["a","b"]` |
 
-Records have only members that cannot be set after construction (`init` properties, or the parameters of a positional record). A record can contain records of its own type, but no value contains a cycle.
+Records have only members that cannot be set after construction (`init` properties, or the parameters of a positional record). A record can contain records of its own type, but no value contains a cycle. A member that a record computes from others is serialized like any other member, and what a client sends for it is ignored.
+
+A module can give a member of a record or an enum a JSON name of its own, with `[JsonPropertyName("…")]` or `[JsonStringEnumMemberName("…")]`. It can also leave a member of a record out of the JSON, with `[JsonIgnore]`. Such a member is not part of the value: it is neither stored nor sent, what a client sends for it is ignored, and two records that differ only there are equal (W8).
+
+A type that is not serialized as the table specifies is not a type of value, and a module that declares a property of such a type is not loaded (M3). Examples are an enum with the attribute `[Flags]`, whose combined values .NET serializes as several names in one string; a record with a JSON converter of its own; and `ImmutableArray<int?>`, whose elements can be `null`.
 
 **W8.** Every value has **one JSON text**: the text that Strom serializes it to, with the settings below. Two values are equal if their JSON texts are equal (as the core says). Lookups (`Where`), `Choices`, `Expect`, and the rule that writing the value a cell already holds changes nothing (F2) all compare this text. At startup, a stored value is deserialized as its declared type, and from then on counts as the JSON text of the value it deserializes to; what is on disk changes only when the value does.
 
@@ -104,7 +110,7 @@ The settings are those of `StromJson.Options`:
 - member names and enum members in `snake_case` (`JsonNamingPolicy.SnakeCaseLower`); enums never as numbers;
 - a member that holds nothing is serialized as `null`;
 - characters are escaped only where JSON requires it, or where .NET's relaxed encoder escapes them anyway (`JavaScriptEncoder.UnsafeRelaxedJsonEscaping`), because Strom's JSON is never embedded in HTML. The encoder still escapes characters outside the Basic Multilingual Plane (such as emoji) as `\uXXXX` pairs;
-- deserializing ignores members that the record does not declare; a missing member that the record requires, or `null` where it allows none, makes the value unreadable, and an unreadable value reads as if there were none (as the core says under [Values](strom_core_reference.md#values)).
+- deserializing ignores members that the record does not declare; a missing member that the record requires, `null` where the record allows none, or `null` in an array makes the value unreadable, and an unreadable value reads as if there were none (as the core says under [Values](strom_core_reference.md#values)).
 
 ### Lengths, limits and patterns
 
@@ -172,6 +178,8 @@ Only the server generates ranks. A client inserts an element at the end of a lis
 | Random values of every type in W7, including nested records and arrays, are serialized, deserialized and serialized again. | The second JSON text equals the first (W8). Each value equals the value it was deserialized as. |
 | Random JSON with different spacing, member order and escaping, members that the record does not declare, and other forms of numbers is submitted in place of a value. | What the cell holds is the JSON text that Strom serializes the value to (W9), or the JSON is refused. |
 | Values are stored in the JSON of an older and of a newer version of their record, and the server starts. | Each value is what it deserializes to: `Expect` with that value holds, writing it again changes nothing, and what is on disk does not change (W8). |
+| Arrays that contain `null` are written, sent as JSON, and stored. | What is written or sent is refused, and what is stored reads as if there were none (W7). |
+| A record is written and sent that has a member with a JSON name of its own, a computed member, and members that are left out. | Its JSON has the names that the module gives and the computed value. What is left out makes no difference, and what is sent for a computed or left-out member is ignored (W7, W8). |
 | Strings with unpaired surrogates are written in every kind of value that holds text, sent as JSON, and used as keys. | They are refused (W10), while U+FFFD itself and complete pairs are accepted. |
 | Random 128-bit numbers are formatted and parsed; random 22-character strings, strings of other lengths, characters outside the alphabet, and values of 2^128 and above are parsed. | Formatting and parsing return the original number (W4). Only the 22-character spelling of a number below 2^128 is accepted. Ids sort as strings in the same order as their numbers. |
 | `Uuid` is converted to bytes and to a `Guid`, and back, and compared with the RFC's examples. | W5 |
@@ -183,7 +191,7 @@ Only the server generates ranks. A client inserts an element at the end of a lis
 
 ## Decisions
 
-The first three decisions and the one about values that would not come back unchanged are confirmed, and so is the one about unknown members (2026-12-08, with the Gateway's G9). The others are open for confirmation; most of them only record what the kernel already does.
+All of these decisions are confirmed. The one about unknown members was confirmed on 2026-12-08, with the Gateway's G9. The last four were confirmed on 2026-12-19: equality by JSON text, no normalization of text, no ids derived from names, and 64-bit integers as JSON numbers.
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
@@ -202,7 +210,7 @@ The first three decisions and the one about values that would not come back unch
 ## Open questions
 
 1. **How JSON enters the kernel** (W9): settled by the [Gateway](strom_gateway.md)'s G9 (2026-12-08). The Gateway passes every value to the kernel as JSON, and what clients send is deserialized strictly, so a member that the type does not declare, or a member that appears twice, is refused.
-2. **Patterns that JavaScript can check:** whether modules are limited to the patterns that mean the same in .NET and in JavaScript, so that clients can check values before sending them.
+2. **Patterns that JavaScript can check:** settled by [Type descriptions](strom_type_descriptions.md#decisions) (2026-12-19). Modules are not limited to the patterns that mean the same in .NET and in JavaScript. The server checks every value, and a client's own check is only a hint.
 
 ---
 

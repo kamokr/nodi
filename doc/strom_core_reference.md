@@ -167,7 +167,7 @@ IReadOnlyList<Fact> facts = recorder.Facts();         // its type, parent, Strom
 
 ## Views
 
-**V1.** A client receives everything through its account's **view**: what it reads, finds and follows, the results of actions, signals, and refusals. What the account does not see is not there for the account, just as in N3.
+**V1.** Everything that a client receives about the world comes through its account's **view**: what it reads, finds and follows, the results of actions, signals, and refusals. What the account does not see is not there for the account, just as in N3.
 
 **V2.** An account **sees** an existing node if a permission that it holds there does something on the node, or on a node that may be under it. It also sees the nodes above itself, and the nodes above each node that one of its roles lists and lets it see, so that it can be shown the path there. A permission **does something** on a node if, according to the declarations of the node's type, it reads or writes one of the node's properties, invokes one of its actions, receives one of its signals, manages the node, or is needed to refer to it.
 
@@ -380,8 +380,9 @@ A client receives the answer to a commit or an action once its copy has reached 
 | Writes | A list of writes and expectations, performed in one scope for its account with `DoAsync` |
 | Shows a form | The same without the commit (`Problems()`), or an action's arguments without the invocation (`engine.FormOf`). The answer contains the initial values and all problems. |
 | Invokes an action | C1 to C3, with `engine.InvokeAsync(account, node, action, arguments)`. The answer contains the results and the number of the commit, or the number of the latest commit if the handler wrote nothing. |
+| Learns what the loaded modules declare | Their [description](strom_type_descriptions.md), with `engine.Schema.ToJson()`. It is the same for every account. In a client, `Schema.FromJson` builds a schema from it. |
 
-**Names and JSON.** A client refers to types, properties and actions by name, and sends values as JSON. The reader's `OfType`, `Where`, `WhereKey` and `WhereNode`, the scope's `Create`, `Set`, `Put`, `Remove` and `Expect` (where `null` expects nothing), and the engine's `InvokeAsync` and `FormOf`, with the arguments as a values object, therefore also accept names, ids and JSON. These methods deserialize the JSON strictly ([W9](strom_values_and_names.md)), and refuse a name that no loaded module declares (`Invalid`). `engine.Schema` finds each declaration by its name (`FindType`, `FindProperty`, `FindAction`, `FindSignal`, `FindPermission`). `new Values()` creates a values object outside a scope, and `ToJson` and `FromJson` serialize and deserialize it.
+**Names and JSON.** A client refers to types, properties and actions by name, and sends values as JSON. The reader's `OfType`, `Where`, `WhereKey` and `WhereNode`, the scope's `Create`, `Set`, `Put`, `Remove` and `Expect` (where `null` expects nothing), and the engine's `InvokeAsync` and `FormOf`, with the arguments as a values object, therefore also accept names, ids and JSON. These methods deserialize the JSON strictly ([W9](strom_values_and_names.md)), and refuse a name that no loaded module declares (`Invalid`). `engine.Schema`, or the `Schema` of a reader, finds each declaration by its name (`FindType`, `FindProperty`, `FindAction`, `FindSignal`, `FindPermission`). A property that only an action or a signal uses is found in that action or signal. `new Values()` creates a values object outside a scope, and `ToJson` and `FromJson` serialize and deserialize it.
 
 ---
 
@@ -395,7 +396,8 @@ A client receives the answer to a commit or an action once its copy has reached 
 
 - a name that is used twice, is not formed as M1 specifies, or does not start with its module's name; or a property name with two shapes or two value types
 - a type, a permission or a property that it uses and whose module is not loaded; or a permission that implies a permission of another module
-- a property whose type is not a value (see [Values](#values)), a limit that does not apply to the property's type, such as `MaxLength` for a number, or a `Pattern` that is not a valid pattern
+- a property whose type is not a value (see [Values](#values)), a limit that does not apply to the property's type, such as `MaxLength` for a number, a limit that cannot be serialized as a value ([W10](strom_values_and_names.md#values)), such as a `Max` of infinity, or a `Pattern` that is not a valid pattern
+- a property that holds secrets and has `Choices` or is named in a `When`, because clients receive both in the [description](strom_type_descriptions.md) of what is loaded, and refusals contain them
 - an `Essential` reference that is `Memory` or has no `To`; or a stored type that can be under a `Memory` type, or that has an essential reference to one
 - a `Required` property of an extension without an initial value, because whoever creates the node does not need to know the extension's module
 - an action without a handler, or whose `When` refers to a property that its type does not have
@@ -471,12 +473,16 @@ public static class Cctv
 
 C# initializes static fields in the order in which they are declared. Descriptors that are used directly are therefore declared first, as the properties are here, and types refer to each other through functions (`Under`, `To`).
 
+**A name identifies what it declares.** Two permissions, types, rules, actions or signals with the same name are equal, even if one is a module's own declaration and the other comes from a [description](strom_type_descriptions.md). In a client's copy, `node.Type == Cctv.Recorder` therefore holds as it does on the server. Properties are not compared in this way, because types can share a property and give it settings of their own. A reader finds a property by its name, and a value that the given declaration cannot hold reads as if there were none.
+
+On the server, the loaded declaration always decides. If a caller passes another declaration with the same name, the action is invoked, the signal is sent, the node is created, or the property is read or written as the loaded module declares it, with the permission that the loaded module names.
+
 ### What follows
 
-- **Declarations are data.** Everything except the functions of rules, of initial values and of handlers can be sent to clients, which can then show and edit nodes of types they were not built for.
+- **Declarations are data.** Everything except the functions of rules, of initial values and of handlers can be sent to clients, as [Type descriptions](strom_type_descriptions.md) specifies. Clients can then show and edit nodes of types they were not built for.
 - **A module needs no node of its own.** Its nodes are directly under ambits, what it holds for an ambit is held in properties of the ambit, and what it holds for the whole server is held in properties of the root.
 - **Modules do not interfere with each other.** Each adds its own properties, with its own permissions, to the same ambit.
-- **Clients use the same declarations.** A module puts them in an assembly of their own, and its handlers, which depend on the server, in another.
+- **Clients need no declarations of their own.** `Strom.Client` builds its schema from the description. An application that is written for particular modules can use their declarations as well, because they give each name its .NET type. A module therefore puts its declarations in an assembly of their own, and its handlers, which depend on the server, in another.
 
 ---
 
@@ -589,6 +595,7 @@ The kernel is tested against the laws themselves, with random commits, in additi
 | An account makes the same searches, commits and action calls in two worlds that differ only in what it does not see. | It receives the same results (V1), except for refusals by rules and by A3 |
 | Nodes are deleted together with the nodes under them, the nodes that depend on them, and the references to them. | Nothing of them remains, in the world or in the store, and their ids can be used again (N4) |
 | What a module that is not loaded has left behind is removed. | No view changes (N6) |
+| Actions, signals, types and properties are used with other declarations that have the same names, but name weaker permissions and fewer limits. | The loaded declarations decide (C1, D2, S4, V3) |
 | Nodes are inserted at random positions in a list. | There is a rank between any two, and the list keeps the order in which the nodes were inserted (the shape `Refs`) |
 | Eight threads add to one value, while other threads read and follow, and the store waits for a slow disk. | No addition is lost, a reader sees each commit completely or not at all, copies end up equal to the view, and commits are stored in their order (S1 to S3, D1) |
 | Commits are made for accounts, as the server, by actions and by the server itself: commits of values, secrets, deletes and removed elements, and the commit that forgets a module. | For each commit, the store is told when it was made, for whom, by which action, and what its cells held before (never a value that may be a secret), and which properties hold secrets; the store is given no commit that stores nothing |
@@ -646,7 +653,7 @@ Most of these decisions differ from Strom 4. All of them were confirmed before t
 | Hosting | Starting and stopping the server, handlers and services with dependency injection, licences |
 | [Persistence](strom_persistence.md) (written) | Facts and commits in SQLite, with each commit's audit record in the same transaction; backups; secrets on disk |
 | Audit | The log of commits, built from what the store is told with them (who, when, by which action, which facts changed from what to what), and of the calls that the Gateway and sign-in receive, including refused ones, never with the value of a secret; who may read the log, through an operation of its own, because the log is not in the world |
-| Type descriptions | How declarations are sent to clients, and what a generic client does with them |
+| [Type descriptions](strom_type_descriptions.md) (written) | How declarations are sent to clients, and what a generic client does with them |
 
 **Not in Strom 5 either,** just as in Strom 4: rules that deny access, moving a node to another parent, undoing a delete, a history of nodes other than the audit log, translations, and bulk or binary data such as video.
 

@@ -8,7 +8,7 @@ This document specifies the endpoints, how a connection is authenticated and mai
 
 It is written for those who build the Gateway and `Strom.Client`; for authors of clients in other languages, who use the messages directly; and for those who operate servers and configure TLS, proxies and limits.
 
-Its decisions are confirmed (2026-12-08), and so is the change that followers follow their account's whole view (2026-12-10). Both are built, in `Strom.Gateway` and `Strom.Client`, and its laws are checked by the tests in `Strom.Gateway.Tests`. The sizes and times of first messages were measured with the kernel, built for release, in the core's example world, with .NET 10 on an AMD Ryzen 5 5500.
+Its decisions are confirmed (2026-12-08), and so are two later changes: followers follow their account's whole view (2026-12-10), and `Strom.Client` takes its schema from the description (2026-12-19). All of this is built, in `Strom.Gateway` and `Strom.Client`, and its laws are checked by the tests in `Strom.Gateway.Tests`. The sizes and times of first messages were measured with the kernel, built for release, in the core's example world, with .NET 10 on an AMD Ryzen 5 5500.
 
 ### How to read it
 
@@ -122,6 +122,7 @@ A client applies a change message in three steps. It removes each node in `gone`
 | `op` | Fields | Answer |
 |---|---|---|
 | `hello` | `protocol`, `token` | `protocol`, `account`, `expires_in` (G3) |
+| `describe` | None | `description` ([Type descriptions](strom_type_descriptions.md#requesting-the-description)) |
 | `write` | `writes` | `sequence` ([Writing](#writing)) |
 | `form` | `writes` | `facts`, `problems` ([Forms](#forms)) |
 | `invoke` | `node`, `action`, `arguments` | `sequence`, `results` ([Actions](#actions)) |
@@ -276,7 +277,7 @@ Once the Gateway has decided to close a connection, it still reads the messages 
 ### What follows
 
 - **Every write that a client attempts is in the audit log,** with the address it came from. A committed write is there twice: in the record of its request, and in the record of its commit, which holds everything that the commit changed (P4).
-- **Following and forms are not recorded,** because they change nothing. Requests that never reach the kernel are not recorded either: malformed ones, and those refused by the limits.
+- **Following, forms and descriptions are not recorded,** because they change nothing. Requests that never reach the kernel are not recorded either: malformed ones, and those refused by the limits.
 - **A record is not a commit.** The Gateway passes each record to a function in its settings, as Sign-in does (L7). Where records are stored, and for how long, is for Audit to decide (Persistence's open question 2).
 - **No secret reaches the audit log.** A secret in a write or an argument is recorded as `true`, which is all that accounts read of it (V3).
 
@@ -284,11 +285,14 @@ Once the Gateway has decided to close a connection, it still reads the messages 
 
 ## Strom.Client
 
-`Strom.Client` gives .NET applications one object for each connection, with a copy that reads like a view and writes that use the modules' own declarations. This is how it looks to an application:
+`Strom.Client` gives .NET applications one object for each connection, with a copy that reads like a view, and with writes, forms and invocations. It needs no declarations of any module: on each connection, it requests the [description](strom_type_descriptions.md) of what the server's modules declare, and builds the schema of its copy from it.
+
+An application that is written for particular modules can use their declarations, which give each name its .NET type:
 
 ```csharp
+var server = new StromServer(new Uri("https://strom.example.com/"));
 SignedIn signedIn = await StromClient.SignInAsync(server, login, password);           // POST /sign-in
-await using var connection = await StromClient.ConnectAsync(server, signedIn.Token);  // GET /connect, hello, and the first change message
+await using var connection = await StromClient.ConnectAsync(server, signedIn.Token);  // GET /connect, hello, describe, and the first change message
 foreach (var node in connection.Copy.Get(ambit).Children)
     Show(node.Get(Core.Name), node.Get(Cctv.State));
 
@@ -300,12 +304,28 @@ await connection.WriteAsync(w =>
 Answer answer = await connection.InvokeAsync(recorder, Cctv.Identify);
 ```
 
-- **`ConnectAsync` completes** once the copy has applied the first change message, so the copy holds the account's whole view from the start (G5).
+A generic application uses names and JSON instead:
+
+```csharp
+Schema schema = connection.Copy.Schema;                              // what the server's modules declare
+foreach (var node in connection.Copy.OfType("Cctv.Recorder"))
+    foreach (var fact in node.Facts())                               // a property, the key of an element, and JSON
+        Show(schema.FindProperty(fact.Property)?.DisplayName, fact.Key, fact.Json);
+
+await connection.WriteAsync(w => w.Set(recorder, "Cctv.Host", "\"10.0.0.9\""));
+Answer answer = await connection.InvokeAsync(recorder, "Cctv.Identify", arguments: null);
+string results = answer.Results.ToJson();
+```
+
+- **`ConnectAsync` completes** once the copy has applied the first change message, so the copy holds the account's whole view from the start (G5). A change message that arrives before the description waits for it.
 - **The copy** applies change messages in their order, and raises `Changed` after each one. It is read, and searched, like a view: `Get`, `Children`, `OfType`, `Where`.
+- **The schema** belongs to the copy. Each connection has the description of the server as it is then, so after the server has been restarted with another module, the new copy also shows the nodes of that module. If the library cannot read the description, `ConnectAsync` fails, and a connection that is connecting again stops.
+- **Writes, forms and invocations** accept names and JSON wherever they accept declarations and .NET values, as the kernel does ([core](strom_core_reference.md#what-a-client-can-do)). The library does not send text that is not a single JSON value: the call fails with an `ArgumentException`.
+- **The library does not compare an application's declarations with the description.** What the server does not declare reads as if there were nothing, and so does a value that the application's type cannot hold. The server refuses to write either (G9).
 - **The task of a request** completes after the copy has applied every change message that arrived before the answer (G8).
 - **Tokens** are renewed halfway through the time that `expires_in` gives them, counted from the answer to `hello` or to the last `renew` (G4).
 - **A lost connection is noticed** through `ping`: the library sends one every 15 seconds, and treats the connection as lost if the answer has not arrived 15 seconds later (G11).
-- **After a lost connection,** the library connects again with the same token. It retains the old copy until the first change message on the new connection arrives, and then replaces it (G11). Requests that were running or waiting fail with `ConnectionLost`, which says that their outcome is unknown; the library never sends them again by itself. Requests that the application makes meanwhile wait for the new connection. After close code 4401, it raises `SignInAgain` and stops, because only the application has the password.
+- **After a lost connection,** the library connects again with the same token, and requests the description again. It retains the old copy until the first change message on the new connection arrives, and then replaces it (G11). Requests that were running or waiting fail with `ConnectionLost`, which says that their outcome is unknown; the library never sends them again by itself. Requests that the application makes meanwhile wait for the new connection. After close code 4401, it raises `SignInAgain` and stops, because only the application has the password.
 
 ---
 
@@ -320,6 +340,10 @@ Answer answer = await connection.InvokeAsync(recorder, Cctv.Identify);
 | Tokens expire, and passwords are set and changed, accounts disabled and deleted, while connections are open. | Each affected connection is closed with 4401 after the answers that it was owed, and no other connection is closed (G3) |
 | `hello` with every protocol version, and connections that send no `hello`. | The versions that G3 accepts are used; the others, and 30 seconds without `hello`, close the connection with 4400 |
 | Connections drop at random moments while requests run, and the clients connect again. | Each new copy is the view, and each request committed as a whole or not at all (G11) |
+| Applications that have no declarations read, write, ask for forms and invoke with names and JSON. | The copy is the view, and what they write and receive is what an application with declarations writes and receives |
+| A server is restarted with another module while a client is connected. | The new copy has the new schema, and shows the nodes of that module |
+| A server sends change messages before the description, refuses to send the description, or sends one that cannot be read. | The change messages wait for the description. In the other two cases, `ConnectAsync` fails, and a connection that is connecting again stops |
+| Applications give text that is not JSON, or that would add fields to the request. | Nothing is sent |
 | Connections are closed while requests run and messages arrive, and clients close connections themselves. | The answers that G3 requires come before the close frame, within 10 seconds; what arrives after the decision is not handled; after a client's close frame, the Gateway sends only its reply, 1000 (G11) |
 | Requests beyond each limit; a client that does not read its answers. | They are refused, or the connection is closed, as G10 says, and `ping` and `cancel` are still handled. After 1008, no answer is sent that waited or came later (G11) |
 | Writes and invocations, refused and committed, with secrets, and with requests larger than 4 KiB and 64 KiB; forms, refused and not. | Each write and invocation has one record, with the address, no secret, and no more of the request than G12 allows; a form has none |
@@ -332,7 +356,7 @@ Answer answer = await connection.InvokeAsync(recorder, Cctv.Identify);
 
 ## Decisions
 
-All of these decisions are confirmed (2026-12-08), and the row on one copy for each connection was changed and confirmed again (2026-12-10). Those that keep a decision of Strom 4 say so.
+All of these decisions are confirmed (2026-12-08), the row on one copy for each connection was changed and confirmed again (2026-12-10), and the row on the schema of `Strom.Client` was added and confirmed later (2026-12-19). Those that keep a decision of Strom 4 say so.
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
@@ -347,6 +371,7 @@ All of these decisions are confirmed (2026-12-08), and the row on one copy for e
 | **`expires_in` and `retry_after` count whole seconds,** as in Strom 4. | They count from when the answer arrives, so the clocks of client and server need not agree. | A client that needs a point in time adds the seconds to its own clock. |
 | **Records of writes and invocations** (G12), with at most 64 KiB of a request that committed or whose handler ran, and 4 KiB of any other, as in Strom 4. | The record of a commit holds everything that it changed (P4). The record of the request adds who asked, from where, with which arguments, and the refusals. | A large request is recorded only in part. |
 | **Compression, except for messages that carry a token** (G3). | A first message becomes eight to nine times smaller. A token that never passes through the compressor cannot be inferred from the sizes of compressed messages. | CPU time on both sides. |
+| **`Strom.Client` takes its schema from the description,** for every application. The modules' declarations are optional. Until 2026-12-19, every application loaded them, and the library took its schema from them. | The copy shows everything that the account sees. A client that takes its schema from declarations of its own does not show the nodes of types that the server has gained since, and nothing tells it so. One library serves both generic applications and those written for particular modules. | One more request on each connection, whose answer takes 1.2 KB compressed for Strom and the core's `Cctv` module. An application notices only when it runs that the server lacks one of its declarations, as before. Removing the typed names as well would save little, and an application written for a module would have to repeat the module's names and types. |
 | **Limits for each connection:** those of Strom 4, and a limit on the writes in one request (G10). | Memory and time stay bounded, and a busy connection is never taken for a dead one. | All are settings. |
 
 ---
@@ -361,7 +386,7 @@ All of these decisions are confirmed (2026-12-08), and the row on one copy for e
 
 | What | Where |
 |---|---|
-| The operation that sends clients the declarations of the loaded modules | Type descriptions |
+| What the answer to `describe` holds, and what a client does with it | [Type descriptions](strom_type_descriptions.md) |
 | The operation that reads the audit log; where records are stored, and for how long | Audit |
 | TLS certificates and ports, the origins from which browsers may call the endpoints, a limit on all connections together, and the order in which the server starts and stops | Hosting |
 | Passwords, tokens, sessions, and the counts of failures | [Sign-in](strom_sign_in.md) |
@@ -383,7 +408,7 @@ All of these decisions are confirmed (2026-12-08), and the row on one copy for e
 | `resync`, the queue of events, "Reads and events" | None: a change message is the difference from the copy (D1) |
 | `setProperties` with `expectedVersion` | `write`, with `expect` |
 | `invoke`, `getActionDefaults` | `invoke`, `action_form` |
-| `getTypes` | Type descriptions |
+| `getTypes` | `describe` ([Type descriptions](strom_type_descriptions.md)) |
 | `changePassword`, which gave its connection a new token; `endSessions` | The action `Strom.ChangePassword`, after which the Gateway closes the account's connections (G3) |
 | `renewToken` | `renew` (G4) |
 | `cancel`, `ping`, keepalive | The same (G7, G11) |
@@ -394,4 +419,4 @@ All of these decisions are confirmed (2026-12-08), and the row on one copy for e
 | Reconnecting: `hello`, subscribing again, reloading | `hello`; the first change message holds everything (G11) |
 | Audit records of action calls and `setProperties`, with up to 64 KiB of the parameters, and 4 KiB for calls refused before their handler ran | Records of `write` and `invoke`, with the same limits (G12) |
 | The client's address from `X-Forwarded-For` behind trusted proxies | The same (G2) |
-| `Strom.Client` | The same, with a copy ([Strom.Client](#stromclient)) |
+| `Strom.Client` | The same, with a copy, and always with the description ([Strom.Client](#stromclient)) |
