@@ -4,6 +4,8 @@
     <File Path="doc/strom_gateway.md" />
     <File Path="doc/strom_persistence.md" />
     <File Path="doc/strom_sign_in.md" />
+    <File Path="doc/strom_type_descriptions.md" />
+    <File Path="doc/strom_values_and_names.md" />
   </Folder>
   <Project Path="Strom/Strom.csproj" />
   <Project Path="Strom.Client/Strom.Client.csproj" />

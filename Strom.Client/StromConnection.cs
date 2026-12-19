@@ -6,7 +6,8 @@ namespace Strom;
 
 /// <summary>
 /// One connection to a server, with a copy of the account's whole view that reads like a view (G5). It reconnects automatically
-/// after the connection is lost, with the same token, and renews its token when half of the token's lifetime has passed.
+/// after the connection is lost, with the same token, and renews its token when half of the token's lifetime has passed. The
+/// copy's schema comes from the server's description (T5), so an application needs no declarations of its own.
 /// </summary>
 public sealed class StromConnection : IAsyncDisposable
 {
@@ -15,7 +16,7 @@ public sealed class StromConnection : IAsyncDisposable
     private readonly CancellationTokenSource _disposed = new();
     private string _token;
     private DateTimeOffset _expires = DateTimeOffset.MinValue;
-    private volatile Copy _copy;
+    private volatile Copy _copy = null!;  // until the first change message, which OpenAsync waits for
     private long _answered;                // the last commit that an answer named: the copy has reached it (G8)
     private long _lastId = -1;
     private Link? _link;                  // null while reconnecting
@@ -23,7 +24,7 @@ public sealed class StromConnection : IAsyncDisposable
     private Exception? _stopped;          // why it accepts no more requests
     private ITimer? _renewal, _pings;
 
-    private StromConnection(StromServer server, string token) => (_server, _token, _copy) = (server, token, new Copy(server.Schema));
+    private StromConnection(StromServer server, string token) => (_server, _token) = (server, token);
 
     /// <summary>The account for which the server acts on this connection.</summary>
     public Uuid Account { get; private set; }
@@ -34,7 +35,7 @@ public sealed class StromConnection : IAsyncDisposable
         get { lock (_lock) return _token; }
     }
 
-    /// <summary>The copy as it is now. A later change message does not change what is read here.</summary>
+    /// <summary>The copy as it is now. A later change message does not change what is read here. Its schema is what the server's modules declare.</summary>
     public Reader Copy => _copy.Read();
 
     /// <summary>The commit that the copy has reached: that of the last change message, or a later one that an answer named, where the commits in between made no difference to the copy (G8).</summary>
@@ -96,18 +97,29 @@ public sealed class StromConnection : IAsyncDisposable
 
     /// <summary>Invokes an action on a node for the account (C1 to C3).</summary>
     public async Task<Answer> InvokeAsync(Uuid node, NodeAction action, Action<Values>? arguments = null, CancellationToken cancelled = default)
+        => await InvokeAsync(node, action.Name, ArgumentsOf(arguments), cancelled).ConfigureAwait(false);
+
+    /// <summary>The same with names and JSON (W9).</summary>
+    /// <param name="action">The name of an action of the node's type.</param>
+    /// <param name="arguments">A values object: a member for each argument, by its name. An argument that it leaves out gets its initial value.</param>
+    public async Task<Answer> InvokeAsync(Uuid node, string action, string? arguments, CancellationToken cancelled = default)
     {
-        var json = ArgumentsOf(arguments);
-        var answer = await RequestAsync("invoke", w => WriteInvocation(w, node, action, json), cancelled).ConfigureAwait(false);
-        return new Answer(answer.GetProperty("sequence").GetInt64(), Values.FromJson(answer.GetProperty("results").GetRawText(), action.Results, Copy.Find));
+        var answer = await RequestAsync("invoke", InvocationOf(node, action, arguments), cancelled).ConfigureAwait(false);
+        var copy = Copy;
+        return new Answer(answer.GetProperty("sequence").GetInt64(), Values.FromJson(answer.GetProperty("results").GetRawText(), copy.Schema.FindAction(action)?.Results ?? [], copy.Find));
     }
 
     /// <summary>What a form for an action shows, and the problems of its arguments. Nothing is changed.</summary>
     public async Task<Form> ActionFormAsync(Uuid node, NodeAction action, Action<Values>? arguments = null, CancellationToken cancelled = default)
+        => await ActionFormAsync(node, action.Name, ArgumentsOf(arguments), cancelled).ConfigureAwait(false);
+
+    /// <summary>The same with names and JSON (W9).</summary>
+    /// <inheritdoc cref="InvokeAsync(Uuid, string, string?, CancellationToken)"/>
+    public async Task<Form> ActionFormAsync(Uuid node, string action, string? arguments, CancellationToken cancelled = default)
     {
-        var json = ArgumentsOf(arguments);
-        var answer = await RequestAsync("action_form", w => WriteInvocation(w, node, action, json), cancelled).ConfigureAwait(false);
-        return new Form(Values.FromJson(answer.GetProperty("arguments").GetRawText(), action.Arguments, Copy.Find), Wire.ProblemsOf(answer.GetProperty("problems")));
+        var answer = await RequestAsync("action_form", InvocationOf(node, action, arguments), cancelled).ConfigureAwait(false);
+        var copy = Copy;
+        return new Form(Values.FromJson(answer.GetProperty("arguments").GetRawText(), copy.Schema.FindAction(action)?.Arguments ?? [], copy.Find), Wire.ProblemsOf(answer.GetProperty("problems")));
     }
 
     private static string? ArgumentsOf(Action<Values>? arguments)
@@ -119,15 +131,19 @@ public sealed class StromConnection : IAsyncDisposable
         return given.ToJson(withNothing: true);
     }
 
-    private static void WriteInvocation(Utf8JsonWriter w, Uuid node, NodeAction action, string? arguments)
+    private static Action<Utf8JsonWriter> InvocationOf(Uuid node, string action, string? arguments)
     {
-        w.WriteString("node", node.ToString());
-        w.WriteString("action", action.Name);
-        if (arguments is not null)
+        var json = arguments is null ? null : Wire.Checked(arguments);
+        return w =>
         {
-            w.WritePropertyName("arguments");
-            w.WriteRawValue(arguments, skipInputValidation: true);
-        }
+            w.WriteString("node", node.ToString());
+            w.WriteString("action", action);
+            if (json is not null)
+            {
+                w.WritePropertyName("arguments");
+                w.WriteRawValue(json, skipInputValidation: true);
+            }
+        };
     }
 
     /// <summary>Renews the token within its session (G4).</summary>
@@ -237,9 +253,10 @@ public sealed class StromConnection : IAsyncDisposable
 
     // ---- links: one for each WebSocket ----
 
-    /// <summary>Opens a WebSocket, and authenticates it with <c>hello</c> (G3).</summary>
+    /// <summary>Opens a WebSocket, authenticates it with <c>hello</c> (G3), and requests the server's description (T5), from which the new copy gets its schema.</summary>
     /// <exception cref="Refused"><c>Strom.NotSignedIn</c>: the token is not valid.</exception>
     /// <exception cref="ConnectionLost">The server could not be reached, or closed the connection.</exception>
+    /// <exception cref="InvalidOperationException">The description could not be read.</exception>
     private async Task<Link> LinkAsync(CancellationToken cancelled)
     {
         var socket = _server.NewSocket();
@@ -255,21 +272,27 @@ public sealed class StromConnection : IAsyncDisposable
                 w.WriteString("token", token);
             });
             await socket.SendAsync(hello, WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage | WebSocketMessageFlags.DisableCompression, cancelled).ConfigureAwait(false);
-            var message = await ReceiveAsync(socket, cancelled).ConfigureAwait(false);
-            if (message is null)
-            {
-                if (socket.CloseStatus == (WebSocketCloseStatus)4401)
-                    throw new Refused([new Problem(Why.Forbidden, "Strom.NotSignedIn", "The token is not valid.")]);
-                throw new ConnectionLost(socket.CloseStatus, $"The server closed the connection ({(int?)socket.CloseStatus}).");
-            }
-            using var document = JsonDocument.Parse(message);
+            using var document = await NextAsync().ConfigureAwait(false);
             var answer = document.RootElement;
             if (answer.TryGetProperty("refused", out _))
                 throw Wire.Refusal(answer, cancelled);
             Account = Uuid.Parse(answer.GetProperty("account").GetString()!);
             var expires = _server.Time.GetUtcNow() + TimeSpan.FromSeconds(answer.GetProperty("expires_in").GetInt64());
             _lastId = Math.Max(_lastId, 0);
-            return new Link(socket, _server.Schema) { Expires = expires };
+
+            var describe = Interlocked.Increment(ref _lastId);
+            await socket.SendAsync(Wire.Request(describe, "describe", null), WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, cancelled).ConfigureAwait(false);
+            List<JsonDocument> before = [];   // change messages, which wait for the copy
+            while (true)
+            {
+                var message = await NextAsync().ConfigureAwait(false);
+                if (message.RootElement.TryGetProperty("id", out var id) && id.TryGetInt64(out var number) && number == describe)
+                {
+                    using (message)
+                        return new Link(socket, SchemaOf(message.RootElement, cancelled), before) { Expires = expires };
+                }
+                before.Add(message);
+            }
         }
         catch (Exception e)
         {
@@ -278,6 +301,27 @@ public sealed class StromConnection : IAsyncDisposable
             if (e is WebSocketException or IOException or HttpRequestException)
                 throw new ConnectionLost(null, $"The server could not be reached: {e.Message}");
             throw;
+        }
+
+        async Task<JsonDocument> NextAsync()
+            => await ReceiveAsync(socket, cancelled).ConfigureAwait(false) is { } message ? Wire.Parse(message)
+                : socket.CloseStatus == (WebSocketCloseStatus)4401 ? throw new Refused([new Problem(Why.Forbidden, "Strom.NotSignedIn", "The token is not valid.")])
+                : throw new ConnectionLost(socket.CloseStatus, $"The server closed the connection ({(int?)socket.CloseStatus}).");
+    }
+
+    /// <summary>The schema that the answer to <c>describe</c> describes: that of the copy so far, if the server still has the same modules.</summary>
+    private Schema SchemaOf(JsonElement answer, CancellationToken cancelled)
+    {
+        try
+        {
+            if (answer.TryGetProperty("refused", out _))
+                throw Wire.Refusal(answer, cancelled);
+            var description = answer.GetProperty("description").GetRawText();
+            return _copy?.Read().Schema is { } known && known.ToJson() == description ? known : Schema.FromJson(description);
+        }
+        catch (Exception e)
+        {
+            throw new InvalidOperationException($"The server's description of its modules could not be read: {e.Message}", e);
         }
     }
 
@@ -292,8 +336,10 @@ public sealed class StromConnection : IAsyncDisposable
     {
         try
         {
-            while (await ReceiveAsync(link.Socket, CancellationToken.None).ConfigureAwait(false) is { } message)
+            foreach (var message in link.Before)
                 Handle(link, message);
+            while (await ReceiveAsync(link.Socket, CancellationToken.None).ConfigureAwait(false) is { } message)
+                Handle(link, Wire.Parse(message));
         }
         catch (Exception e) when (e is WebSocketException or IOException or ObjectDisposedException or OperationCanceledException or JsonException)
         {
@@ -302,14 +348,14 @@ public sealed class StromConnection : IAsyncDisposable
     }
 
     /// <summary>A change message is applied to the copy before the answers that come after it complete their tasks (G8).</summary>
-    private void Handle(Link link, byte[] message)
+    private void Handle(Link link, JsonDocument message)
     {
-        using var document = JsonDocument.Parse(message);
+        using var document = message;
         var root = document.RootElement;
         if (root.TryGetProperty("op", out var op) && op.ValueEquals("change"))
         {
             var copy = link.Fresh ?? _copy;
-            var change = Wire.ChangeOf(root, _server.Schema, id => copy.Read().Find(id));
+            var change = Wire.ChangeOf(root, copy);
             copy.Apply(change);
             if (link.Fresh is not null)
             {
@@ -504,11 +550,14 @@ public sealed class StromConnection : IAsyncDisposable
     private static TaskCompletionSource<Link> NewReady() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>One WebSocket of the connection.</summary>
-    private sealed class Link(ClientWebSocket socket, Schema schema)
+    /// <param name="schema">What the server at its other end declares.</param>
+    /// <param name="before">The change messages that arrived before the description.</param>
+    private sealed class Link(ClientWebSocket socket, Schema schema, IReadOnlyList<JsonDocument> before)
     {
         private readonly SemaphoreSlim _sending = new(1, 1);
 
         public ClientWebSocket Socket => socket;
+        public IReadOnlyList<JsonDocument> Before => before;
         public Lock Lock { get; } = new();
         public Dictionary<long, TaskCompletionSource<JsonElement>> Pending { get; } = [];   // under Lock
         public ConnectionLost? Ended { get; set; }                                         // under Lock

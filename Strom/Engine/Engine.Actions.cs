@@ -7,7 +7,7 @@ public sealed partial class Engine
     /// <exception cref="Failed">The handler failed, and nothing was written.</exception>
     public async Task<Answer> InvokeAsync(Uuid account, Uuid node, NodeAction action, Action<Values>? arguments = null, CancellationToken cancelled = default)
     {
-        var view = Called(account, node, action);
+        (var view, action) = Called(account, node, action);
         var given = ArgumentsOf(node, action, arguments, view, out var problems);
         if (problems.Count > 0)
             throw new Refused(problems);
@@ -63,25 +63,24 @@ public sealed partial class Engine
     /// <summary>What a form for an action shows. Nothing is changed.</summary>
     public Form FormOf(Uuid account, Uuid node, NodeAction action, Action<Values>? arguments = null)
     {
-        var view = Called(account, node, action);
+        (var view, action) = Called(account, node, action);
         var given = ArgumentsOf(node, action, arguments, view, out var problems);
         return new Form(Shown(action.Arguments, new Values(given), view), problems);
     }
 
     /// <summary>C1.</summary>
-    /// <returns>The caller's view.</returns>
-    private Reader Called(Uuid account, Uuid id, NodeAction action)
+    /// <returns>The caller's view, and the action as the loaded modules declare it: another declaration can have its name, but says nothing about who may invoke it.</returns>
+    private (Reader View, NodeAction Action) Called(Uuid account, Uuid id, NodeAction called)
     {
         var view = Read(account);
         var node = view.Get(id);
-        if (!node.Members.Actions.Contains(action))
-            throw new Refused(Refusals.NoAction(id, node.Type, action));
+        var action = node.Members.Actions.FirstOrDefault(a => a == called) ?? throw new Refused(Refusals.NoAction(id, node.Type, called));
         if (!view.Holds(id, action.Permission))
             throw new Refused(Refusals.MayNot(id, action.Name, action.Permission));
         var server = new WorldReader(Schema, view.Existence);
         if (action.When.FirstOrDefault(c => !c.Holds(server.HeldIn(node, c.Property))) is { } unmet)
             throw new Refused(Refusals.NotNow(id, action, unmet));
-        return view;
+        return (view, action);
     }
 
     /// <summary>C2: an argument that is left out gets its initial value, computed from the action's node.</summary>

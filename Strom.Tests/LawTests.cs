@@ -24,7 +24,7 @@ public sealed class LawTests
             var t = await StartAsync(logLength: seed % 2 == 0 ? 100_000 : 4);
             var clients = new[] { "boss", "olga", "max", "ada", "gus", "tom", null, "boss", "gus", "tom" }   // some twice, with messages at other times
                 .Select(name => name is null ? (Uuid?)null : Id(name))
-                .Select(account => (Account: account, Follower: t.Engine.Follow(account), Copy: new Copy(t.Engine.Schema)))
+                .Select(account => (Account: account, Follower: t.Engine.Follow(account), Copy: t.NewCopy()))
                 .ToList();
 
             for (var i = 0; i < 400; i++)
@@ -58,7 +58,7 @@ public sealed class LawTests
             var server = t.Engine.Read();
             foreach (var account in Accounts(server).Where(a => t.Engine.TryLook(a, out _, out _)))
             {
-                var (view, copy) = (t.Engine.Read(account), new Copy(t.Engine.Schema));
+                var (view, copy) = (t.Engine.Read(account), t.NewCopy());
                 copy.Apply(t.Engine.Follow(account).Next()!);
                 var mine = copy.Read();
                 foreach (var id in Nodes(server))

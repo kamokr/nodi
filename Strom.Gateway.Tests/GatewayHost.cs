@@ -72,7 +72,7 @@ internal sealed class GatewayHost : IAsyncDisposable
     /// <summary>Whether a certificate is the host's own: what a client of the host trusts.</summary>
     public bool IsOwn(X509Certificate? certificate) => _certificate is not null && certificate?.GetCertHashString() == _certificate.GetCertHashString();
 
-    public StromServer Server(Engine engine, int? port = null) => new(new UriBuilder(Address) { Port = port ?? Port }.Uri, engine.Schema)
+    public StromServer Server(int? port = null) => new(new UriBuilder(Address) { Port = port ?? Port }.Uri)
     {
         ReconnectDelay = TimeSpan.FromMilliseconds(20),
         CertificateValidation = _certificate is null ? null : (certificate, _, _) => IsOwn(certificate),

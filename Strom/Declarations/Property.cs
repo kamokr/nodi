@@ -33,6 +33,12 @@ public abstract record Property
     /// <summary>It has a cell for each element.</summary>
     internal abstract bool HasElements { get; }
 
+    /// <summary>The type of its values. Null: it holds only references.</summary>
+    internal virtual Type? ValueType => null;
+
+    /// <summary>Whether it holds values, references or both, as another declaration of the same name does. Only then can it read what the cells of the other one hold.</summary>
+    internal bool IsLike(Property other) => this is IReference == other is IReference && ValueType is null == other.ValueType is null;
+
     internal virtual bool HasInitial => false;
 
     /// <summary>Null: there is none. An exception that a formula throws is left to the caller.</summary>
@@ -51,7 +57,7 @@ public abstract record Property
     }
 
     private protected virtual IEnumerable<Limit> DeclareLimits()
-        => Required ? [new Limit("Strom.Required", $"{Name} is needed.", h => h.Has(this) ? 0 : 1)] : [];
+        => Required ? [new Limit("Strom.Required", true, $"{Name} is needed.", h => h.Has(this) ? 0 : 1)] : [];
 
     /// <summary>What is wrong with its settings themselves (M3).</summary>
     internal virtual IEnumerable<string> Problems() => [];
@@ -82,12 +88,13 @@ public abstract record Property
 }
 
 /// <summary>A rule about what one property holds.</summary>
+/// <param name="Setting">What the declaration sets: a value, a length, a pattern and so on. Clients receive it in the description (T2).</param>
 /// <param name="Text">A sentence that says what the rule requires.</param>
 /// <param name="Broken">How badly it is broken; 0 if it holds.</param>
-internal sealed record Limit(string Name, string Text, Func<Holder, int> Broken)
+internal sealed record Limit(string Name, object Setting, string Text, Func<Holder, int> Broken)
 {
     public static Limit OfCount(Property property, int max)
-        => new("Strom.MaxCount", $"{property} has at most {max} elements.", h => Math.Max(0, h.CountOf(property) - max));
+        => new("Strom.MaxCount", max, $"{property} has at most {max} elements.", h => Math.Max(0, h.CountOf(property) - max));
 }
 
 /// <summary>A property that refers to nodes.</summary>
@@ -101,6 +108,6 @@ internal interface IReference
 /// <summary>The types of the nodes that a reference can refer to, computed when they are first needed.</summary>
 internal sealed class Targets(Func<NodeType[]>? to)
 {
-    /// <summary>Null: any.</summary>
-    public IReadOnlySet<NodeType>? Types => to is null ? null : field ??= to().ToHashSet();
+    /// <summary>In the order in which the declaration lists them. Null: any.</summary>
+    public IReadOnlyList<NodeType>? Types => to is null ? null : field ??= to();
 }

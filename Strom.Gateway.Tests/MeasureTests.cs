@@ -51,7 +51,48 @@ internal static class W
     }
 }
 
-/// <summary>G6 and G11: what a first message costs, as the document states it.</summary>
+/// <summary>The module that the core shows under "Modules", under any name.</summary>
+internal static class ExampleModule
+{
+    internal enum RecorderState { Unknown, Online, Offline }
+
+    public static Module As(string name)
+    {
+        Permission liveView = new($"{name}.LiveView"), deviceInfo = new($"{name}.DeviceInfo");
+        Permission management = new($"{name}.Management", liveView, deviceInfo);
+        NodeType? channel = null, group = null;
+        var state = new Property<RecorderState>($"{name}.State") { Read = Permission.Anyone, Write = Permission.Nobody, Memory = true, Initial = RecorderState.Unknown };
+        var firmware = new Property<string>($"{name}.Firmware") { Write = Permission.Nobody };
+        var recorder = new NodeType($"{name}.Recorder")
+        {
+            Under = () => [Core.Ambit], Read = deviceInfo, Manage = management,
+            Properties =
+            [
+                Core.Name, Core.Tags, state, new Property<string>($"{name}.Host") { Required = true, MaxLength = 255 }, new Property<int>($"{name}.Port") { Initial = 8000, Min = 1, Max = 65535 },
+                new Property<Secret>($"{name}.Password") { Read = management }, firmware,
+            ],
+            Rules = [new Rule($"{name}.OwnHost", "has a host and port of its own", _ => 0)],
+            Actions = [new NodeAction($"{name}.Identify", deviceInfo) { When = [state.Is(RecorderState.Online)], Results = [firmware], AsServer = true }],
+            Signals = [new Signal($"{name}.Restarted", deviceInfo) { Payload = [new Property<DateTimeOffset>($"{name}.At") { Required = true }] }],
+        };
+        channel = new NodeType($"{name}.Channel")
+        {
+            Under = () => [recorder], Read = liveView, Manage = management,
+            Properties = [Core.Name, Core.Tags, state, new Property<bool>($"{name}.Moving") { Read = liveView, Write = Permission.Nobody, Memory = true, Initial = false }],
+        };
+        group = new NodeType($"{name}.Group")
+        {
+            Under = () => [Core.Ambit, group!], Read = liveView, Manage = management, Properties = [Core.Name, new Refs($"{name}.Channels") { To = () => [channel] }],
+        };
+        return new Module(name)
+        {
+            Permissions = [liveView, deviceInfo, management], Types = [recorder, channel, group],
+            Extensions = [new Extension(Core.Ambit) { Read = deviceInfo, Manage = management, Properties = [new Property<int>($"{name}.Retention") { Initial = 30, Min = 1 }] }],
+        };
+    }
+}
+
+/// <summary>What a first message costs (G6 and G11), and a description, as their documents state it.</summary>
 [TestClass]
 public sealed class MeasureTests
 {
@@ -90,6 +131,23 @@ public sealed class MeasureTests
     }
 
     [TestMethod]
+    public async Task A_description_is_as_large_as_the_document_states()
+    {
+        var test = await StartEmptyAsync(s => s.Load(ExampleModule.As("Cctv")).Handle(ExampleModule.As("Cctv").Types[0].Actions[0], _ => Task.CompletedTask));
+        await test.Do(null, s => AddAccount(s, "root", "admins", "boss", ["root"], "*"));
+        await using var host = await GatewayHost.StartAsync(test.Engine);
+        await using var proxy = new Proxy(host.Port);
+        await using var boss = await RawClient.HelloAsync(host, await test.Token("boss"), proxy.Port, compression: true);
+        var before = proxy.FromServer;
+        Assert.IsTrue((await boss.AskAsync("""{"id": 1, "op": "describe"}""")).TryGetProperty("description", out _));
+        Near(8_900, boss.LastSize, "bytes of the description of Strom and Cctv");
+        Near(1_200, proxy.FromServer - before, "bytes of it on the connection");
+        var ten = Schema.Of(Enumerable.Range(1, 10).Select(i => ExampleModule.As($"Cctv{i}")));
+        Assert.HasCount(11, ten.Modules);
+        Near(4_000, (ten.ToJson().Length - test.Engine.Schema.ToJson().Length) / 9.0, "bytes for each further module");
+    }
+
+    [TestMethod]
     public async Task The_first_message_in_the_example_world_is_as_large_and_takes_as_long_as_the_document_states()
     {
         var test = await W.StartAsync();
@@ -104,7 +162,7 @@ public sealed class MeasureTests
         Assert.IsLessThanOrEqualTo(3 * 330, time, "the first message of everything");
 
         // a client searches its copy, which finds what the kernel finds in the view
-        await using var boss = await StromClient.ConnectAsync(host.Server(test.Engine), await test.Token("boss"));
+        await using var boss = await StromClient.ConnectAsync(host.Server(), await test.Token("boss"));
         var view = test.Engine.Read(Id("boss"));
         Assert.AreEqual((20_000, 1_000), (boss.Copy.OfType(W.Channel).Count(), boss.Copy.OfType(W.Recorder).Count()));
         CollectionAssert.AreEquivalent(view.Where(Core.Name, "Channel 1").Select(n => n.Id).ToList(), boss.Copy.Where(Core.Name, "Channel 1").Select(n => n.Id).ToList());

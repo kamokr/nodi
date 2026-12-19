@@ -62,7 +62,7 @@ public sealed class ConcurrencyTests
         using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var followers = new[] { "boss", "olga", "gus", "tom", null }
             .Select(name => name is null ? (Uuid?)null : Id(name))
-            .Select(account => (Account: account, Follower: t.Engine.Follow(account), Copy: new Copy(t.Engine.Schema)))
+            .Select(account => (Account: account, Follower: t.Engine.Follow(account), Copy: t.NewCopy()))
             .ToList();
         var reading = followers.Select(f => Task.Run(async () =>
         {
@@ -151,7 +151,7 @@ public sealed class ConcurrencyTests
     {
         var t = await StartAsync();
         using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-        var (follower, copy) = (t.Follow("tom"), new Copy(t.Engine.Schema));
+        var (follower, copy) = (t.Follow("tom"), t.NewCopy());
         var reading = Task.Run(async () =>
         {
             await foreach (var change in follower.ReadAllAsync(stop.Token))

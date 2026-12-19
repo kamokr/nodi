@@ -35,23 +35,23 @@ public abstract record Valued<T> : Property
         foreach (var limit in base.DeclareLimits())
             yield return limit;
         if (_hasMin)
-            yield return Each("Strom.Min", $"{Name} is at least {Json(Min!)}.", v => Comparer<T>.Default.Compare(v, Min!) >= 0);
+            yield return Each("Strom.Min", Min!, $"{Name} is at least {Json(Min!)}.", v => Comparer<T>.Default.Compare(v, Min!) >= 0);
         if (_hasMax)
-            yield return Each("Strom.Max", $"{Name} is at most {Json(Max!)}.", v => Comparer<T>.Default.Compare(v, Max!) <= 0);
+            yield return Each("Strom.Max", Max!, $"{Name} is at most {Json(Max!)}.", v => Comparer<T>.Default.Compare(v, Max!) <= 0);
         if (MaxLength is { } length)
-            yield return Each("Strom.MaxLength", $"{Name} is at most {length} long.", v => LengthOf(v) <= length);
+            yield return Each("Strom.MaxLength", length, $"{Name} is at most {length} long.", v => LengthOf(v) <= length);
         if (Pattern is { } pattern)
         {
             var regex = RegexOf(pattern);
-            yield return Each("Strom.Pattern", $"{Name} matches {pattern}.", v => v is string text && regex.IsMatch(text));
+            yield return Each("Strom.Pattern", pattern, $"{Name} matches {pattern}.", v => v is string text && regex.IsMatch(text));
         }
         if (Choices is { } choices)
         {
             var all = choices.Select(Json).ToHashSet();
-            yield return Each("Strom.Choices", $"{Name} is one of {string.Join(", ", choices.Select(Json))}.", v => all.Contains(Json(v)));
+            yield return Each("Strom.Choices", choices, $"{Name} is one of {string.Join(", ", choices.Select(Json))}.", v => all.Contains(Json(v)));
         }
 
-        Limit Each(string name, string text, Func<T, bool> holds) => new(name, text, h => ValuesOf(h).Count(v => !holds(v)));
+        Limit Each(string name, object setting, string text, Func<T, bool> holds) => new(name, setting, text, h => ValuesOf(h).Count(v => !holds(v)));
     }
 
     internal override IEnumerable<string> Problems()
@@ -66,6 +66,25 @@ public abstract record Valued<T> : Property
             yield return $"Pattern is for strings, not for {typeof(T).Name}";
         else if (Pattern is { } pattern && !IsRegex(pattern))
             yield return $"{pattern} is not a valid pattern";
+        if (Choices is not null && typeof(T) == typeof(Secret))
+            yield return "Choices are not for secrets, because clients receive them";
+        foreach (var (setting, values) in new (string, IEnumerable<T>)[] { ("Min", _hasMin ? [Min!] : []), ("Max", _hasMax ? [Max!] : []), ("Choices", Choices ?? []) })
+        {
+            if (!values.All(CanHold))
+                yield return $"{setting} cannot be serialized as a value";
+        }
+    }
+
+    private bool CanHold(T value)
+    {
+        try
+        {
+            return Hold(value) is not null;
+        }
+        catch (Refused)
+        {
+            return false;
+        }
     }
 
     /// <summary>A value as a cell holds it, or <see cref="Why.Invalid"/> (W10).</summary>
@@ -125,6 +144,7 @@ public abstract record Valued<T> : Property
         }
     }
 
+    internal override Type? ValueType => typeof(T);
     internal override bool CanHold(Held held) => held.TryRead<T>(out _);
 
     internal override Held HeldOf(string? json) => json is null ? Held.Nothing : new Held(json) { IsSecret = typeof(T) == typeof(Secret) };

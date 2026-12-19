@@ -73,6 +73,9 @@ internal sealed class TestServer
         return this;
     }
 
+    /// <summary>An empty copy as a client has it, with a schema that comes from the server's description.</summary>
+    public Copy NewCopy() => new(Schema.FromJson(Engine.Schema.ToJson()));
+
     // ---- names instead of ids ----
 
     /// <summary>Always the same one for a name.</summary>

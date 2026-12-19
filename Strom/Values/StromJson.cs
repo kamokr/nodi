@@ -7,8 +7,8 @@ namespace Strom;
 
 /// <summary>
 /// The JSON in which values are stored and sent: snake_case keys, enums as snake_case strings, a <see cref="Uuid"/> as its 22
-/// characters. Keys that a record does not declare are ignored; a required member that is missing or null makes the value
-/// impossible to deserialize.
+/// characters. Keys that a record does not declare are ignored; a required member that is missing or null, or <c>null</c> in an
+/// array, makes the value impossible to deserialize.
 /// </summary>
 public static class StromJson
 {
@@ -49,6 +49,7 @@ public static class StromJson
             RespectRequiredConstructorParameters = true,
         };
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false));
+        options.Converters.Add(new ArrayConverter());
         options.MakeReadOnly(populateMissingResolver: true);
         return options;
     }

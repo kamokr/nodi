@@ -156,7 +156,7 @@ public sealed class EndpointTests
         }
 
         // the library, over wss://
-        var server = secure.Server(test.Engine);
+        var server = secure.Server();
         var signedIn = await StromClient.SignInAsync(server, "boss", Passphrase);
         await using var boss = await StromClient.ConnectAsync(server, signedIn.Token);
         var sequence = await boss.WriteAsync(w => w.Set(Id("A"), Core.Name, "Site A over TLS"));

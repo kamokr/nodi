@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
@@ -28,6 +29,24 @@ internal static class Wire
 
     /// <summary>The JSON of a value, as the server serializes it (W7).</summary>
     public static string Json<T>(T value) => JsonSerializer.Serialize(value, StromJson.Options);
+
+    /// <summary>JSON that an application gives, if it is one JSON value: otherwise it could change the request around it.</summary>
+    /// <exception cref="ArgumentException">It is not.</exception>
+    public static string Checked(string json)
+    {
+        try
+        {
+            using var document = Parse(Encoding.UTF8.GetBytes(json));
+            return json;
+        }
+        catch (JsonException e)
+        {
+            throw new ArgumentException($"This is not JSON: {e.Message}", nameof(json), e);
+        }
+    }
+
+    /// <summary>A message, which can be nested deeper than .NET allows by default: a description takes three levels for each level of a value.</summary>
+    public static JsonDocument Parse(byte[] message) => JsonDocument.Parse(message, new JsonDocumentOptions { MaxDepth = 256 });
 
     /// <summary>What a refusal means here: the kernel's <see cref="Refused"/>, or one of the Gateway's own problems.</summary>
     public static Exception Refusal(JsonElement answer, CancellationToken cancelled)
@@ -61,14 +80,15 @@ internal static class Wire
     public static IReadOnlyList<Problem> ProblemsOf(JsonElement problems) => [.. problems.EnumerateArray().Select(ProblemOf)];
 
     /// <summary>G6.</summary>
-    /// <param name="find">The nodes that a signal's payload refers to.</param>
-    public static Change ChangeOf(JsonElement message, Schema schema, Func<Uuid, Node?> find)
+    /// <param name="copy">The copy that the change is for: its schema declares the signals, and a signal's payload refers to its nodes.</param>
+    public static Change ChangeOf(JsonElement message, Copy copy)
     {
+        var schema = copy.Read().Schema;
         var signals = new List<SentSignal>();
         foreach (var sent in message.GetProperty("signals").EnumerateArray())
         {
-            if (schema.FindSignal(sent.GetProperty("signal").GetString()!) is { } signal)   // one that a newer module declares is not shown
-                signals.Add(new(Uuid.Parse(sent.GetProperty("node").GetString()!), signal, Values.FromJson(sent.GetProperty("values").GetRawText(), signal.Payload, find)));
+            if (schema.FindSignal(sent.GetProperty("signal").GetString()!) is { } signal)
+                signals.Add(new(Uuid.Parse(sent.GetProperty("node").GetString()!), signal, Values.FromJson(sent.GetProperty("values").GetRawText(), signal.Payload, id => copy.Read().Find(id))));
         }
         return new Change(
             message.GetProperty("sequence").GetInt64(),

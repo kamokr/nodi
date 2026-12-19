@@ -6,8 +6,7 @@ namespace Strom;
 
 /// <summary>A server that clients connect to, and how they connect to it.</summary>
 /// <param name="Address">The URL of its Gateway, such as <c>https://strom.example.com/</c>.</param>
-/// <param name="Schema">Made from the same modules as the server's, so that the copy reads as the server's views do.</param>
-public sealed record StromServer(Uri Address, Schema Schema)
+public sealed record StromServer(Uri Address)
 {
     /// <summary>Validates the server's certificate in place of the operating system. Null: the operating system validates it.</summary>
     public Func<X509Certificate?, X509Chain?, SslPolicyErrors, bool>? CertificateValidation { get; init; }
@@ -77,9 +76,11 @@ public static class StromClient
         return new SignedIn(answer.GetProperty("token").GetString()!, server.Time.GetUtcNow() + expiresIn);
     }
 
-    /// <summary><c>GET /connect</c>, and then <c>hello</c> with the token (G3).</summary>
+    /// <summary><c>GET /connect</c>, and then <c>hello</c> with the token (G3) and <c>describe</c> (T5).</summary>
+    /// <returns>A connection whose copy holds the account's whole view.</returns>
     /// <exception cref="Refused"><c>Strom.NotSignedIn</c>: the token is not valid.</exception>
     /// <exception cref="ConnectionLost">The server could not be reached, or closed the connection.</exception>
+    /// <exception cref="InvalidOperationException">The server's description of its modules could not be read.</exception>
     public static Task<StromConnection> ConnectAsync(StromServer server, string token, CancellationToken cancelled = default)
         => StromConnection.OpenAsync(server, token, cancelled);
 }

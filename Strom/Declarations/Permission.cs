@@ -1,7 +1,7 @@
 namespace Strom;
 
 /// <summary>What an account may do on a node and on everything under it, if one of its roles grants it there.</summary>
-public sealed class Permission
+public sealed class Permission : Descriptor
 {
     /// <summary>Whoever sees the node holds it.</summary>
     public static readonly Permission Anyone = new("Strom.Anyone");
@@ -16,19 +16,15 @@ public sealed class Permission
     public const string All = "*";
 
     /// <param name="implies">Permissions of the same module, which are granted with it.</param>
-    public Permission(string name, params Permission[] implies)
+    public Permission(string name, params Permission[] implies) : base(name)
     {
-        Name = name;
         Implies = [.. implies];
         Closure = implies.SelectMany(p => p.Closure).Append(name).ToHashSet();
     }
 
-    public string Name { get; }
     public string DisplayName { get => field ?? Names.Display(Name); init; }
     public IReadOnlyList<Permission> Implies { get; }
 
     /// <summary>The names of every permission granted with it, including its own.</summary>
     internal IReadOnlySet<string> Closure { get; }
-
-    public override string ToString() => Name;
 }

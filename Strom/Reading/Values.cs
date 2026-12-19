@@ -202,7 +202,8 @@ public sealed class Values : Holder
         return this;
     }
 
-    internal override Held? HeldIn(Property property) => Facts[property.Name] is { IsNothing: false } held && property.CanHold(held) ? held : null;
-    internal override IEnumerable<KeyValuePair<Key, Held>> ElementsOf(Property property) => Facts.Elements(property.Name).Where(e => property.CanHold(e.Value));
+    internal override Held? HeldIn(Property property) => Facts[property.Name] is { IsNothing: false } held && Reads(property, held) ? held : null;
+    internal override IEnumerable<KeyValuePair<Key, Held>> ElementsOf(Property property) => Facts.Elements(property.Name).Where(e => Reads(property, e.Value));
+    private bool Reads(Property property, Held held) => (_declared.GetValueOrDefault(property.Name)?.IsLike(property) ?? true) && property.CanHold(held);
     private protected override Node? Named(Uuid id) => _find(id);
 }

@@ -440,6 +440,13 @@ internal sealed class Connection
                         w.WriteRawValue(answer.Results.ToJson(), skipInputValidation: true);
                     }));
 
+                case DescribeRequest:   // T5
+                    return new(Messages.Answer(id, w =>
+                    {
+                        w.WritePropertyName("description");
+                        w.WriteRawValue(Engine.Schema.ToJson(), skipInputValidation: true);
+                    }));
+
                 case RenewRequest:
                     return Renew(id);
 

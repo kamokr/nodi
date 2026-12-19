@@ -13,6 +13,7 @@ internal sealed record HelloRequest(long Protocol, string Token) : Op;
 internal sealed record RenewRequest : Op;
 internal sealed record CancelRequest(long Request) : Op;
 internal sealed record PingRequest : Op;
+internal sealed record DescribeRequest : Op;
 
 /// <param name="Form">A <c>form</c>, which never commits.</param>
 internal sealed record WriteRequest(IReadOnlyList<Written> Writes, bool Form) : Op { public override bool NamesCommit => !Form; }
@@ -89,6 +90,9 @@ internal static class Requests
             case "ping":
                 _ = new Fields(request, "The request", "id", "op");
                 return new PingRequest();
+            case "describe":
+                _ = new Fields(request, "The request", "id", "op");
+                return new DescribeRequest();
             default:
                 _ = new Fields(request, "The request", "id", "op");   // an op given twice makes the request malformed
                 throw new Refusing(Trouble.Malformed(op is null ? "The request has no op." : $"There is no op {op}."));

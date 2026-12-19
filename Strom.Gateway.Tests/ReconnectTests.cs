@@ -21,7 +21,7 @@ public sealed class ReconnectTests
         var test = await TestServer.StartAsync();
         await using var host = await GatewayHost.StartAsync(test.Engine);
         await using var proxy = new Proxy(host.Port);
-        var (random, server) = (new Random(seed), host.Server(test.Engine, proxy.Port));
+        var (random, server) = (new Random(seed), host.Server(proxy.Port));
 
         var clients = new List<Client>();
         try

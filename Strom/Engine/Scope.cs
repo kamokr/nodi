@@ -91,7 +91,7 @@ public sealed class Scope : Reader
     {
         var payload = new Values();
         values?.Invoke(payload);
-        Signals.Add(new SentSignal(node, signal, payload));
+        Signals.Add(new SentSignal(node, Schema.FindSignal(signal.Name) ?? signal, payload));   // the loaded one says who receives it
     }
 
     // ---- what a person saw when they made their decision: a Conflict if it has changed since ----

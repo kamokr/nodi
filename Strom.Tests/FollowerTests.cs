@@ -18,7 +18,7 @@ public sealed class FollowerTests
     public async Task An_account_that_gets_a_role_is_sent_what_it_sees_now_by_the_same_message_as_any_change()
     {
         var t = await StartAsync();
-        var (follower, copy) = (t.Follow("gus"), new Copy(t.Engine.Schema));
+        var (follower, copy) = (t.Follow("gus"), t.NewCopy());
         Apply(copy, follower.Next());
         Assert.IsTrue(copy.Read().Find(Id("a1")) is not null && copy.Read().Find(Id("b1")) is null);
         await t.Do(null, s => s.Put(Id("guard"), Core.Nodes, Id("B")));
@@ -58,7 +58,7 @@ public sealed class FollowerTests
     public async Task The_copy_of_a_disabled_account_empties()
     {
         var t = await StartAsync();
-        var (follower, copy) = (t.Follow("olga"), new Copy(t.Engine.Schema));
+        var (follower, copy) = (t.Follow("olga"), t.NewCopy());
         Apply(copy, follower.Next());
         await t.Do("ada", s => s.Set(Id("olga"), Core.Enabled, false));
         Apply(copy, follower.Next());
@@ -152,7 +152,7 @@ public sealed class FollowerTests
     public async Task A_follower_that_is_far_behind_still_gets_the_exact_difference_and_is_told_that_it_has_missed_signals()
     {
         var t = await StartAsync(logLength: 3);
-        var (follower, copy) = (t.Follow("olga"), new Copy(t.Engine.Schema));
+        var (follower, copy) = (t.Follow("olga"), t.NewCopy());
         Apply(copy, follower.Next());
         await t.Do(null, s => s.Send(Id("ra"), Restarted, v => v.Set(At, t.Time.Now)));
         for (var i = 0; i < 5; i++)
@@ -181,7 +181,7 @@ public sealed class FollowerTests
     {
         var t = await StartAsync();
         await t.Do(null, s => s.Put(Id("ga"), Channels, Id("b1")));
-        var copy = Apply(new Copy(t.Engine.Schema), t.Follow("tom").Next());
+        var copy = Apply(t.NewCopy(), t.Follow("tom").Next());
         var (mine, view) = (copy.Read(), t.Read("tom"));
         Assert.AreEqual(view.Get(Id("ga")).Get(Core.Name), mine.Get(Id("ga")).Get(Core.Name));
         Assert.AreEqual("a2 a1 b1", Names(mine.Get(Id("ga")).Get(Channels)));

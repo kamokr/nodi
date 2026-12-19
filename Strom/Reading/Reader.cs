@@ -9,7 +9,8 @@ public abstract class Reader
 {
     internal Reader(Schema schema) => Schema = schema;
 
-    internal Schema Schema { get; }
+    /// <summary>What the loaded modules declare. For a client's copy, it comes from the description that the server sent.</summary>
+    public Schema Schema { get; }
 
     /// <summary>Of the world that is read.</summary>
     internal abstract Existence Existence { get; }
@@ -124,7 +125,7 @@ public abstract class Reader
         if (node.Members.Find(property.Name) is not { } declared)
             return null;
         Note(Cell.Fact(node.Id, declared.Name, key));
-        return Holds(node.Id, declared.Read!) ? Shown(declared, key, World.Find(node.Id)?[declared.Name, key]) : null;
+        return Holds(node.Id, declared.Read!) && Shown(declared, key, World.Find(node.Id)?[declared.Name, key]) is { } shown && Reads(property, declared, shown) ? shown : null;
     }
 
     internal IEnumerable<KeyValuePair<Key, Held>> ElementsOf(Node node, Property property)
@@ -136,13 +137,16 @@ public abstract class Reader
             yield break;
         foreach (var (key, held) in (World.Find(node.Id) ?? NodeFacts.None).Elements(declared.Name))
         {
-            if (Shown(declared, key, held) is { } shown)
+            if (Shown(declared, key, held) is { } shown && Reads(property, declared, shown))
                 yield return new(key, shown);
         }
     }
 
+    /// <summary>Whether the declaration that is read with can hold what the loaded one shows. An application may have another declaration than the server.</summary>
+    private static bool Reads(Property property, Property declared, Held shown) => ReferenceEquals(property, declared) || (property.IsLike(declared) && property.CanHold(shown));
+
     /// <summary>What a cell shows to a reader that may read it: nothing that its type cannot hold, no reference to what is not there for the reader, and of a secret, accounts learn only that it is set.</summary>
-    internal Held? Shown(Property declared, Key key, Held? held)
+    internal virtual Held? Shown(Property declared, Key key, Held? held)
         => held is null or { IsNothing: true } || !declared.CanHold(held) || (declared is IReference reference && !IsThere(reference, key.IsNone ? held.Target : key.Node)) ? null
             : held.IsSecret && Access is not null ? Held.Withheld
             : held;

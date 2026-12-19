@@ -1,7 +1,7 @@
 namespace Strom;
 
 /// <summary>A client's copy of its account's view, which changes only through the messages that it applies. It is read like a world on the server.</summary>
-/// <param name="schema">Made from the same declarations as the server's.</param>
+/// <param name="schema">The server's, or one that is built from its description.</param>
 public sealed class Copy(Schema schema)
 {
     private volatile World _world = World.Empty;
@@ -30,7 +30,7 @@ public sealed class Copy(Schema schema)
     {
         internal override Existence Existence { get; } = new(schema, world);
         internal override bool Contains(Uuid id) => MembersOf(id) is not null;
-        internal override bool IsThere(IReference reference, Uuid target) => true;
+        internal override Held? Shown(Property declared, Key key, Held? held) => held;
         internal override IReadOnlyCollection<Permission> MayOn(Node node) => [.. World.Find(node.Id)!.Elements(EveryNode.May).Keys.Select(p => Schema.FindPermission(p.Text!)).OfType<Permission>()];
     }
 }

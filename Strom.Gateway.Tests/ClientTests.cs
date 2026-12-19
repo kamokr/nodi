@@ -13,7 +13,7 @@ public sealed class ClientTests
     {
         var test = await TestServer.StartAsync();
         await using var host = await GatewayHost.StartAsync(test.Engine);
-        var server = host.Server(test.Engine) with { Time = test.Time, PingInterval = TimeSpan.FromDays(365) };
+        var server = host.Server() with { Time = test.Time, PingInterval = TimeSpan.FromDays(365) };
         var signedIn = await StromClient.SignInAsync(server, "olga", Passphrase);
         Assert.AreEqual(test.Time.Now + TimeSpan.FromHours(8), signedIn.Expires);
         test.Time.Now += TimeSpan.FromHours(2);
@@ -47,7 +47,7 @@ public sealed class ClientTests
         var test = await TestServer.StartAsync();
         await test.Do(null, s => AddAccount(s, "A", "mover", "mia", ["A"], Cctv.Ptz.Name));
         await using var host = await GatewayHost.StartAsync(test.Engine);
-        await using var ada = await StromClient.ConnectAsync(host.Server(test.Engine), await test.Token("ada"));
+        await using var ada = await StromClient.ConnectAsync(host.Server(), await test.Token("ada"));
         await using var raw = await RawClient.HelloAsync(host, await test.Token("ada"));
         await using var mover = await RawClient.HelloAsync(host, await test.Token("mia"));
         var signals = new ConcurrentQueue<SentSignal>();
@@ -63,6 +63,7 @@ public sealed class ClientTests
         var received = signals.Single();
         Assert.AreEqual((Id("ra"), Cctv.Restarted.Name, test.Time.Now), (received.Node, received.Signal.Name, received.Values.Get(Cctv.At)));
         Assert.HasCount(1, received.Values.Get(Cctv.Interrupted), "ada does not see b1");
+        Assert.AreEqual("a1", Names(received.Values.Targets(Cctv.Interrupted)), "as nodes of the copy");
 
         var message = (await raw.ReceiveAsync())!.Value;
         Assert.AreEqual(0, message.GetProperty("facts").GetArrayLength(), message.ToString());
@@ -81,7 +82,7 @@ public sealed class ClientTests
     {
         var test = await TestServer.StartAsync();
         await using var host = await GatewayHost.StartAsync(test.Engine);
-        await using var olga = await StromClient.ConnectAsync(host.Server(test.Engine), await test.Token("olga"));
+        await using var olga = await StromClient.ConnectAsync(host.Server(), await test.Token("olga"));
         var (signInAgain, lost) = (new TaskCompletionSource(), 0);
         olga.SignInAgain += (_, _) => signInAgain.TrySetResult();
         olga.Lost += (_, _) => Interlocked.Increment(ref lost);
@@ -101,7 +102,7 @@ public sealed class ClientTests
         var test = await TestServer.StartAsync();
         await using var host = await GatewayHost.StartAsync(test.Engine);
         await using var proxy = new Proxy(host.Port);
-        var server = host.Server(test.Engine, proxy.Port) with { PingInterval = TimeSpan.FromMilliseconds(100), PingTimeout = TimeSpan.FromMilliseconds(300) };
+        var server = host.Server(proxy.Port) with { PingInterval = TimeSpan.FromMilliseconds(100), PingTimeout = TimeSpan.FromMilliseconds(300) };
         await using var olga = await StromClient.ConnectAsync(server, await test.Token("olga"));
         var lost = new TaskCompletionSource<WebSocketCloseStatus?>(TaskCreationOptions.RunContinuationsAsynchronously);
         olga.Lost += (_, status) => lost.TrySetResult(status);
@@ -123,7 +124,7 @@ public sealed class ClientTests
         var test = await TestServer.StartAsync();
         await using var host = await GatewayHost.StartAsync(test.Engine);
         await using var proxy = new Proxy(host.Port);
-        var server = host.Server(test.Engine, proxy.Port) with { PingInterval = TimeSpan.FromMilliseconds(100), PingTimeout = TimeSpan.FromMilliseconds(300) };
+        var server = host.Server(proxy.Port) with { PingInterval = TimeSpan.FromMilliseconds(100), PingTimeout = TimeSpan.FromMilliseconds(300) };
         await using var olga = await StromClient.ConnectAsync(server, await test.Token("olga"));
         Assert.IsNotNull(olga.Copy.Find(Id("a1")));
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

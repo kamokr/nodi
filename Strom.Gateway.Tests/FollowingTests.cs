@@ -25,7 +25,7 @@ public sealed class FollowingTests
         var test = await TestServer.StartAsync();
         await using var host = await GatewayHost.StartAsync(test.Engine);
         await using var proxy = new Proxy(host.Port, slow: true);
-        var (random, server) = (new Random(seed), host.Server(test.Engine, proxy.Port));
+        var (random, server) = (new Random(seed), host.Server(proxy.Port));
         var views = new ConcurrentDictionary<(long, string), Reader>();
         void Keep()
         {
@@ -91,7 +91,7 @@ public sealed class FollowingTests
         var test = await TestServer.StartAsync();
         await using var host = await GatewayHost.StartAsync(test.Engine);
         await using var proxy = new Proxy(host.Port, slow: true);
-        var (random, server) = (new Random(seed), host.Server(test.Engine, proxy.Port));
+        var (random, server) = (new Random(seed), host.Server(proxy.Port));
         await using var boss = await StromClient.ConnectAsync(server, (await test.SignInAsync("boss")).Token);
         var (answers, unchanged, value) = (0, 0, 0);
         for (var round = 0; round < 60; round++)

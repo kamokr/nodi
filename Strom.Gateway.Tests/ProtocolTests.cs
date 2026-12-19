@@ -293,6 +293,7 @@ public sealed class ProtocolTests
             ($$$"""{"id": 1, "op": "invoke", "node": "{{{ra}}}", "action": "Cctv.Identify", "argument": {}}""", "malformed Strom.Malformed"),
             ($$$"""{"id": 1, "op": "search", "type": "Cctv.Recorder"}""", "malformed Strom.Malformed"),   // no longer an op: a client searches its copy
             ($$$"""{"id": 1, "op": "writes", "writes": []}""", "malformed Strom.Malformed"),
+            ($$$"""{"id": 1, "op": "describe", "extra": 1}""", "malformed Strom.Malformed"),
             ($$$"""{"id": 1, "op": "write", "op": "write", "writes": []}""", "malformed Strom.Malformed"),
             // fields of the wrong form, and fields that do not go together
             ($$$"""{"id": 1, "op": "invoke", "node": "{{{ra}}}", "action": "Cctv.Identify", "arguments": []}""", "malformed Strom.Malformed"),

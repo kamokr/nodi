@@ -127,7 +127,7 @@ public sealed class ValueTests
         Assert.AreEqual(Mode.Day, again.Read().Get(Id("x")).Get(Light));
         Assert.AreEqual(Mode.Night, again.Read().Get(Id("y")).Get(Light));
         Assert.AreEqual("y", Names(again.Read().Where(Light, Mode.Night)));
-        var copy = new Copy(again.Engine.Schema);
+        var copy = again.NewCopy();
         copy.Apply(again.Follow("olga").Next()!);
         Assert.IsFalse(copy.Read().Get(Id("x")).Has(Light));
     }

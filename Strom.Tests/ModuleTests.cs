@@ -1,7 +1,58 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using static Strom.Tests.Cctv;
 using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
+
+// types that .NET does not serialize as W7 specifies, or whose values can change
+
+[Flags] internal enum Days { None = 0, Monday = 1, Tuesday = 2 }
+internal sealed record OfDays(Days On);
+internal sealed record OfMaybes(ImmutableArray<int?> Numbers);
+internal sealed record OfSecret(Secret Pin);
+internal sealed record OfObject(object Any);
+[JsonConverter(typeof(AsText))] internal sealed record Converted(int X);
+internal sealed record OfConverted([property: JsonConverter(typeof(AsNumber))] string X);
+internal sealed record OfNumberAsText([property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] int X);
+[JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] internal sealed record NumbersAsText(int X);
+[JsonDerivedType(typeof(OfTwoTypes), "this")] internal record OfTwoTypes(int X);
+internal sealed record LeftOutIfNull([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? X);
+internal sealed record InAnotherOrder([property: JsonPropertyOrder(1)] int X, int Y);
+internal sealed record TwiceOneName([property: JsonPropertyName("x")] int A, [property: JsonPropertyName("x")] int B);
+internal sealed record WithSetter(int X) { public int Y { get; set; } }
+internal sealed record WithPrivateSetter(int X) { public int Y { get; private set; } }
+internal sealed record WithField(int X) { public int Y = 1; }
+internal sealed record WithIgnoredSetter(int X) { [JsonIgnore] public int Y { get; set; } }
+internal sealed record WithInternalSetter(int X) { [JsonInclude] internal int Y { get; set; } }
+internal sealed record WithInternalObject(int X) { [JsonInclude] internal object? Y { get; init; } }
+internal record struct Writable(int X);
+internal sealed class NoRecord { public int X { get; init; } }
+internal readonly struct NoRecordEither { public int X { get; init; } }
+internal sealed record OfThrowing([property: Throwing] int X);
+
+/// <summary>.NET runs what a module's attributes contain, which may throw anything.</summary>
+internal sealed class ThrowingAttribute : JsonConverterAttribute { public override JsonConverter CreateConverter(Type type) => throw new FormatException(); }
+
+internal sealed class AsText : JsonConverter<Converted>
+{
+    public override Converted Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) => new(int.Parse(reader.GetString()!));
+    public override void Write(Utf8JsonWriter writer, Converted value, JsonSerializerOptions options) => writer.WriteStringValue($"{value.X}");
+}
+
+internal sealed class AsNumber : JsonConverter<string>
+{
+    public override string Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) => $"{reader.GetInt32()}";
+    public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) => writer.WriteNumberValue(int.Parse(value));
+}
+
+// types that it does
+
+internal readonly record struct Position(double X, double Y);
+internal sealed record Span<T>(T From, T To);
+internal sealed record WithInternal(int X) { [JsonInclude] internal int Y { get; init; } public const int Most = 9; }
+internal sealed record OfMany(Position? At, Span<DateOnly> Days, ImmutableArray<ImmutableArray<Kind>> Kinds, ImmutableArray<Uuid>? Ids, OfMany? Other, Area Area);
 
 /// <summary>What modules declare, and which of them fit (M1 to M3).</summary>
 [TestClass]
@@ -49,9 +100,17 @@ public sealed class ModuleTests
             (With("M.T", [new Ref("M.R") { Essential = true }]), "what is essential says which types it can refer to"),
             (With("M.T", [new Property<object>("M.A")]), "Object is not a type of value"),
             (With("M.T", [new Property<string>("M.A") { Min = "a" }]), "Min and Max are for numbers"),
+            (With("M.T", [new Property<bool>("M.A") { Max = true }]), "Min and Max are for numbers"),
+            (With("M.T", [new Property<Uuid>("M.A") { Min = Core.RootId }]), "Min and Max are for numbers"),
+            (With("M.T", [new Property<Secret>("M.Pin") { Min = new("1234") }]), "Min and Max are for numbers"),   // clients would receive it
             (With("M.T", [new Property<int>("M.A") { MaxLength = 3 }]), "MaxLength is for strings"),
             (With("M.T", [new Property<int>("M.A") { Pattern = "[0-9]" }]), "Pattern is for strings"),
             (With("M.T", [new Property<string>("M.A") { Pattern = "(" }]), "( is not a valid pattern"),
+            (With("M.T", [new Property<double>("M.A") { Min = double.NegativeInfinity }]), "Min cannot be serialized as a value"),
+            (With("M.T", [new Property<float>("M.A") { Max = float.PositiveInfinity }]), "Max cannot be serialized as a value"),
+            (With("M.T", [new Map<double>("M.A") { Choices = [1, double.NaN] }]), "Choices cannot be serialized as a value"),
+            (With("M.T", [new Property<string>("M.A") { Choices = ["a", null!] }]), "Choices cannot be serialized as a value"),
+            (With("M.T", [new Property<Secret>("M.Pin") { Choices = [new("1234")] }]), "Choices are not for secrets, because clients receive them"),
             (With("M.T", extension: new Extension(Core.Ambit) { Read = P, Manage = P, Properties = [new Property<int>("M.A") { Required = true }] }), "is required, but has no initial value"),
         })
             StringAssert.Contains(Problems(module), problem, Problems(module));
@@ -62,6 +121,31 @@ public sealed class ModuleTests
         var level = new Property<int>("M.Level");
         var act = new NodeAction("M.Act", P) { When = [level.Is(1)] };
         StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [new NodeType("M.T") { Under = () => [Core.Ambit], Manage = P, Actions = [act] }] }), "depends on M.Level, which M.T does not have");
+        var pin = new Property<Secret>("M.Pin");
+        var open = new NodeAction("M.Open", P) { When = [pin.Is(new Secret("1234"))] };
+        StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [new NodeType("M.T") { Under = () => [Core.Ambit], Manage = P, Properties = [pin], Actions = [open] }] }), "M.Open: depends on M.Pin, which holds secrets");
+    }
+
+    [TestMethod]
+    public void Properties_hold_only_values_that_are_serialized_as_W7_specifies_and_never_change()
+    {
+        foreach (var property in new Property[]
+        {
+            new Property<int[]>("M.A"), new Property<int?>("M.A"), new Property<DateTime>("M.A"), new Property<Guid>("M.A"), new Property<char>("M.A"), new Property<NoRecord>("M.A"), new Property<NoRecordEither>("M.A"),
+            new Property<ImmutableArray<int?>>("M.A"), new Property<ImmutableArray<Secret>>("M.A"), new Property<ImmutableArray<object>>("M.A"), new Property<OfMaybes>("M.A"), new Property<OfSecret>("M.A"), new Property<OfObject>("M.A"),
+            new Property<Days>("M.A"), new Property<OfDays>("M.A"), new Property<Converted>("M.A"), new Property<OfConverted>("M.A"), new Property<OfNumberAsText>("M.A"), new Property<NumbersAsText>("M.A"),
+            new Property<OfTwoTypes>("M.A"), new Property<LeftOutIfNull>("M.A"), new Property<InAnotherOrder>("M.A"), new Property<TwiceOneName>("M.A"), new Property<OfThrowing>("M.A"),
+            new Property<WithSetter>("M.A"), new Property<WithPrivateSetter>("M.A"), new Property<WithField>("M.A"), new Property<WithIgnoredSetter>("M.A"), new Property<WithInternalSetter>("M.A"), new Property<WithInternalObject>("M.A"), new Property<Writable>("M.A"),
+            new Map<Days>("M.A"), new Refs<Days>("M.A"),
+        })
+            StringAssert.EndsWith(Problems(With("M.T", [property])), "is not a type of value", $"{property.ValueType}");
+
+        foreach (var property in new Property[]
+        {
+            new Property<Kind>("M.A"), new Property<Address>("M.A"), new Property<Tree>("M.A"), new Property<Area>("M.A"), new Property<Position>("M.A"), new Property<Span<int>>("M.A"), new Property<WithInternal>("M.A"),
+            new Property<OfMany>("M.A"), new Property<ImmutableArray<ImmutableArray<string>>>("M.A"), new Property<Secret>("M.A"), new Map<Secret>("M.A"), new Refs<TimeSpan>("M.A"),
+        })
+            Assert.AreEqual("", Problems(With("M.T", [property])), $"{property.ValueType}");
     }
 
     [TestMethod]

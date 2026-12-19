@@ -1,9 +1,12 @@
+using System.Reflection;
+using System.Text.Json;
+
 namespace Strom;
 
 /// <summary>A module that does not fit, and why (M3).</summary>
 public sealed record NotLoaded(Module Module, IReadOnlyList<string> Problems);
 
-/// <summary>What the loaded modules declare. A server has one, and so has a client that reads its copy with the same declarations.</summary>
+/// <summary>What the loaded modules declare. A server has one, and so has a client, which builds it from the server's description.</summary>
 public sealed class Schema
 {
     private readonly Dictionary<string, Members> _types = [];      // by the name, as the fact Strom.Type holds it
@@ -11,10 +14,11 @@ public sealed class Schema
     private readonly Dictionary<string, Permission> _permissions;
     private readonly Dictionary<string, NodeAction> _actions = [];
     private readonly Dictionary<string, Signal> _signals = [];
+    private string? _json;
 
-    private Schema(IReadOnlyList<Module> modules, IReadOnlyList<NotLoaded> notLoaded)
+    private Schema(IReadOnlyList<Module> modules, IReadOnlyList<NotLoaded> notLoaded, string? json = null)
     {
-        (Modules, NotLoaded) = (modules, notLoaded);
+        (Modules, NotLoaded, _json) = (modules, notLoaded, json);
         foreach (var type in modules.SelectMany(m => m.Types))
         {
             var members = new Members(type, [.. modules.SelectMany(m => m.Extensions).Where(e => e.Of == type)]);
@@ -50,6 +54,24 @@ public sealed class Schema
             fit.RemoveAt(at);
         }
         return new Schema(fit, notLoaded);
+    }
+
+    /// <summary>The description of what the loaded modules declare, from which clients without these declarations learn it (T1). It holds no initial values and no functions.</summary>
+    public string ToJson() => _json ??= Description.Of(this);
+
+    /// <summary>The schema that a description describes, for reading a copy (T2). Its types include what extensions add to them. It has no initial values and no functions of rules, and does not say which actions act as the server.</summary>
+    /// <param name="description">What <see cref="ToJson"/> returned on the server.</param>
+    /// <exception cref="ArgumentException">It is not a description.</exception>
+    public static Schema FromJson(string description)
+    {
+        try
+        {
+            return new(Described.Read(description), [], description);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or ArgumentException or TargetInvocationException)
+        {
+            throw new ArgumentException("This is not the description of a server's modules.", nameof(description), e);
+        }
     }
 
     // ---- by name: clients send and receive names as text ----

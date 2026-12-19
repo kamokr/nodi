@@ -17,10 +17,11 @@ internal static class ModuleCheck
         return null;
     }
 
+    /// <remarks>Declarations are compared by reference here: another one with the name of a loaded one is not that one.</remarks>
     private sealed class OfModule(Module module, IReadOnlyList<Module> modules, Dictionary<string, object> names, Func<NodeAction, bool> isHandled)
     {
-        private readonly HashSet<NodeType> _types = [.. modules.SelectMany(m => m.Types)];
-        private readonly HashSet<Permission> _permissions = [.. modules.SelectMany(m => m.Permissions), Permission.Anyone, Permission.Nobody, Permission.Self];
+        private readonly HashSet<object> _types = new(modules.SelectMany(m => m.Types), ReferenceEqualityComparer.Instance);
+        private readonly HashSet<object> _permissions = new([.. modules.SelectMany(m => m.Permissions), Permission.Anyone, Permission.Nobody, Permission.Self], ReferenceEqualityComparer.Instance);
 
         public List<string> Problems { get; } = [];
 
@@ -33,7 +34,7 @@ internal static class ModuleCheck
             {
                 Own(permission.Name);
                 Once(permission.Name, permission);
-                Problems.AddRange(permission.Implies.Where(i => !module.Permissions.Contains(i)).Select(i => $"{permission}: implies {i}, which is not one of {module}"));
+                Problems.AddRange(permission.Implies.Where(i => !module.Permissions.Contains(i, ReferenceEqualityComparer.Instance)).Select(i => $"{permission}: implies {i}, which is not one of {module}"));
             }
             foreach (var type in module.Types)
             {
@@ -80,6 +81,7 @@ internal static class ModuleCheck
                 Check(action.Arguments);
                 Check(action.Results);
                 Problems.AddRange(action.When.Where(c => PropertiesOf(type).All(p => p.Name != c.Property.Name)).Select(c => $"{action}: depends on {c.Property}, which {type} does not have"));
+                Problems.AddRange(action.When.Where(c => c.Property.ValueType == typeof(Secret)).Select(c => $"{action}: depends on {c.Property}, which holds secrets, and clients receive the values that it requires"));
                 if (!isHandled(action))
                     Problems.Add($"{action}: has no handler");
             }
@@ -127,7 +129,7 @@ internal static class ModuleCheck
         private void Shared(string name, object meaning)
         {
             Valid(name);
-            if (!names.TryAdd(name, meaning) && !names[name].Equals(meaning))
+            if (!names.TryAdd(name, meaning) && !ReferenceEquals(names[name], meaning))
                 Problems.Add($"{name}: the name is used twice, for different things");
             if (!modules.Any(m => m.Name != name && Names.IsOf(name, m.Name)))
                 Problems.Add($"{name}: its module is not loaded");
