@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
-using Microsoft.Data.Sqlite;
 using static Strom.Tests.Committer;
 using static Strom.Tests.Folder;
 
@@ -43,7 +42,7 @@ public sealed class CrashTests
             }
             whileCommitting += numbers.Count > 0 ? 1 : 0;
 
-            await using (var store = await OpenAfterKillAsync(path, key))
+            await using (var store = await SqliteStore.OpenAsync(path, [key]))
             {
                 List<Fact> facts = [];
                 kept = await store.LoadAsync(facts.Add, CancellationToken.None);
@@ -62,27 +61,6 @@ public sealed class CrashTests
             Assert.AreEqual(0L, Scalar(db, "SELECT count(*) FROM Changes WHERE After = '-1'"), "none that was refused is there");
         }
         return whileCommitting;
-    }
-
-    /// <summary>Opens the store once Windows has released the killed server's files, which can be shortly after its process has exited: until then, the lock file is in use, or SQLite cannot truncate the <c>-shm</c> file.</summary>
-    private static async Task<SqliteStore> OpenAfterKillAsync(string path, byte[] key)
-    {
-        const int CannotTruncate = 1546;   // SQLITE_IOERR_TRUNCATE
-        for (var waiting = Stopwatch.StartNew(); ;)
-        {
-            try
-            {
-                return await SqliteStore.OpenAsync(path, [key]);
-            }
-            catch (Exception e) when (e is IOException or SqliteException { SqliteExtendedErrorCode: CannotTruncate } && waiting.Elapsed < TimeSpan.FromSeconds(10))
-            {
-                await Task.Delay(20);
-            }
-            catch (SqliteException e)
-            {
-                throw new InvalidOperationException($"The store does not open after a kill: SQLite's extended error code is {e.SqliteExtendedErrorCode}.", e);
-            }
-        }
     }
 
     /// <summary>Runs a server and kills it some time later, counted from its launch or, however long it takes to start, from when it has started.</summary>

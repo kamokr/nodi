@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO.MemoryMappedFiles;
 using Microsoft.Data.Sqlite;
 using static Strom.Tests.FileServer;
 using static Strom.Tests.Folder;
@@ -16,11 +18,38 @@ public sealed class FileTests
         var (path, keys) = (folder.File("strom.db"), new[] { NewKey() });
         await using (var first = await StartAsync(path, keys, fill: true))
         {
+            var waiting = Stopwatch.StartNew();
             await Assert.ThrowsAsync<IOException>(() => SqliteStore.OpenAsync(path, keys));
+            Assert.IsGreaterThanOrEqualTo(SqliteStore.Patience, waiting.Elapsed, "it waits for the first to release the file");
             await first.Engine.DoAsync(s => s.Set(Id("rb"), Cctv.Port, 8001));   // and the first continues
         }
         await using var next = await StartAsync(path, keys);   // once the first has released the file
         Assert.AreEqual(8001, next.Engine.Read().Get(Id("rb")).Get(Cctv.Port));
+    }
+
+    [TestMethod]
+    [DataRow(".lock", DisplayName = "the lock file is open")]
+    [DataRow("-shm", DisplayName = "the -shm file is mapped")]
+    public async Task A_server_starts_once_another_process_has_released_the_file(string suffix)
+    {
+        using var folder = new Folder();
+        var (path, keys) = (folder.File("strom.db"), new[] { NewKey() });
+        await using (await StartAsync(path, keys, fill: true))
+        {
+        }
+        var held = new FileStream(path + suffix, FileMode.OpenOrCreate, FileAccess.ReadWrite, suffix == ".lock" ? FileShare.None : FileShare.ReadWrite | FileShare.Delete);
+        var mapped = suffix == "-shm" ? MemoryMappedFile.CreateFromFile(held, null, 32 * 1024, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, leaveOpen: true) : null;
+        var view = mapped?.CreateViewAccessor();
+
+        var starting = StartAsync(path, keys);
+        await Task.Delay(300);
+        if (suffix == ".lock" || OperatingSystem.IsWindows())   // elsewhere, a mapped file can be truncated
+            Assert.IsFalse(starting.IsCompleted, "it waits");
+        view?.Dispose();
+        mapped?.Dispose();
+        held.Dispose();
+        await using var server = await starting;
+        Assert.AreEqual("Site A", server.Engine.Read().Get(Id("A")).Get(Core.Name));
     }
 
     [TestMethod]

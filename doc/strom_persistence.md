@@ -16,7 +16,7 @@ As in the core, the numbered statements (P1, P2, ...) are the laws, and the text
 
 ## The file
 
-**P1.** A server stores everything in **one SQLite database**, a file that only that server uses: a second server that opens the file does not start. The file contains the facts, the record of each commit, and the store's own values, and only the store writes to it.
+**P1.** A server stores everything in **one SQLite database**, a file that only that server uses: a second server that opens the file does not start while the first one runs. A server that starts waits up to 10 seconds for another process to release the file, because the operating system can release the files of a killed server shortly after its process has ended. The file contains the facts, the record of each commit, and the store's own values, and only the store writes to it.
 
 **P2.** The file's **layout** has a version. The store creates the file if it does not exist, upgrades an older layout to its own at startup, step by step and each step in one transaction, and refuses a newer layout, so that the server does not start. Facts need no such step (F3, W8): only the store's own tables change.
 
@@ -141,8 +141,9 @@ The store is tested against the laws, like the kernel, in `Strom.Sqlite.Tests`:
 | A file is created, a file with a newer layout is opened, and, once older layouts exist, a file of each. | The new file has the current layout, the newer one is refused, and the older ones are upgraded, with their facts unchanged (P2) |
 | A backup is made while commits continue, and restored. | It contains exactly the commits up to one number, each complete, no free pages, and no token key (P8) |
 | Nodes are deleted, the write-ahead log is checkpointed, and the file is searched byte by byte. | Removed data are in no page other than those of records (P7) |
-| A second server opens the file. | It does not start (P1) |
-| The example world and the larger one are stored, and the server starts. | Startup and a commit take at most three times what this document states, and a fact and a change in the log take up space within 15 % of what it states |
+| A second server opens the file. | It does not start, and fails after 10 seconds (P1) |
+| A server starts while another process still has the lock file open or the `-shm` file mapped, and releases it within 10 seconds. | It starts, with every stored commit (P1, P3) |
+| The example world and the larger one are stored, and the server starts. | Startup and a commit take at most three times what this document states, and a fact and a change in the log take up space within 15 % of what it states. |
 | Statements are removed from the store's code, one at a time (mutation testing). | At least one test fails for each, except for statements that guard against conditions that no test here can produce |
 
 Of 83 statements removed from the store's code or changed, one at a time, all but eight made at least one test fail. Three had no observable effect, and have been removed from the store. Five guard against conditions that no test here can produce: another build of SQLite, whose default may not be `synchronous = FULL`; a power failure just after `BackupAsync` returns, which is why it flushes the copy to disk; and keys left in memory until the garbage collector frees them. Sign-in's document counts the statements that it added to the store for the token key.
@@ -156,6 +157,7 @@ All of these decisions are confirmed. Those that keep a decision of Strom 4 say 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
 | **SQLite, one file for each server,** as in Strom 4. | No database server to install, run or update. A transaction is on disk when it ends, readers do not wait for the writer, and a backup is a file. | One writer at a time, which the commit lock enforces anyway. A server on several machines would need another `IStore`, which the core allows. |
+| **A server that starts waits up to 10 seconds for the file.** | A server that is restarted immediately after a crash starts, rather than failing because of files that the operating system has not yet released. | A second server started by mistake fails after 10 seconds instead of at once. Changing the time takes only a constant. |
 | **A row for each cell.** Strom 4 stores a node's properties as one JSON document. | A commit writes the cells it changes and nothing more, whatever the size of the node, and facts are stored in the same form in which they are sent (W11). | About 50 bytes per fact, and a node takes many rows. |
 | **`synchronous = FULL`,** as in Strom 4. | What a client was told is stored is on disk (S3). With `NORMAL`, a power failure can roll back the last commits, which clients have already seen. | 2 to 3 ms more per commit, under the commit lock, which is most of what a commit costs. Switching to `NORMAL` would take only a setting. |
 | **The record of a commit is in two tables,** with an index on time and one on nodes. | The log is searched by time, account and node, as in Strom 4, and a record is as long as its commit. | Each change is written twice, as a fact and in the log, and each index adds a little to the cost of every commit. |

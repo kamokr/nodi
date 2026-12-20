@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -24,6 +25,9 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
     ];
 
     private const string TokensName = "Tokens";
+
+    /// <summary>P1: how long a server that starts waits for another process to release the file.</summary>
+    internal static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
     private readonly string _path;
     private readonly FileStream _taken;
@@ -57,11 +61,34 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
     /// <summary>For tests: a disk that may fail before each step of a transaction, including the end, and once after the end. It is told which step comes.</summary>
     internal Action<bool>? Disk { get; set; }
 
-    /// <summary>Takes exclusive use of the file (P1), creates it or upgrades its layout (P2), checks the keys (P6), and generates a token key if one does not already exist (Sign-in's L4).</summary>
+    /// <summary>Takes exclusive use of the file, for which it waits up to 10 seconds (P1), creates it or upgrades its layout (P2), checks the keys (P6), and generates a token key if one does not already exist (Sign-in's L4).</summary>
     /// <param name="keys">The server's 256-bit keys, newest first.</param>
     /// <param name="forgetLost">Replace with nothing what a key that is not among <paramref name="keys"/> sealed, rather than fail to start.</param>
     /// <param name="endSessions">Generate a new token key, so that no token issued before is valid.</param>
-    public static Task<SqliteStore> OpenAsync(string path, IReadOnlyList<byte[]> keys, bool forgetLost = false, bool endSessions = false) => Now(() =>
+    public static async Task<SqliteStore> OpenAsync(string path, IReadOnlyList<byte[]> keys, bool forgetLost = false, bool endSessions = false)
+    {
+        for (var waiting = Stopwatch.StartNew(); ;)
+        {
+            try
+            {
+                return Open(path, keys, forgetLost, endSessions);
+            }
+            catch (Exception e) when (IsInUse(e) && waiting.Elapsed < Patience)
+            {
+                await Task.Delay(50).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>Whether another process has the lock file open, or has the <c>-shm</c> file mapped, which Windows then does not let SQLite truncate.</summary>
+    private static bool IsInUse(Exception e)
+    {
+        const int CannotTruncate = 1546;   // SQLITE_IOERR_TRUNCATE
+        const int SharingViolation = unchecked((int)0x80070020), WouldBlockOnLinux = 11, WouldBlockOnMac = 35;
+        return e is SqliteException { SqliteExtendedErrorCode: CannotTruncate } or IOException { HResult: SharingViolation or WouldBlockOnLinux or WouldBlockOnMac };
+    }
+
+    private static SqliteStore Open(string path, IReadOnlyList<byte[]> keys, bool forgetLost, bool endSessions)
     {
         var sealing = new Sealing(keys);
         FileStream? taken = null;
@@ -83,7 +110,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
             sealing.Dispose();
             throw;
         }
-    });
+    }
 
     /// <summary>P3: every fact as it was last stored, unsealed where it is sealed (P5).</summary>
     public Task<long> LoadAsync(Action<Fact> found, CancellationToken cancelled) => Now(() =>
