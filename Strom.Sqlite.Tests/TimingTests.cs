@@ -4,7 +4,7 @@ using static Strom.Tests.Folder;
 
 namespace Strom.Tests;
 
-/// <summary>The times and sizes that Persistence states, measured on an NVMe SSD under Windows 11. Each runs alone, because other tests would slow it down.</summary>
+/// <summary>The times and sizes that Persistence states, measured on an NVMe SSD under Windows 11. Each runs alone, because other tests would slow it down. With <c>STROM_SLOW_DISK</c> set, as on CI, the times are reported but not checked, because they depend on the disk; the sizes are always checked.</summary>
 [TestClass]
 public sealed class TimingTests
 {
@@ -53,8 +53,11 @@ public sealed class TimingTests
         }
         var (perFact, perChange) = Room(path);
         TestContext.WriteLine($"{recorders} recorders: a commit {perCommit:F2} ms (the document: {commit} ms), a start {started.TotalSeconds:F2} s (the document: {start} s), a fact {perFact:F0} bytes and a change {perChange:F0} (the document: 50 and 110)");
-        Assert.IsLessThan(commit * 3, perCommit);   // a disk takes longer to sync while other programs write to it, and tests run in Debug
-        Assert.IsLessThan(start * 3, started.TotalSeconds);
+        if (Environment.GetEnvironmentVariable("STROM_SLOW_DISK") is null)
+        {
+            Assert.IsLessThan(commit * 3, perCommit);   // a disk takes longer to sync while other programs write to it, and tests run in Debug
+            Assert.IsLessThan(start * 3, started.TotalSeconds);
+        }
         Assert.IsInRange(50 * 0.85, 50 * 1.15, perFact);   // about: within 15 percent
         Assert.IsInRange(110 * 0.85, 110 * 1.15, perChange);
     }
