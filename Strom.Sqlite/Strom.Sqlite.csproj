@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Strom.Sqlite.Tests" />
+    <InternalsVisibleTo Include="Strom.Hosting.Tests" />
   </ItemGroup>
 
 </Project>

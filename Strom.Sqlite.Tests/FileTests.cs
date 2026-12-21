@@ -83,9 +83,10 @@ public sealed class FileTests
             Scalar(db, "PRAGMA user_version = 2");
         }
         await Assert.ThrowsExactlyAsync<NotSupportedException>(() => SqliteStore.OpenAsync(path, keys));
-        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))   // the refused store has released the file
-        {
-        }
+        foreach (var file in new[] { path, path + ".lock" })   // the refused store has released both at once
+            using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+            }
 
         using (var db = Open(path))
             Scalar(db, "PRAGMA user_version = 1");
@@ -95,6 +96,20 @@ public sealed class FileTests
         File.WriteAllBytes(folder.File("empty.db"), []);   // an empty file counts as none
         await using var empty = await StartAsync(folder.File("empty.db"), keys);
         Assert.IsNotNull(empty.Engine.Read().Find(Core.RootId));
+    }
+
+    [TestMethod]
+    public async Task A_commit_is_refused_unless_its_number_is_greater_than_that_of_the_last_one_stored()
+    {
+        using var folder = new Folder();
+        await using var store = await SqliteStore.OpenAsync(folder.File("strom.db"), [NewKey()]);
+        await SaveAsync(5);
+        await SaveAsync(9);   // the commits between them stored nothing
+        foreach (var number in new[] { 9, 7, 5, 0 })
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => SaveAsync(number), $"{number}");
+        await SaveAsync(10);
+
+        Task SaveAsync(long number) => store.SaveAsync(new StoredCommit(number, DateTimeOffset.UnixEpoch, null, false, null, [new(Id("A"), Core.Name.Name, null, $"\"{number}\"")], [], [], new HashSet<string>()));
     }
 
     /// <returns>How SQLite would execute the query.</returns>

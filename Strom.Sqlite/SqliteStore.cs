@@ -36,13 +36,20 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
     private readonly List<Fact> _lost = [];
     private readonly SqliteCommand _last, _find, _put, _remove, _commit, _change, _check;
 
+    /// <summary>For the connection: a commit is finished before the store is closed (P3).</summary>
+    private readonly Lock _lock = new();
+    private bool _closed;
+
+    /// <summary>The number of the last commit that the server knows to be in the file: that of the last one when the store was opened, and then of each one that it has confirmed.</summary>
+    private long _confirmed;
+
     /// <summary>The newest key has its check value in the file (P6).</summary>
     private bool _checked;
 
     private SqliteStore(string path, FileStream taken, SqliteConnection db, Sealing sealing)
     {
         (_path, _taken, _db, _sealing) = (path, taken, db, sealing);
-        _last = Command(db, null, "UPDATE Store SET Value = $number WHERE Name = 'Last' AND Value < $number");
+        _last = Command(db, null, "UPDATE Store SET Value = $number WHERE Name = 'Last' AND Value = $confirmed");
         _find = Command(db, null, "SELECT Sealed IS NOT NULL, Json IS NOT NULL FROM Facts WHERE Node = $node AND Property = $property AND Key = $key");
         _put = Command(db, null, "INSERT INTO Facts VALUES ($node, $property, $key, $json, $sealed) ON CONFLICT DO UPDATE SET Json = excluded.Json, Sealed = excluded.Sealed");
         _remove = Command(db, null, "DELETE FROM Facts WHERE Node = $node AND Property = $property AND Key = $key");
@@ -101,6 +108,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
             var store = new SqliteStore(path, taken, db, sealing);
             store.BringUp();
             store.CheckKeys(forgetLost, endSessions);
+            store._confirmed = (long)Scalar(db, "SELECT Value FROM Store WHERE Name = 'Last'")!;
             return store;
         }
         catch
@@ -126,15 +134,19 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
                 found(Fact(node, property, key, json));
             }
         }
-        return (long)Scalar(_db, "SELECT Value FROM Store WHERE Name = 'Last'")!;
+        return _confirmed;
     });
 
     /// <summary>P3: in one transaction, the facts, the record (P4), and the number, which must be greater than that of the last commit stored.</summary>
+    /// <exception cref="RestartNeededException">The last commit in the file is one that the disk stored but reported as failed.</exception>
+    /// <exception cref="ObjectDisposedException">The store is closed.</exception>
     public Task SaveAsync(StoredCommit commit) => Now(() =>
     {
+        if (commit.Number <= _confirmed)
+            throw new InvalidOperationException($"Commit {commit.Number} does not come after commit {_confirmed}, the last one stored.");
         using var transaction = _db.BeginTransaction();
-        if (Execute(_last, transaction, commit.Number) == 0)
-            throw new InvalidOperationException($"Commit {commit.Number} does not come after the last one stored.");
+        if (Execute(_last, transaction, commit.Number, _confirmed) == 0)
+            throw new RestartNeededException();
         var told = commit.Before.ToDictionary(f => (f.Node, f.Property, f.Key ?? ""), f => f.Json);
         var sealedSome = false;
         foreach (var fact in commit.Written)
@@ -148,10 +160,21 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         transaction.Commit();
         _checked |= sealedSome;
         Disk?.Invoke(true);
+        _confirmed = commit.Number;
     });
 
     /// <summary>P8: a copy of the file as it was after one commit, made while commits continue, without free pages, and without the token key. It returns when the copy is on disk.</summary>
-    public Task BackupAsync(string path) => Now(() =>
+    public Task BackupAsync(string path)
+    {
+        lock (_lock)
+        {
+            if (_closed)
+                return Task.FromException(new ObjectDisposedException(nameof(SqliteStore)));
+        }
+        return Try(() => Backup(path));   // on a connection of its own, so that commits continue
+    }
+
+    private void Backup(string path)
     {
         using (var db = Connect(_path, SqliteOpenMode.ReadOnly))
             Run(db, null, "VACUUM INTO $path", path);
@@ -159,14 +182,21 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
             Run(db, null, "PRAGMA journal_mode = MEMORY; PRAGMA secure_delete = ON; DELETE FROM Store WHERE Name = 'Tokens'");
         using var copy = new FileStream(path, FileMode.Open, FileAccess.ReadWrite);
         copy.Flush(flushToDisk: true);   // SQLite does not sync what VACUUM INTO writes
-    });
+    }
 
-    /// <summary>Releases the file.</summary>
+    /// <summary>Finishes the commit that is being stored, and releases the file. Every later commit is refused (P3).</summary>
     public ValueTask DisposeAsync()
     {
-        _db.Dispose();
-        _sealing.Dispose();
-        _taken.Dispose();
+        lock (_lock)
+        {
+            if (!_closed)
+            {
+                _closed = true;
+                _db.Dispose();
+                _sealing.Dispose();
+                _taken.Dispose();
+            }
+        }
         return ValueTask.CompletedTask;
     }
 
@@ -345,8 +375,24 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
     [GeneratedRegex(@"\$\w+")]
     private static partial Regex Parameter();
 
+    /// <summary>Work on the store's own connection, unless the store is closed.</summary>
+    private Task<T> Now<T>(Func<T> work) => Try(() =>
+    {
+        lock (_lock)
+        {
+            ObjectDisposedException.ThrowIf(_closed, this);
+            return work();
+        }
+    });
+
+    private Task Now(Action work) => Now(() =>
+    {
+        work();
+        return true;
+    });
+
     /// <summary>Microsoft.Data.Sqlite does its work on the caller's thread; its exceptions are captured in the task.</summary>
-    private static Task<T> Now<T>(Func<T> work)
+    private static Task<T> Try<T>(Func<T> work)
     {
         try
         {
@@ -358,7 +404,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         }
     }
 
-    private static Task Now(Action work) => Now(() =>
+    private static Task Try(Action work) => Try(() =>
     {
         work();
         return true;

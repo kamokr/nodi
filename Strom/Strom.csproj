@@ -14,6 +14,7 @@
     <InternalsVisibleTo Include="Strom.Tests" />
     <InternalsVisibleTo Include="Strom.Sqlite.Tests" />
     <InternalsVisibleTo Include="Strom.Gateway.Tests" />
+    <InternalsVisibleTo Include="Strom.Hosting.Tests" />
   </ItemGroup>
 
 </Project>

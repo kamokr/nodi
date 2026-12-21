@@ -99,6 +99,7 @@ public sealed class CrashTests
 
         // the disk fails before a step of the transaction, including its end, or after the end: while a transaction ends, the disk may have it or not
         int[] failures = [0, 0, 0];   // it did not fail, the disk did not have it, the disk had it
+        var overtaken = 0;            // how often a commit that stores nothing took the number of one that the disk had
         for (var (round, count) = (0, 0); round < 150; round++, count++)
         {
             var (number, hadIt) = (0L, (bool?)null);
@@ -128,13 +129,18 @@ public sealed class CrashTests
                     continue;   // it did not fail
 
                 Assert.AreEqual(count, engine.Read().Get(Counters[0]).Get(Count), "for everyone, the commit has not happened");
+                var storingNothing = random.Next(3);
+                for (var i = 0; i < storingNothing; i++)   // such commits have numbers too, and the store is not told of them
+                    await engine.DoAsync(s => s.Send(Counters[0], Ticked));
                 if (hadIt == true)
                 {
+                    overtaken += storingNothing > 0 ? 1 : 0;
                     for (var i = 0; i < 2; i++)
-                        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => engine.DoAsync(s => Set(s, count + 1, count + 1, "next")), "the next commit gets the same number, and is refused, and so is every one after it");
+                        await Assert.ThrowsExactlyAsync<RestartNeededException>(() => engine.DoAsync(s => Set(s, count + 1, count + 1, "next")), "the next commit is refused, whatever its number, and so is every one after it");
                 }
                 else
                 {
+                    number += storingNothing;
                     Assert.AreEqual(number, await engine.DoAsync(s => Set(s, count + 1, count + 1, "next")), "it is stored as if nothing had happened");
                 }
             }
@@ -149,6 +155,40 @@ public sealed class CrashTests
             using var db = Open(path);
             Assert.AreEqual(number, Scalar(db, "SELECT max(Number) FROM Commits"), "with its record");
         }
-        Assert.IsTrue(failures.All(n => n > 20), string.Join(", ", failures));
+        Assert.IsTrue(failures.All(n => n > 20) && overtaken > 10, $"{string.Join(", ", failures)}, {overtaken}");
+    }
+
+    [TestMethod]
+    public async Task A_store_that_is_closed_finishes_the_commit_that_it_is_storing_and_refuses_every_later_one()
+    {
+        using var folder = new Folder();
+        var (path, keys) = (folder.File("strom.db"), new[] { RandomNumberGenerator.GetBytes(32) });
+        for (var (round, count) = (0, 0); round < 20; round++)
+        {
+            var store = await SqliteStore.OpenAsync(path, keys);
+            var engine = await new Server(store) { SignIn = TestServer.Quick }.Load(Committer.Module).StartAsync();
+            if (round == 0)
+                await engine.DoAsync(Create);
+            using var storing = new ManualResetEventSlim();
+            var steps = 0;
+            store.Disk = _ =>
+            {
+                if (++steps < 3)
+                    return;
+                storing.Set();
+                Thread.Sleep(1);   // so that the store is closed in the middle of the commit
+            };
+            var committing = Task.Run(() => engine.DoAsync(s => Set(s, count + 1, count + 1, "last")));
+            storing.Wait();
+            await Task.WhenAll(Task.Run(async () => await store.DisposeAsync()), Task.Run(async () => await store.DisposeAsync()));   // closing it twice does nothing more
+            var number = await committing;
+            count++;
+            await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => engine.DoAsync(s => Set(s, count + 1, count + 1, "later")));
+            await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => store.BackupAsync(folder.File("backup.db")));
+
+            using var db = Open(path);
+            Assert.AreEqual(number, Scalar(db, "SELECT max(Number) FROM Commits"), "exactly the commits whose callers were told so");
+            Assert.AreEqual(6L, Scalar(db, $"SELECT count(*) FROM Changes WHERE Number = {number}"), "each of them whole");
+        }
     }
 }

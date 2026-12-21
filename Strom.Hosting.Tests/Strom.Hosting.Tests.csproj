@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Run on its own, the assembly is the server that the tests stop in another process (Program.cs). -->
+    <GenerateProgramFile>false</GenerateProgramFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" Version="4.0.2" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Strom.Hosting\Strom.Hosting.csproj" />
+    <ProjectReference Include="..\Strom.Client\Strom.Client.csproj" />
+  </ItemGroup>
+
+  <!-- The clock that a test advances, as the kernel's tests have it, and the folder of the store's tests. -->
+  <ItemGroup>
+    <Compile Include="..\Strom.Tests\Cctv.cs" Link="Kernel\Cctv.cs" />
+    <Compile Include="..\Strom.Tests\MemoryStore.cs" Link="Kernel\MemoryStore.cs" />
+    <Compile Include="..\Strom.Tests\TestServer.cs" Link="Kernel\TestServer.cs" />
+    <Compile Include="..\Strom.Sqlite.Tests\Folder.cs" Link="Store\Folder.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+  </ItemGroup>
+
+</Project>

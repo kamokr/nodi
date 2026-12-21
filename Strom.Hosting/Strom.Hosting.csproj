@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Running a server (doc/strom_running.md): setting it up, starting and stopping it, its services and its backups. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Strom</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- For the exit code that a Windows service reports (H7). -->
+  <ItemGroup>
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Strom\Strom.csproj" />
+    <ProjectReference Include="..\Strom.Gateway\Strom.Gateway.csproj" />
+    <ProjectReference Include="..\Strom.Sqlite\Strom.Sqlite.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Strom.Hosting.Tests" />
+  </ItemGroup>
+
+</Project>

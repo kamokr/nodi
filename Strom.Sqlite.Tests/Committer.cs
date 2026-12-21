@@ -5,7 +5,8 @@ internal static class Committer
 {
     public static readonly Property<int> Count = new("K.Count") { Min = 0 };
     public static readonly Property<Secret> Hidden = new("K.Hidden");
-    public static readonly NodeType Counter = new("K.Counter") { Under = () => [Core.Root], Manage = Permission.Nobody, Properties = [Count, Hidden] };
+    public static readonly Signal Ticked = new("K.Ticked", Permission.Anyone);
+    public static readonly NodeType Counter = new("K.Counter") { Under = () => [Core.Root], Manage = Permission.Nobody, Properties = [Count, Hidden], Signals = [Ticked] };
     public static readonly Module Module = new("K") { Types = [Counter] };
 
     /// <summary>Each commit writes the same count to all of them, and a secret to the first one as well.</summary>

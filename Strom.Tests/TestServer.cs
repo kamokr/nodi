@@ -206,6 +206,13 @@ internal sealed class TestTime : TimeProvider
 
     public override DateTimeOffset GetUtcNow() => Now;
 
+    /// <summary>Whether something waits until exactly this time.</summary>
+    public bool HasTimerAt(DateTimeOffset time)
+    {
+        lock (_lock)
+            return _timers.Any(t => t.Due == time);
+    }
+
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var timer = new Timer(this, callback, state);
