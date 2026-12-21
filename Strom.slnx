@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/doc/">
+    <File Path="doc/strom_audit.md" />
     <File Path="doc/strom_core_reference.md" />
     <File Path="doc/strom_gateway.md" />
     <File Path="doc/strom_persistence.md" />

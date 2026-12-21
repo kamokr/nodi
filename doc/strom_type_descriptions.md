@@ -20,7 +20,7 @@ As in the core, the numbered statements (T1, T2, ...) are the laws, and the text
 
 **T1.** A server has one **description** of what its loaded modules declare, Strom's own module included. It is a JSON object, computed from the declarations alone. It is the same for every account, and it does not change while the server runs.
 
-**T2.** The description lists every permission that the modules declare, and every type with its properties, rules, actions and signals, including those that extensions add to it (M2). It leaves out what only the server uses: the functions of rules, initial values (F3), and whether an action acts as the server (C3).
+**T2.** The description lists every permission that the modules declare, and every type with its properties, rules, actions and signals, including those that extensions add to it (M2). It leaves out what only the server uses: the functions of rules, initial values (F3), whether an action acts as the server (C3), and whether its invocations are recorded in the audit log ([Audit](strom_audit.md), E2).
 
 **T3.** The description names every permission that applies, with the defaults filled in. For each property of a type, it names the permission that reads it and the one that writes it, even where the declaration leaves them to the type or to the extension. For each reference in a property of a type or in an argument, it names the permission that an account needs on a node in order to refer to it.
 
@@ -71,7 +71,7 @@ The `arguments` and `results` of an action and the `payload` of a signal are lis
 | `name`, `display_name` | Every property | Its name and its `DisplayName` |
 | `shape` | Every property | `property`, `map`, `ref` or `refs` |
 | `value_type` | A `Property<T>`, a `Map<T>` or a `Refs<T>` | The type of its values (T4). The shape of a `Refs<T>` is `refs`, like that of a `Refs`, and only the `Refs<T>` has a `value_type`. |
-| `read`, `write` | A property of a type | The permission that reads it, and the one that writes it (T3) |
+| `read`, `write` | A property of a type | The permission that reads it, and the one that writes it (T3). `Strom.Audit` reads it as well, unless its `read` is `Strom.Nobody` (V3). |
 | `needs` | A reference in a type or in an argument | The permission that the writer needs on the node it refers to (T3) |
 | `to` | A reference | The names of the types that it can refer to, if `To` is set. Otherwise it can refer to a node of any type. |
 | `essential` | A `Ref` of a type | `true`, if the node cannot exist without the node it refers to (N2). Such a reference is never empty, not even in a new node. |
@@ -169,7 +169,7 @@ Like any other request, `describe` is accepted only after `hello` (G3). Its answ
 ### What follows
 
 - **A generic client requests the description on every connection,** because the server may have been restarted with other modules since the last one.
-- **The description is small compared with a copy.** The answer for Strom and the core's `Cctv` module takes 8.9 KB of JSON, or 1.2 KB compressed, and each further module like `Cctv` adds 4 KB of JSON. The first change message of an account that may do everything in the core's example world takes 6.5 MB, or 0.76 MB compressed (G6).
+- **The description is small compared with a copy.** The answer for Strom and the core's `Cctv` module takes 8.9 KB of JSON, or 1.2 KB compressed, and each further module like `Cctv` adds 4 KB of JSON. The first change message of an account that may do everything in the core's example world takes 7.7 MB, or 0.85 MB compressed (G6).
 
 ---
 
@@ -183,7 +183,7 @@ A generic client shows its copy, and the description tells it what each fact is:
 | Creating a node of a type | The type's `under` lists the type of the parent, and the account holds the type's `manage` on the parent. |
 | Deleting a node | The account holds the type's `manage` on the node, and the node is not the root (N4). |
 | A node as the target of a reference | The account holds the reference's `needs` on the node, and the reference's `to`, if it has one, lists the type of the node. |
-| Invoking an action on a node | The account holds the action's `permission` on the node, and every condition in `when` holds: the node's property has one of the `values`. Where only a condition does not hold, the client can show the action as unavailable and say why. Where the account does not hold the property's `read`, the client cannot tell whether the condition holds. |
+| Invoking an action on a node | The account holds the action's `permission` on the node, and every condition in `when` holds: the node's property has one of the `values`. Where only a condition does not hold, the client can show the action as unavailable and say why. Where the account does not read the property (V3), the client cannot tell whether the condition holds. |
 
 **The client asks the server for everything else:** for initial values, and for what rules and limits find. To show a form for a new node, it sends `form` with the creation. The answer holds the node's facts, including its initial values and what the account may do on it, and the problems that the user still has to solve:
 

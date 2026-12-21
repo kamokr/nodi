@@ -103,6 +103,10 @@ A term defined in this table is used in that sense only, and a concept is always
 | **the server** | Acting for no account (V4, S4) | Not "the system" or "admin" |
 | **description** | What a server tells its clients about everything that its loaded modules declare (T1) | Not "metadata" or "type information" |
 | **generic client** | A client that does not have the modules' declarations, and works only from the description | Defined in Type descriptions. Not "generic UI". `Strom.Client` always works from the description, and serves both generic applications and those that have declarations. |
+| **audit log** | The records of commits, requests, sign-ins and gaps (Audit's E1) | "The log" alone means the audit log in Audit, and the server's own log in Running a server. Elsewhere, say which one is meant. |
+| **the server's own log** | What the server writes to .NET's logging for operators (H10) | |
+| **record** | In the audit log: what is stored about one commit, request, sign-in or gap | Not "entry" |
+| **entry** | In the audit log: what a reader receives (E5). The record of a commit and that of its request are one entry. | In a follower's message, "entry" keeps its ordinary meaning |
 | **stored** | Written to the store by a commit, and so still there after a restart | Replaces *kept* in this sense: "a `Memory` fact is not stored" |
 | **held** | Present in a world, a view or a copy, whether stored or not | Replaces *kept* in this sense: "everything the core holds is a fact". Not for where data are: say *in memory*, or *on disk* (for facts, *stored*). |
 | **taken out** | Only as the identifier `TakenOut`. In prose, a delete *removes* the cells it takes out | |

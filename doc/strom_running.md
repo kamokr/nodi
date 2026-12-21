@@ -8,7 +8,7 @@ The **program** is the application that runs the server. It is an ASP.NET Core a
 
 It is written for those who build `Strom.Hosting`; for authors of programs and modules; and for those who operate servers: who set them up, back them up and recover them.
 
-Its decisions are confirmed (2026-12-21), and it is built, in `Strom.Hosting`, with the tests listed under [Testing the laws](#testing-the-laws) in `Strom.Hosting.Tests`. It changed the store, as [Persistence](strom_persistence.md) describes: a commit that the disk stored but reported as failed blocks every commit after it, the store tells this refusal apart from other failures, and a store that is being closed finishes its commit and refuses later ones (P3).
+Its decisions are confirmed (2026-12-21), and it is built, in `Strom.Hosting`, with the tests listed under [Testing the laws](#testing-the-laws) in `Strom.Hosting.Tests`. It changed the store, as [Persistence](strom_persistence.md) describes: a commit that the disk stored but reported as failed blocks every commit after it, the store tells this refusal apart from other failures, and a store that is being closed finishes its commit and refuses later ones (P3). [Audit](strom_audit.md) added to it: the server passes the records of requests and sign-ins to the store, deletes old ones, and makes a backup before it upgrades the layout of its database.
 
 ### How to read it
 
@@ -79,7 +79,7 @@ Both methods convert the login to lower case, as at sign-in (L2), and return the
 
 1. It checks the settings (H1).
 2. It checks the modules. If one does not fit (M3), the server does not start, unless `StartWithout` names that module.
-3. It reads the keys (H1), opens the store (P1, P2, P6), and starts the kernel in the order that the core specifies ([Modules](strom_core_reference.md#modules)).
+3. It reads the keys (H1), opens the store (P1, P2, P6), for which it makes a backup if the store upgrades the layout of the database (H9), and starts the kernel in the order that the core specifies ([Modules](strom_core_reference.md#modules)).
 4. It checks that someone can sign in as the server's administrator (H4).
 5. It starts the services (H6).
 6. It opens its ports, and the Gateway admits clients (G1).
@@ -167,8 +167,8 @@ public static StromBuilder AddCctv(this StromBuilder strom) => strom
 
 1. The Gateway stops admitting clients, and closes every connection with 1001, as G11 specifies.
 2. The server closes its ports.
-3. It cancels `stopping` for every service, and waits until each `RunAsync` has ended and a backup that is being made is complete.
-4. It closes the store, which finishes the commit that it is storing, and refuses every later one.
+3. It cancels `stopping` for every service, and waits until each `RunAsync` has ended, a backup that is being made is complete, and the deletion of old records of the audit log (Audit's E10) has stopped.
+4. It closes the store, which finishes the commit that it is storing, writes the records of requests and sign-ins that are waiting (Audit's E4), and refuses every later commit.
 
 If this takes longer than the time limit, the server closes the store without waiting for what is still running, and the process ends. The limit is ASP.NET Core's `HostOptions.ShutdownTimeout`, 30 seconds by default.
 
@@ -184,18 +184,21 @@ If this takes longer than the time limit, the server closes the store without wa
 
 **H9.** While it runs, the server ensures that the folder of its backups contains a **backup** (P8) made within the last 24 hours. After each new backup, it deletes all but the 7 newest. Both numbers are settings. If a backup fails, the failure is reported to the log, nothing is deleted, and the server tries again after 1 hour.
 
+Before the store upgrades the layout of the database (P2), the server also makes a backup, which has the old layout, whatever the age of the newest one. If it fails, the database is not upgraded, and the server does not start.
+
 The folder has to exist: the server does not create it, and a missing folder is a backup that fails. A backup is named after the time at which it was started, in UTC, such as `strom-20261221T143000Z.db`. While it is being made, `.partial` is added to its name, and it does not count as a backup. The next backup first deletes any such file that an interrupted one has left behind. The server deletes no file whose name does not have one of these two forms.
 
-`Backups` has to be set. A server that is backed up in another way sets it to `null`, and its program calls `app.BackupAsync(path)` when it needs a copy.
+`Backups` has to be set. A server that is backed up in another way sets it to `null`, and its program calls `app.BackupAsync(path)` when it needs a copy. Such a server makes no backup before an upgrade either.
 
 ### What follows
 
 - **A server that is started after more than a day makes a backup at once,** and so does a new server. The time of day of later backups follows from the first one, which does not matter, because a backup blocks nothing and takes 0.3 s in the larger world (P8).
 - **A backup in the folder is always complete,** because it receives its name only when the copy is on disk.
 - **A backup on the disk of the database is lost with that disk.** The folder therefore belongs on another disk or another machine.
-- **A backup disk that is not connected does not stop the server.** The log reports it every hour, and the server makes the backup once the folder is there. If the server created the folder, the backups could end up on the wrong disk without anyone noticing.
+- **A backup disk that is not connected does not stop the server,** unless the layout of the database is to be upgraded. The log reports it every hour, and the server makes the backup once the folder is there. If the server created the folder, the backups could end up on the wrong disk without anyone noticing.
 - **Each server needs a folder of its own,** because it counts every file whose name has this form as its own backup.
 - **No other program can make a backup while the server runs** except by copying the file, and such a copy contains the token key and possibly removed data (L4, P7).
+- **An upgrade can be undone.** A server of the older version refuses a database that a newer one has upgraded (P2), and starts with the backup that was made before the upgrade. What was committed since is lost.
 - **Backups contain no key** (P6), and restoring one takes the key file as it was when the backup was made, or one that still contains that key.
 
 ---
@@ -208,14 +211,15 @@ The folder has to exist: the server does not create it, and a missing folder is 
 |---|---|
 | Faults of modules (`OnFault`), a service that failed and when it runs again, and requests that failed (the Gateway's `OnFault`) | Error |
 | A backup that failed; why the server does not start, or why it stops (H7) | Error |
-| Modules named in `StartWithout` that were not loaded, and why; cells whose secrets were lost (P5, P6); each rule that is broken after startup, with the number of nodes on which it is broken | Warning |
-| That the server has started, with the number of its last commit, and that it has stopped; each backup | Information |
+| That records of requests and sign-ins cannot be written, and how many were dropped (Audit's E4); that old records could not be deleted (E10) | Error |
+| Modules named in `StartWithout` that were not loaded, and why; cells whose secrets were lost (P5, P6); each rule that is broken after startup, with the number of nodes on which it is broken; that the layout of the database is upgraded without a backup | Warning |
+| That the server has started, with the number of its last commit, and that it has stopped; each backup; that records of requests and sign-ins can be written again | Information |
 
 Strom puts no secret, password or token in these messages. An exception thrown by a module is logged as it is.
 
 ### What follows
 
-- **This log is not the audit log.** It is for operators, and it can be lost or turned off. Who changed what is recorded with each commit (P4).
+- **This log is not the audit log.** It is for operators, and it can be lost or turned off. Who did what is in the [audit log](strom_audit.md).
 - **Sign-ins refused because too many are waiting** are not recorded for the audit log (L7). They appear in ASP.NET Core's own request log, as `POST /sign-in` answered with 503, if its level is `Information`.
 - **An exception should not contain a secret.** A module author who puts one in an exception's message puts it in the log.
 
@@ -231,6 +235,7 @@ Strom puts no secret, password or token in these messages. An exception thrown b
 | `StartWithout` | The names of modules without which the server may start (H3). Empty by default. |
 | `SignIn` | Sign-in's settings. The server fills in `TokenKey` from the store (L4). |
 | `Gateway` | The Gateway's settings, such as trusted proxies and limits (G2, G10) |
+| `AuditRetention` | How long the audit log retains its records (Audit's E10): 90 days by default, or forever with `null` |
 | `Time`, `LogLength` | As in the core's `Server` |
 
 | Method | |
@@ -305,6 +310,9 @@ The laws are tested in `Strom.Hosting.Tests`:
 | A server runs for weeks by a clock that the test advances, with backups that fail or are interrupted, and with other files in the folder. | The folder contains what H9 specifies, each backup can be restored, and the other files are untouched |
 | A server in another process is asked to stop, and has to stop because of H7. | The exit code is 0 only in the first case |
 | The same, in an application whose host is a Windows service, except that Windows did not start it. | The service has the exit code 0 in the first case and 1 in the second (H7) |
+| Clients write, are refused and sign in, while the store cannot write records for a while and the server then stops. | The audit log contains their records, the program's own `Recorded` functions receive them too, and the server's own log says that records could not be written (Audit's E3 and E4, H8, H10) |
+| A server runs for months by a clock that the test advances. | The records older than `AuditRetention` are deleted every hour (Audit's E10) |
+| Servers start with a database of an older layout, with backups, without them, and with a folder of backups that is missing. | The first has a backup of the old layout, from which a server starts; the second warns; the third does not start, and leaves the database as it was (H3, H9) |
 | Statements are removed from the code of `Strom.Hosting`, one at a time (mutation testing). | At least one test fails for each, except for statements that guard against conditions that no test here can produce |
 
 Of 108 statements removed from the code of `Strom.Hosting` or changed, one at a time, all but two made at least one test fail. Both protect the key file against conditions that no test here can produce: a power failure just after the file is created, which is why the file is flushed to disk before anything is sealed with its key; and a Windows that also gives the file the permissions of its folder, as Microsoft's documentation describes, which the Windows used here does not do.
@@ -315,7 +323,7 @@ Restarting was checked by hand, on 2026-12-21, in Debian: under systemd with `Re
 
 ## Decisions
 
-All of these decisions are confirmed (2026-12-21). Those that keep a decision of Strom 4 say so.
+These decisions are confirmed (2026-12-21). Those that keep a decision of Strom 4 say so.
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
@@ -328,6 +336,8 @@ All of these decisions are confirmed (2026-12-21). Those that keep a decision of
 | **Only setting up creates a database** (H1). The store itself creates one whenever the file does not exist (P2). | A wrong path or a disk that is not mounted stops the server, rather than starting an empty one. | A program cannot be started without having been set up, also during development. |
 | **The key file is outside the folders of the database and the backups,** as in Strom 4 (H1). | Copying either folder does not copy the keys with the secrets that they seal. | Two places to configure and to back up. |
 | **The server makes its backups itself:** every 24 hours, 7 retained (H9). | Only the running server can make a backup that contains no token key and no removed data. Backups exist without anyone having to arrange them. | The folder has to be named, or backups turned off explicitly. Longer schedules, such as one backup for each month, are left to other tools that copy the folder. |
+| **The server makes a backup before it upgrades the layout of its database** (H9). | An upgrade can be undone. | An upgrade takes longer, by the time that the backup takes. |
+| **If that backup fails, the server does not start** (H9). | Otherwise, the upgrade could be the one that cannot be undone, and only the log would say so. | A backup disk that is not connected keeps the server from starting after an upgrade of the program, until the disk is there or `Backups` is `null`. |
 | **A module that does not fit stops the server,** unless the program names it (H3). M3 leaves the choice to the program. | A mistake in a module is found when it is deployed. Running without the module can lose its data. | One faulty module keeps the whole server from starting until the program names it. |
 | **The server ends its process rather than starting again within it** (H7). | A new process has no remains of the old one, and service managers already restart programs, with their own delays and limits. | Without a service manager that restarts it, the server stays stopped. |
 | **As a Windows service, the server reports an error to Windows** (H7), rather than ending its process before .NET can report the stop. | .NET completes its shutdown: the program's own code after `RunAsync` runs, and loggers write their last lines. | The operator has to turn on the recovery actions for stops with errors. If they forget, the server stays stopped. |
@@ -339,7 +349,7 @@ All of these decisions are confirmed (2026-12-21). Those that keep a decision of
 ## Open questions
 
 1. **Reporting problems to people:** whether failed backups, failing services and modules that were not loaded should also be visible to administrators in a client, as facts on the root, and not only in the log.
-2. **Preparing an upgrade:** whether the server should make a backup before it upgrades the layout of its database (P2), or starts with other modules than before.
+2. **Preparing an upgrade:** whether the server should make a backup before it upgrades the layout of its database (P2), or starts with other modules than before. Settled for the layout (2026-12-21): it does (H9). A start with other modules changes only facts, which the daily backup covers, so the question remains open for it.
 
 ---
 
@@ -347,7 +357,7 @@ All of these decisions are confirmed (2026-12-21). Those that keep a decision of
 
 | What | Where |
 |---|---|
-| Where the records of requests and sign-ins are stored, and how long records are retained. Until then, the program receives them through the settings of the Gateway and of Sign-in. | Audit |
+| How the records of requests and sign-ins are stored, who reads the audit log, and why records are deleted after 90 days | [Audit](strom_audit.md) |
 | How keys seal secrets, how a backup is made, and what restoring one changes | [Persistence](strom_persistence.md) |
 | Passwords, tokens and sessions | [Sign-in](strom_sign_in.md) |
 | Licences, installers, and updating the program | The program |

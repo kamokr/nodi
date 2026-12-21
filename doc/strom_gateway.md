@@ -8,7 +8,7 @@ This document specifies the endpoints, how a connection is authenticated and mai
 
 It is written for those who build the Gateway and `Strom.Client`; for authors of clients in other languages, who use the messages directly; and for those who operate servers and configure TLS, proxies and limits.
 
-Its decisions are confirmed (2026-12-08), and so are two later changes: followers follow their account's whole view (2026-12-10), and `Strom.Client` takes its schema from the description (2026-12-19). All of this is built, in `Strom.Gateway` and `Strom.Client`, and its laws are checked by the tests in `Strom.Gateway.Tests`. The sizes and times of first messages were measured with the kernel, built for release, in the core's example world, with .NET 10 on an AMD Ryzen 5 5500.
+Its decisions are confirmed (2026-12-08), and so are two later changes: followers follow their account's whole view (2026-12-10), and `Strom.Client` takes its schema from the description (2026-12-19). [Audit](strom_audit.md) added the operation `log` (2026-12-21). All of this is built, in `Strom.Gateway` and `Strom.Client`, and its laws are checked by the tests in `Strom.Gateway.Tests`. The sizes and times of first messages were measured with the kernel, built for release, in the core's example world, with .NET 10 on an AMD Ryzen 5 5500.
 
 ### How to read it
 
@@ -109,7 +109,7 @@ A client applies a change message in three steps. It removes each node in `gone`
 - **A client is ready once the first change message has arrived.** Until then its copy is empty. A client that sends a request right after `hello` receives the first change message before any answer that names a commit (G8).
 - **Showing and searching need no request.** A tree, a detail view and a search read the copy. A search of the copy finds what the kernel would find in the account's view at the copy's commit (the core's Followers), so there is no `search` request.
 - **No client reloads.** A change message is the difference from whatever the copy holds, also after the account's access has changed (D1), so there is no `resync`.
-- **A first message can be large.** In the core's example world, an account that may do everything receives 110 000 facts: 6.5 MB of JSON, or 0.76 MB compressed on the connection, which the follower computes in about 330 ms. An account that sees less receives less, in proportion to the facts it reads.
+- **A first message can be large.** In the core's example world, an account that may do everything receives 131 000 facts: 7.7 MB of JSON, or 0.85 MB compressed on the connection, which the follower computes in about 220 ms. An account that sees less receives less, in proportion to the facts it reads.
 
 ---
 
@@ -127,6 +127,7 @@ A client applies a change message in three steps. It removes each node in `gone`
 | `form` | `writes` | `facts`, `problems` ([Forms](#forms)) |
 | `invoke` | `node`, `action`, `arguments` | `sequence`, `results` ([Actions](#actions)) |
 | `action_form` | `node`, `action`, `arguments` | `arguments`, `problems` ([Forms](#forms)) |
+| `log` | `search`, or any of `from`, `to`, `account`, `node`, `refused` and `limit` | `entries`, `search`, `removed` ([Audit](strom_audit.md#reading-the-log)) |
 | `renew` | None | `token`, `expires_in` (G4) |
 | `cancel` | `request` | Only `id` |
 | `ping` | None | Only `id` |
@@ -201,6 +202,7 @@ The body of a refused `POST /sign-in` has the same members, without `id`. The Ga
 |---|---|---|
 | `malformed` | `Strom.Malformed` | The request breaks the protocol: an unknown `op`; a field that is missing, unknown, given twice or of the wrong form; a request before `hello`, or a second `hello` |
 | `invalid` | `Strom.TooMany` | The request has more writes than G10 allows |
+| `invalid` | `Strom.NoSearch` | A `log` request names a search that the connection does not have ([Audit](strom_audit.md), E9) |
 | `cancelled` | `Strom.Cancelled` | The request was cancelled before its commit started |
 | `not_now` | `Strom.TooManyRequests` | Too many requests are waiting on the connection (G10) |
 | `failed` | `Strom.Failed` | A handler failed, or the store failed to store the commit ([Persistence](strom_persistence.md)). Only the server's log contains the details. |
@@ -224,7 +226,7 @@ The Gateway cannot answer a message that is binary, is not valid JSON, has no `i
 
 ## Limits
 
-**G10.** The Gateway limits what each connection can hold and cost. Beyond a limit, it refuses the request or closes the connection:
+**G10.** The Gateway limits what each connection can hold and cost. Beyond a limit, it refuses the request, closes the connection, or forgets a search:
 
 | Limit | Default | Beyond it |
 |---|---|---|
@@ -233,6 +235,7 @@ The Gateway cannot answer a message that is binary, is not valid JSON, has no `i
 | Requests running | 64 | Further requests wait, in the order in which they arrived. `cancel` and `ping` are handled at once and do not count. |
 | Requests waiting | 1 024, with 64 MiB of messages in total | The request is refused at once (`Strom.TooManyRequests`). |
 | Answers not yet sent | 64 MiB | The connection is closed (1008). |
+| Open searches of the audit log | 16 | The search that was used least recently is forgotten ([Audit](strom_audit.md), E9). |
 | Connections of one account | 100 | The new connection is closed after its `hello` (4429). |
 
 The defaults are settings of the Gateway. A change message has no limit of its own: it is as large as the difference that it carries (G6), and it does not count among the answers not yet sent.
@@ -265,20 +268,20 @@ Once the Gateway has decided to close a connection, it still reads the messages 
 ### What follows
 
 - **The Gateway holds nothing for a client that is gone,** and needs no acknowledgements. A commit's number matters only within one connection, so a restart of the server needs no handling of its own, although after a restart the server reuses the numbers of commits that stored nothing (Persistence's open question 1).
-- **Connecting again costs one first message:** 6.5 MB of JSON, or 0.76 MB compressed, for an account that may do everything in the example world (G6).
+- **Connecting again costs one first message:** 7.7 MB of JSON, or 0.85 MB compressed, for an account that may do everything in the example world (G6).
 - **A client does not know the outcome of a request that got no answer:** it may have committed. A client that sends the request again relies on the core's recipe: a creation with the same id is refused with a `Conflict` that names the id, and an edit with `expect` is refused if it has been made already.
 
 ---
 
 ## Records
 
-**G12.** The Gateway makes a **record** for the audit log of each `write` and `invoke` request that it passes to the kernel, including refused ones. A record holds the time at which the request arrived, the connection's account, the client's IP address (G2), the request with every secret, and every value of a property that no loaded module declares, replaced by `true`, and the outcome: the number of the commit, or the `why` and `name` of the refusal. It holds at most 64 KiB of a request that committed or whose handler ran, and at most 4 KiB of any other, so that no one can fill the audit log with requests that they have no permission for. The Gateway shortens a larger request by replacing its largest strings and numbers, one after another, with the sizes in bytes of their JSON as it arrived, until it fits. If it still does not fit, the record holds only the size of the request.
+**G12.** The Gateway makes a **record** for the audit log of each `write` and `invoke` request that it passes to the kernel, including refused ones, except for the invocations of actions that are declared with `Audit = false` ([Audit](strom_audit.md), E2), and of each `log` request that does not continue a search (E9). A record has a random id, which the kernel passes to the store with the commit that the request makes. It holds the times at which the request arrived and ended, the connection's account, the client's IP address (G2), the request with every secret, and every value of a property that no loaded module declares, replaced by `true`, and, if the request was refused, the `why` and `name` of the refusal. It holds at most 64 KiB of a request that committed or whose handler ran, and at most 4 KiB of any other, so that no one can fill the audit log with requests that they have no permission for. The Gateway shortens a larger request by replacing its largest strings and numbers, one after another, with the sizes in bytes of their JSON as it arrived, until it fits. If it still does not fit, the record holds only the size of the request.
 
 ### What follows
 
-- **Every write that a client attempts is in the audit log,** with the address it came from. A committed write is there twice: in the record of its request, and in the record of its commit, which holds everything that the commit changed (P4).
-- **Following, forms and descriptions are not recorded,** because they change nothing. Requests that never reach the kernel are not recorded either: malformed ones, and those refused by the limits.
-- **A record is not a commit.** The Gateway passes each record to a function in its settings, as Sign-in does (L7). Where records are stored, and for how long, is for Audit to decide (Persistence's open question 2).
+- **Every write that a client attempts is in the audit log,** with the address it came from. A committed write has two records, that of its request and that of its commit, which holds everything that the commit changed (P4). A reader of the log receives them as one entry (E5).
+- **Following, forms and descriptions are not recorded,** because they do nothing outside the connection. Requests that never reach the kernel are not recorded either: malformed ones, and those refused by the limits.
+- **A record is not a commit.** The Gateway passes each record to a function in its settings, as Sign-in does (L7). `Strom.Hosting` passes them to the store. [Audit](strom_audit.md) specifies how they are stored, for how long, and who reads them.
 - **No secret reaches the audit log.** A secret in a write or an argument is recorded as `true`, which is all that accounts read of it (V3).
 
 ---
@@ -323,6 +326,7 @@ string results = answer.Results.ToJson();
 - **Writes, forms and invocations** accept names and JSON wherever they accept declarations and .NET values, as the kernel does ([core](strom_core_reference.md#what-a-client-can-do)). The library does not send text that is not a single JSON value: the call fails with an `ArgumentException`.
 - **The library does not compare an application's declarations with the description.** What the server does not declare reads as if there were nothing, and so does a value that the application's type cannot hold. The server refuses to write either (G9).
 - **The task of a request** completes after the copy has applied every change message that arrived before the answer (G8).
+- **The audit log** is read page by page with `ReadLogAsync` ([Audit](strom_audit.md#reading-the-log)).
 - **Tokens** are renewed halfway through the time that `expires_in` gives them, counted from the answer to `hello` or to the last `renew` (G4).
 - **A lost connection is noticed** through `ping`: the library sends one every 15 seconds, and treats the connection as lost if the answer has not arrived 15 seconds later (G11).
 - **After a lost connection,** the library connects again with the same token, and requests the description again. It retains the old copy until the first change message on the new connection arrives, and then replaces it (G11). Requests that were running or waiting fail with `ConnectionLost`, which says that their outcome is unknown; the library never sends them again by itself. Requests that the application makes meanwhile wait for the new connection. After close code 4401, it raises `SignInAgain` and stops, because only the application has the password.
@@ -346,7 +350,7 @@ string results = answer.Results.ToJson();
 | Applications give text that is not JSON, or that would add fields to the request. | Nothing is sent |
 | Connections are closed while requests run and messages arrive, and clients close connections themselves. | The answers that G3 requires come before the close frame, within 10 seconds; what arrives after the decision is not handled; after a client's close frame, the Gateway sends only its reply, 1000 (G11) |
 | Requests beyond each limit; a client that does not read its answers. | They are refused, or the connection is closed, as G10 says, and `ping` and `cancel` are still handled. After 1008, no answer is sent that waited or came later (G11) |
-| Writes and invocations, refused and committed, with secrets, and with requests larger than 4 KiB and 64 KiB; forms, refused and not. | Each write and invocation has one record, with the address, no secret, and no more of the request than G12 allows; a form has none |
+| Writes and invocations, refused and committed, with secrets, and with requests larger than 4 KiB and 64 KiB; forms, refused and not. | Each write and invocation has one record, with the address, no secret, and no more of the request than G12 allows, except for the invocations of actions with `Audit = false`, which have none; nor has a form. The store is told the id of the record with the commit |
 | Connections through trusted and untrusted proxies, with `X-Forwarded-For`, and over plain HTTP. | The client's address is the one that G2 defines, and plain HTTP is served only to trusted proxies (G1) |
 | Sign-ins of every kind that L2, L5 and L6 distinguish, through `POST /sign-in`. | The statuses and bodies in the table under G1 |
 | First messages in the example world are measured. | Their sizes are within 15 % of what this document states, and their times at most three times |
@@ -360,7 +364,7 @@ All of these decisions are confirmed (2026-12-08), the row on one copy for each 
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
-| **A lost connection is not resumed: the client receives its copy anew** (G11). This answers the core's open question 3, and Persistence's open question 1. | The Gateway holds nothing for clients that are gone, and needs no acknowledgements. Commit numbers need no meaning beyond one connection, so a restart needs no handling of its own. | Every reconnect sends the whole copy again: 6.5 MB of JSON, or 0.76 MB compressed, for an account that may do everything in the example world. Resuming from a commit would need followers retained for a while after their connections are lost, acknowledgements, and an id for each run of the server. |
+| **A lost connection is not resumed: the client receives its copy anew** (G11). This answers the core's open question 3, and Persistence's open question 1. | The Gateway holds nothing for clients that are gone, and needs no acknowledgements. Commit numbers need no meaning beyond one connection, so a restart needs no handling of its own. | Every reconnect sends the whole copy again: 7.7 MB of JSON, or 0.85 MB compressed, for an account that may do everything in the example world. Resuming from a commit would need followers retained for a while after their connections are lost, acknowledgements, and an id for each run of the server. |
 | **What clients send is deserialized strictly** (G9), as in Strom 4. The kernel still deserializes stored values leniently. | A misspelled member is refused instead of silently lost. | A client built for a newer version of a module cannot send members that an older server lacks. |
 | **One copy for each connection, of the account's whole view** (G5), as the core's D1 decides. On 2026-12-08 the copy was made of parts that the client chose, each with its own depth and properties. | No `follow` and no `search`: a client shows and searches its copy. After a lost connection, the client only connects again, with no parts to remember or to have refused. An answer waits for one copy only. | Every connection receives the whole view first, and every change to it: the costs are in the core's Decisions. Letting clients choose again would bring back `follow`, its limits, and the parts that a client follows again after a lost connection. |
 | **One WebSocket per client, carrying JSON text messages,** as in Strom 4. | Either side sends when it needs to, browsers support it, and one ordered stream carries both change messages and answers (G8). | Proxies must let WebSockets through. A binary encoding would save bytes, but messages could no longer be read in logs and tools. |
@@ -387,7 +391,7 @@ All of these decisions are confirmed (2026-12-08), the row on one copy for each 
 | What | Where |
 |---|---|
 | What the answer to `describe` holds, and what a client does with it | [Type descriptions](strom_type_descriptions.md) |
-| The operation that reads the audit log; where records are stored, and for how long | Audit |
+| What the operation `log` finds, and for whom; where records are stored, and for how long | [Audit](strom_audit.md) |
 | TLS certificates and ports, the origins from which browsers may call the endpoints, a limit on all connections together, and the order in which the server starts and stops | [Running a server](strom_running.md) |
 | Passwords, tokens, sessions, and the counts of failures | [Sign-in](strom_sign_in.md) |
 

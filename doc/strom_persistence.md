@@ -4,9 +4,9 @@
 
 In the [core](strom_core_reference.md), the whole world is in memory, and each commit that stores something is passed to an `IStore`, which writes it to disk before anyone sees it (S3). This document specifies how Strom's store does that: in one SQLite file for each server, with each commit's audit record in the same transaction, with secrets sealed, and with copies for backup. It builds on the core. Facts are stored in the form that [values and names](strom_values_and_names.md) specifies (W11, W12).
 
-It is written for those who build the store and the documents that use it ([Running a server](strom_running.md) and Audit), and for those who operate servers: who back them up, restore them, and manage their keys.
+It is written for those who build the store and the documents that use it ([Running a server](strom_running.md) and [Audit](strom_audit.md)), and for those who operate servers: who back them up, restore them, and manage their keys.
 
-Its decisions are confirmed, and the store is built, including the token key that [Sign-in](strom_sign_in.md) added (its L4), with the tests listed under [Testing the laws](#testing-the-laws) in `Strom.Sqlite.Tests`. The measurements were taken with the store under the kernel, built for release, on an NVMe SSD (Samsung 980) under Windows 11, while other programs were also using the disk; times are medians of several runs. **The example world** is the core's: 1 000 recorders with 20 channels each, 88 000 facts, of which 67 000 are stored. **The larger world** has ten times as many of each.
+Its decisions are confirmed, and the store is built, including the token key that [Sign-in](strom_sign_in.md) added (its L4) and the records of requests and sign-ins that [Audit](strom_audit.md) added (its E3), with the tests listed under [Testing the laws](#testing-the-laws) in `Strom.Sqlite.Tests`. The measurements were taken with the store under the kernel, built for release, on an NVMe SSD (Samsung 980) under Windows 11, while other programs were also using the disk; times are medians of several runs. **The example world** is the core's: 1 000 recorders with 20 channels each, 88 000 facts, of which 67 000 are stored. **The larger world** has ten times as many of each.
 
 ### How to read it
 
@@ -16,15 +16,17 @@ As in the core, the numbered statements (P1, P2, ...) are the laws, and the text
 
 ## The file
 
-**P1.** A server stores everything in **one SQLite database**, a file that only that server uses: a second server that opens the file does not start while the first one runs. A server that starts waits up to 10 seconds for another process to release the file, because the operating system can release the files of a killed server shortly after its process has ended. The file contains the facts, the record of each commit, and the store's own values, and only the store writes to it.
+**P1.** A server stores everything in **one SQLite database**, a file that only that server uses: a second server that opens the file does not start while the first one runs. A server that starts waits up to 10 seconds for another process to release the file, because the operating system can release the files of a killed server shortly after its process has ended. The file contains the facts, the record of each commit, the records of requests and sign-ins ([Audit](strom_audit.md), E3), and the store's own values, and only the store writes to it.
 
-**P2.** The file's **layout** has a version. The store creates the file if it does not exist, upgrades an older layout to its own at startup, step by step and each step in one transaction, and refuses a newer layout, so that the server does not start. Facts need no such step (F3, W8): only the store's own tables change.
+**P2.** The file's **layout** has a version. The store creates the file if it does not exist, upgrades an older layout to its own at startup, step by step and each step in one transaction, and refuses a newer layout, so that the server does not start. Facts need no such step (F3, W8): only the store's own tables change. The program can have the store make a backup before it upgrades a file (H9).
 
 | Table | A row for | Columns |
 |---|---|---|
 | `Facts` | Each cell that holds a fact | `Node`, the node's id as 16 bytes (W5); `Property`, the name; `Key`, the key, or `''` where there is none, which no real key can be; `Json`, or `NULL` where the cell holds nothing; `Sealed`, a sealed secret (P5). Primary key `(Node, Property, Key)`, without a rowid. |
-| `Commits` | Each stored commit | `Number`; `Time`, serialized as W7 specifies for a `DateTimeOffset`, in UTC, so that times sort as text; `Account`, or `NULL` for the server itself; `AsServer`; `Action` and `ActionNode`, the action whose handler made the commit and the node it was invoked on. Primary key `Number`, with an index on `Time`. |
-| `Changes` | Each cell that a stored commit wrote or removed | `Number`, `Node`, `Property` and `Key` as in `Facts`; `Before` and `After`, what the cell held before and after, as JSON (P4). Primary key `(Number, Node, Property, Key)`, without a rowid, with an index on `Node`. |
+| `Commits` | Each stored commit | `Number`; `Time`, serialized as W7 specifies for a `DateTimeOffset`, in UTC, so that times sort as text; `Account`, or `NULL` for the server itself; `AsServer`; `Action` and `ActionNode`, the action whose handler made the commit and the node it was invoked on; `Request`, the id of the record of the request that made the commit, or `NULL`. Primary key `Number`, with indexes on `Time`, `Account`, `ActionNode` and `Request`. |
+| `Changes` | Each cell that a stored commit wrote or removed | `Number`, `Node`, `Property` and `Key` as in `Facts`; `Before` and `After`, what the cell held before and after, as JSON (P4). Primary key `(Number, Node, Property, Key)`, without a rowid, with an index on `Node`, and two on the changes of `Strom.Parent`, which show where deleted nodes were (E7). |
+| `Records` | Each recorded request and sign-in, and each gap (Audit's E1) | `Id`, a number that grows with each record; `Kind`: `request`, `sign_in` or `gap`; `Time`, as in `Commits`; `Last`, the number of the last stored commit at that time; the members of the record, each in a column (E5); and for a request that made a stored commit, that commit's `Number`. Primary key `Id`, with indexes on `Time`, `Account` and `Number`, and one on the `Time` of those that were refused. |
+| `RecordNodes` | Each node that a recorded request writes, invokes an action on, or searches the log for | `Node` and `Record`. Primary key `(Node, Record)`, without a rowid, with an index on `Record`. |
 | `Store` | Each of the store's own values | The number of the last stored commit, a check value for each key (P6), and the token key, sealed (Sign-in's L4). Primary key `Name`. |
 
 The layout's version is in `PRAGMA user_version`. Every connection sets:
@@ -39,23 +41,26 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 
 | `SqliteStore` | |
 |---|---|
-| `OpenAsync(path, keys, forgetLost, endSessions)` | Locks the file (P1), creates it or upgrades its layout (P2), checks the keys (P6), and generates a token key if there is none, or a new one with `endSessions` (Sign-in's L4). The program that starts the server then passes the store to `new Server(store)`, with its token key. |
+| `OpenAsync(path, keys, forgetLost, endSessions, beforeUpgrade)` | Locks the file (P1), creates it or upgrades its layout (P2), checks the keys (P6), and generates a token key if there is none, or a new one with `endSessions` (Sign-in's L4). Before it upgrades the layout of a file, it calls `beforeUpgrade`, which can make a backup. If that fails, the file is not upgraded, and opening it fails. The program that starts the server then passes the store to `new Server(store)`, with its token key. |
 | `LoadAsync`, `SaveAsync` | The core's `IStore` (P3) |
+| `Add`, `Read` | The core's `IAuditLog`: accepts the records of requests and sign-ins, and reads the audit log ([Audit](strom_audit.md), E3, E4 and E9) |
+| `DeleteRecordsAsync(before)` | Deletes the records of commits, requests and sign-ins that were made before a time, in small transactions (E10); the program that runs the server calls it periodically |
+| `RecordsWaiting`, `RecordsDropped` | Report that records of requests and sign-ins could not be written, that they could be again, and how many were dropped (E4), for the server's own log |
 | `Lost` | The facts returned as holding nothing since the store was opened, because their secrets are lost (P5, P6). The program that starts the server reports them. |
 | `TokenKey` | The key that signs tokens (Sign-in's L4) |
 | `BackupAsync(path)` | Makes a copy (P8); the program that runs the server calls it periodically |
-| `DisposeAsync()` | Finishes the commit that is being stored, and releases the file. Later commits are refused with `ObjectDisposedException`. |
+| `DisposeAsync()` | Finishes the commit that is being stored, writes the records that are waiting, and releases the file. Later commits are refused with `ObjectDisposedException`, and later records are dropped. |
 
 ### What follows
 
 - **A copy of the file contains all of a server's data,** except `Memory` data and the keys.
-- **The store reads the facts once,** at startup, because the world is in memory. While the server runs, only backups and the way of reading the log that Audit will specify read the file.
+- **The store reads the facts once,** at startup, because the world is in memory. While the server runs, only backups and readers of the audit log (E9) read the file, each on a connection of its own.
 
 ---
 
 ## Storing commits
 
-**P3.** `SaveAsync` stores a commit in **one transaction**: the facts it writes replace what their cells held, the cells it removes are deleted, its record is added (P4), and its number becomes the number of the last stored commit. It returns when the transaction is on disk. A commit whose number is not greater than that of the last stored commit is refused. So is every commit, with `RestartNeededException`, once the last commit in the file is one that the store did not confirm, because the disk stored it but reported a failure. When the store is closed, it finishes the commit that it is storing, and refuses every later one. `LoadAsync` returns every fact as it was last stored, unsealed where it is sealed (P5), together with that number.
+**P3.** `SaveAsync` stores a commit in **one transaction**: the facts it writes replace what their cells held, the cells it removes are deleted, its record is added (P4), and its number becomes the number of the last stored commit. It returns when the transaction is on disk. A commit whose number is not greater than that of the last stored commit is refused. So is every commit, with `RestartNeededException`, once the last commit in the file is one that the store did not confirm, because the disk stored it but reported a failure. The records of requests and sign-ins are not commits, and are still written then (Audit's E4). When the store is closed, it finishes the commit that it is storing, writes the records that are waiting, and refuses every later commit. `LoadAsync` returns every fact as it was last stored, unsealed where it is sealed (P5), together with that number.
 
 ### What follows
 
@@ -63,7 +68,7 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 - **What stores nothing costs no disk access.** `Memory` writes, signals and actions that write nothing are never passed to the store, so a service that reports states every second never waits for the disk.
 - **A commit that the disk failed to confirm blocks the commits after it.** If the disk fails while a transaction is ending, the store throws, and for everyone the commit has not happened (S3), but it may be on disk all the same. In that case every commit after it is refused, until the server restarts and reads that commit with the rest. The numbers alone would not ensure this: a commit that stores nothing has a number too, so the next commit that stores something can have a greater number than the one that failed. If the commit is not on disk, the next commit is stored as if nothing had happened. No commit is therefore stored on top of a world that lacks a commit the disk has.
 - **A caller whose commit was not stored receives the store's exception.** The commit has not happened. The Gateway answers as it answers any server fault. After a `RestartNeededException`, the server stops, so that it can be restarted ([Running a server](strom_running.md), H7).
-- **The store does not order commits itself,** because the kernel passes it one commit at a time, in the order of their numbers. A lock of the store's own protects its connection from whatever else uses it: closing the store, and later the deletion of old records (Audit).
+- **The store does not order commits itself,** because the kernel passes it one commit at a time, in the order of their numbers. A lock of the store's own protects its connection from whatever else uses it: writing the records of requests and sign-ins, deleting old records (Audit's E3 and E10), and closing the store.
 - **The last commit number survives the log.** It is stored separately from the records, so deleting old records never makes numbers go back.
 - **Startup time is mostly the kernel's.** The example world started in 0.5 s, of which reading the file took 0.07 s, and the larger world in 6.6 s, of which reading took 0.7 s. The rest is the kernel's own startup (M3): building the world from the facts, writing initial values, including those of `Memory` properties, and checking every rule.
 
@@ -78,7 +83,7 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 - **The log shows that a secret was set, changed or cleared,** never its value, as the core decides. The store knows from its own row whether a secret was set before.
 - **A record has no old value where the store was not told one:** for a property that no loaded module declares, such as the cells that a delete or forgetting a module removes.
 - **A record outlives what it refers to.** No foreign key ties it to a node or an account, so the log describes nodes that were removed long ago.
-- **The log takes up most of the file** until old records are deleted (Audit). A fact takes about 50 bytes, and a change in the log about 110: the example world took 3.3 MB, or 10.5 MB including the record of its creation.
+- **The log takes up most of the file** until old records are deleted (Audit's E10). A fact takes about 50 bytes, and a change in the log about 130: the example world took 3.5 MB, or 12.5 MB including the record of its creation.
 
 ---
 
@@ -140,7 +145,7 @@ The store is tested against the laws, like the kernel, in `Strom.Sqlite.Tests`:
 | The server starts with a new key and the old one, then with the new key alone, then with a different key. | The first startup reseals everything with the new key, the second succeeds, and the third fails before any fact is returned, as does a startup without a 256-bit key (P6) |
 | The server starts with `forgetLost`, without the key that sealed its secrets. | What that key sealed is returned as holding nothing and reported, with no commit and no record, and the next startup does not need the key (P6) |
 | A key's check value is changed in the file. | The key counts as missing: startup fails, and with `forgetLost` what it sealed is cleared, including the token key, and the key gets a check value again, because it seals the new token key (P6) |
-| A file is created, a file with a newer layout is opened, and, once older layouts exist, a file of each. | The new file has the current layout, the newer one is refused, and the older ones are upgraded, with their facts unchanged (P2) |
+| A file is created, a file with a newer layout is opened, and a file of each older layout, with and without a backup before the upgrade, and with a backup that fails. | The new file has the current layout, the newer one is refused, and the older ones are upgraded, with their facts and records unchanged. The backup has the old layout, and without it, if it was asked for, the file is not upgraded (P2) |
 | A backup is made while commits continue, and restored. | It contains exactly the commits up to one number, each complete, no free pages, and no token key (P8) |
 | Nodes are deleted, the write-ahead log is checkpointed, and the file is searched byte by byte. | Removed data are in no page other than those of records (P7) |
 | A second server opens the file. | It does not start, and fails after 10 seconds (P1) |
@@ -174,7 +179,7 @@ All of these decisions are confirmed. Those that keep a decision of Strom 4 say 
 ## Open questions
 
 1. **Numbers that never go back.** Strom 4 allocated commit numbers in blocks, and recorded the end of each block before using it, so that numbers never went back across a restart. After a restart, Strom 5 reuses the numbers of commits that stored nothing. Settled by the [Gateway](strom_gateway.md) (2026-12-08): this does not need to change, because a client follows anew after every lost connection (G11), so a commit's number has no meaning beyond one connection.
-2. **The records of calls,** which the Gateway and Sign-in make: whether they are stored in this file, in a table of their own, and whether they are written in batches, as in Strom 4, so that a crash can lose the last ones. This is a question for the Audit document.
+2. **The records of calls,** which the Gateway and Sign-in make: whether they are stored in this file, in a table of their own, and whether they are written in batches, as in Strom 4, so that a crash can lose the last ones. Settled by [Audit](strom_audit.md) (2026-12-21): they are stored in this file, in a table of their own, and written in batches (E3).
 
 ---
 
@@ -184,7 +189,8 @@ All of these decisions are confirmed. Those that keep a decision of Strom 4 say 
 |---|---|
 | Where the keys are stored. Strom 4 generates its key at installation, and stores it outside the database, readable only by the server's account. | [Running a server](strom_running.md) |
 | When backups are made, and how many are retained | [Running a server](strom_running.md), and those who operate servers |
-| What the records of calls contain; reading the log, and who may read it; how long records are retained | Audit |
+| What the records of requests and sign-ins contain | [Gateway](strom_gateway.md) (G12) and [Sign-in](strom_sign_in.md) (L7) |
+| Reading the log, and who may read it; how long records are retained | [Audit](strom_audit.md) |
 | How `Strom.Password` holds a hash, and what tokens are | [Sign-in](strom_sign_in.md) |
 
 ---
@@ -197,7 +203,7 @@ All of these decisions are confirmed. Those that keep a decision of Strom 4 say 
 | `Nodes`, with a node's properties as one JSON document | `Facts`, a row for each cell |
 | `Relations`, the index of references | None: the kernel indexes references in memory |
 | `Credentials`: password hashes and credential stamps | `Strom.Password`, which holds a hash, sealed like any secret; there is no stamp (Sign-in) |
-| `Audit`, a record for each call | `Commits` and `Changes`, the record of each commit (P4); records of calls are left to Audit |
+| `Audit`, a record for each call | `Commits` and `Changes`, the record of each commit (P4), and `Records`, those of requests and sign-ins ([Audit](strom_audit.md)) |
 | The `Strom` table: `SchemaVersion`, the blocks of the commit sequence, check values of keys | `PRAGMA user_version` (P2); `Store`: the last stored commit and check values (P6) |
 | `foreign_keys`, `journal_mode = WAL`, `synchronous = FULL`, `secure_delete` | The same, without foreign keys |
 | Deletes that cascade through foreign keys, and referrers loaded for `OnDelete` | None: the kernel determines what a delete removes (N4), and the store deletes its cells like those of any commit |
