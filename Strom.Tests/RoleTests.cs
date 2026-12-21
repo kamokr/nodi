@@ -17,6 +17,41 @@ public sealed class RoleTests
     }
 
     [TestMethod]
+    public async Task No_role_lists_Self_Anyone_or_Nobody_and_a_star_does_not_stand_for_Self()
+    {
+        var t = await StartAsync();
+        await t.Do("olga", s => s.Create(FavouriteList, Id("olga"), v => v.Set(Core.Name, "Mine"), Id("mine")));
+        foreach (var reserved in new[] { Permission.Self, Permission.Anyone, Permission.Nobody })
+        {
+            Assert.AreEqual("Strom.Grantable", (await t.Fails(Why.Invalid, null, s => AddRole(s, "A", "reserved", ["olga"], reserved.Name))).Name);
+            Assert.AreEqual("Strom.Grantable", (await t.Fails(Why.Invalid, null, s => s.Put(Id("operator"), Core.Permissions, reserved.Name, true))).Name);
+        }
+
+        // ada holds * on A: she reads what is under olga, as an auditor does, and changes nothing there
+        Assert.AreEqual("Mine", t.Read("ada").Get(Id("mine")).Get(Core.Name));
+        CollectionAssert.DoesNotContain(t.Read("ada").Get(Id("mine")).May.ToList(), Permission.Self);
+        await t.Fails(Why.Forbidden, "ada", s => s.Set(Id("mine"), Core.Name, "Hers"));
+        await Fails(Why.Forbidden, () => t.Invoke("ada", "olga", Core.ChangePassword, v => v.Set(Core.CurrentPassword, new Secret(Passphrase)).Set(Core.NewPassword, new Secret("a new horse battery staple"))));
+        await t.Do("olga", s => s.Set(Id("mine"), Core.Name, "Still mine"));
+    }
+
+    [TestMethod]
+    public async Task A_role_that_was_stored_with_Self_Anyone_or_Nobody_grants_none_of_them()
+    {
+        var t = await StartAsync();
+        await t.Do("olga", s => s.Create(FavouriteList, Id("olga"), v => v.Set(Core.Name, "Mine"), Id("mine")));
+        foreach (var reserved in new[] { Permission.Self, Permission.Anyone, Permission.Nobody })
+            t.Store.Keep(new Fact(Id("operator"), Core.Permissions.Name, reserved.Name, "true"));   // as a version without the rule stored it
+        var again = await t.RestartAsync();
+        Assert.HasCount(4, again.Read().Get(Id("operator")).Get(Core.Permissions));
+        await again.Do("max", s => s.Set(Id("olga"), Core.Name, "Olga"));   // A3 does not ask her manager for what her role cannot grant
+
+        await again.Do(null, s => s.Put(Id("max"), Core.Roles, Id("operator")));
+        Assert.IsFalse(again.Read("max").Find(Id("mine"))?.May.Contains(Permission.Self) ?? false);
+        await again.Fails(again.Sees("max", "mine") ? Why.Forbidden : Why.NotFound, "max", s => s.Set(Id("mine"), Core.Name, "Hers"));
+    }
+
+    [TestMethod]
     public async Task A_role_of_a_region_given_to_an_account_of_an_ambit_grants_it_there_only()
     {
         var t = await StartAsync();

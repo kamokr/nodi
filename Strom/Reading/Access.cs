@@ -10,7 +10,8 @@ internal sealed class HeldPermissions(IReadOnlySet<string> names)
 
     private readonly Dictionary<Members, bool> _doesSomething = [];
 
-    public bool Holds(string name) => names.Contains(name) || names.Contains(Permission.All);
+    /// <summary><c>*</c> stands for every permission except <see cref="Permission.Self"/> (V4).</summary>
+    public bool Holds(string name) => names.Contains(name) || (names.Contains(Permission.All) && name != Permission.Self.Name);
 
     /// <summary>Whether it does something on a node of the type, or on a node that may be under it (V2).</summary>
     public bool DoesSomethingOn(Members type)
@@ -80,7 +81,8 @@ internal sealed class Access : IEquatable<Access>
         IEnumerable<Grant> own;
         if (IsRole(principal))
         {
-            var permissions = Elements(Core.Permissions).SelectMany(p => server.Schema.FindPermission(p.Text!)?.Closure ?? (IEnumerable<string>)[p.Text!]).ToHashSet();
+            var permissions = Elements(Core.Permissions).Where(p => !Permission.IsReserved(p.Text!))   // no role grants them (V4), even one that was stored before the rule
+                .SelectMany(p => server.Schema.FindPermission(p.Text!)?.Closure ?? (IEnumerable<string>)[p.Text!]).ToHashSet();
             own = Elements(Core.Nodes).Select(n => new Grant(n.Node, permissions));
         }
         else

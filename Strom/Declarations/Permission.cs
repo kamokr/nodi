@@ -9,11 +9,14 @@ public sealed class Permission : Descriptor
     /// <summary>Only the server holds it.</summary>
     public static readonly Permission Nobody = new("Strom.Nobody");
 
-    /// <summary>Every account holds it, on itself and on everything under it.</summary>
+    /// <summary>Every account holds it, on itself and on everything under it, and no one else.</summary>
     public static readonly Permission Self = new("Strom.Self");
 
-    /// <summary>What a role lists to grant every permission, including those of modules loaded later.</summary>
+    /// <summary>What a role lists to grant every permission except <see cref="Self"/>, including those of modules loaded later.</summary>
     public const string All = "*";
+
+    /// <summary>Whether a name is one of the permissions that Strom gives by itself, and that no role grants (V4).</summary>
+    internal static bool IsReserved(string name) => name == Self.Name || name == Anyone.Name || name == Nobody.Name;
 
     /// <param name="implies">Permissions of the same module, which are granted with it.</param>
     public Permission(string name, params Permission[] implies) : base(name)

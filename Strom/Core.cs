@@ -60,6 +60,10 @@ public static class Core
     public static readonly Rule OwnLogin = new("Strom.OwnLogin", "has a login that no other account has",
         n => n.Where(Login, n.Get(Login)).Count(a => a != n && a.Type == Account));
 
+    /// <summary>V4: no role grants <see cref="Permission.Self"/>, <see cref="Permission.Anyone"/> or <see cref="Permission.Nobody"/>.</summary>
+    public static readonly Rule Grantable = new("Strom.Grantable", "lists only permissions that a role can grant",
+        n => n.Get(Permissions).Keys.Count(Permission.IsReserved));
+
     /// <summary>A4.</summary>
     public static readonly Rule HasAdministrator = new("Strom.HasAdministrator", "has an administrator who can sign in",
         n => n.Children.Any(IsAdministrator) ? 0 : 1);
@@ -75,7 +79,7 @@ public static class Core
 
     public static readonly NodeType Role = new("Strom.Role")
     {
-        Under = () => [Root, Ambit], Read = SeeAccess, Manage = ManageRoles, Properties = [Name, Tags, Nodes, Permissions],
+        Under = () => [Root, Ambit], Read = SeeAccess, Manage = ManageRoles, Properties = [Name, Tags, Nodes, Permissions], Rules = [Grantable],
     };
 
     public static readonly NodeType Account = new("Strom.Account")
