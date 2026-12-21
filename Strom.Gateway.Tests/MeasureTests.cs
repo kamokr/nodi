@@ -156,10 +156,10 @@ public sealed class MeasureTests
 
         await using var host = await GatewayHost.StartAsync(test.Engine);
         var all = await FirstMessageAsync(host, test);
-        Near(110_000, all.Facts, "facts of everything");
-        Near(6.5e6, all.Json, "bytes of everything");
-        Near(0.76e6, all.Wire, "bytes of everything on the connection");
-        Assert.IsLessThanOrEqualTo(3 * 330, time, "the first message of everything");
+        Near(131_000, all.Facts, "facts of everything");
+        Near(7.7e6, all.Json, "bytes of everything");
+        Near(0.85e6, all.Wire, "bytes of everything on the connection");
+        Assert.IsLessThanOrEqualTo(3 * 220, time, "the first message of everything");
 
         // a client searches its copy, which finds what the kernel finds in the view
         await using var boss = await StromClient.ConnectAsync(host.Server(), await test.Token("boss"));

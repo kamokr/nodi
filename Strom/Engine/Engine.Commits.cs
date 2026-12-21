@@ -79,7 +79,7 @@ public sealed partial class Engine
         }
         if (written.Count + takenOut.Count > 0)
         {
-            var commit = new StoredCommit(transition.After.Sequence, Time.GetUtcNow(), by?.Account, by?.AsServer ?? false, by?.Invoked, written, takenOut, before, secrets);
+            var commit = new StoredCommit(transition.After.Sequence, Time.GetUtcNow(), by?.Account, by?.AsServer ?? false, by?.Invoked, written, takenOut, before, secrets, by?.Request);
             await _store.SaveAsync(commit).ConfigureAwait(false);
         }
     }

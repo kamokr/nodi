@@ -194,7 +194,7 @@ public sealed class Scope : Reader
     /// </summary>
     public Scope Renew()
     {
-        var scope = new Scope(_engine, Account, AsServer) { IsOfAction = IsOfAction, Invoked = Invoked };
+        var scope = new Scope(_engine, Account, AsServer) { IsOfAction = IsOfAction, Invoked = Invoked, Request = Request };
         scope.Write([.. Writes.Where(w => !Given.Contains(w.Key)).Select(w => new Write(w.Key, w.Value))]);
         foreach (var node in Created)
             scope.GiveInitialValues(node, scope.MembersOf(node)!);
@@ -234,6 +234,9 @@ public sealed class Scope : Reader
 
     /// <summary>The action whose handler it is for, which the store is told with its commit. Null: it is not the scope of an action.</summary>
     internal ActionCall? Invoked { get; init; }
+
+    /// <summary>The id of the record of the request that it is for, which the store is told with its commit. Null: none was given.</summary>
+    internal Uuid? Request { get; init; }
     internal bool IsCommitted { get; set; }
 
     internal override void Note(Cell cell)

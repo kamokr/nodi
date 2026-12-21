@@ -41,6 +41,28 @@ internal static class Committer
         }
     }
 
+    /// <summary>A server that makes the records of requests and sign-ins continuously, between commits, and writes a line for each request.</summary>
+    /// <param name="first">The number of the first one.</param>
+    public static async Task<int> RecordAsync(string path, byte[] key, int first)
+    {
+        await using var store = await SqliteStore.OpenAsync(path, [key]);
+        var engine = await new Server(store) { SignIn = TestServer.Quick }.Load(Module).StartAsync();
+        if (engine.Read().Find(Counters[0]) is null)
+            await engine.DoAsync(Create);
+        Console.WriteLine("started;");
+        var random = new Random();
+        for (var number = first; ; number++)
+        {
+            store.Add(LogWritingTests.Request(number, DateTimeOffset.UtcNow));
+            Console.WriteLine($"made {number} {DateTimeOffset.UtcNow.Ticks};");
+            store.Add(new SignInRecord(DateTimeOffset.UtcNow, System.Net.IPAddress.Loopback, null, null, SignInOutcome.NoSuchLogin));
+            if (random.Next(20) == 0)
+                await engine.DoAsync(s => s.Set(Counters[0], Count, number % 1000));
+            if (random.Next(4) == 0)
+                await Task.Delay(random.Next(1, 20));
+        }
+    }
+
     public static void Create(Scope s)
     {
         foreach (var id in Counters)

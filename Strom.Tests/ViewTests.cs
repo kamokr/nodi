@@ -61,7 +61,7 @@ public sealed class ViewTests
         Assert.AreEqual("", May("olga", "ra"));                                             // LiveView does nothing on a recorder
         Assert.AreEqual("", May("gus", "A"));
         Assert.AreEqual("Strom.Self", May("gus", "gus"));
-        Assert.AreEqual("Cctv.LiveView Cctv.Management Cctv.Playback Cctv.Ptz", May("boss", "a1"));   // Playback: to be exported
+        Assert.AreEqual("Cctv.LiveView Cctv.Management Cctv.Playback Cctv.Ptz Strom.Audit", May("boss", "a1"));   // Playback: to be exported
         Assert.AreEqual("Cctv.DeviceInfo Cctv.Management Strom.ManageAmbits", May("tom", "A"));          // recorders, ambits; not roles and accounts
 
         string May(string account, string node) => string.Join(" ", t.Read(account).Get(Id(node)).May.Select(p => p.Name).Order(StringComparer.Ordinal));

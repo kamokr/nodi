@@ -52,7 +52,7 @@ internal static class Cctv
     // ---- channels ----
 
     public static readonly Property<string> Moved = new("Cctv.Moved");
-    public static readonly NodeAction Move = new("Cctv.Move", Ptz) { Results = [Moved] };
+    public static readonly NodeAction Move = new("Cctv.Move", Ptz) { Results = [Moved], Audit = false };   // a joystick sends many each second
 
     public static readonly NodeType Channel = new("Cctv.Channel")
     {

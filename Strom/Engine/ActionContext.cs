@@ -5,10 +5,10 @@ public sealed class ActionContext
 {
     private readonly Uuid _node;
 
-    internal ActionContext(Engine engine, Uuid caller, Uuid node, NodeAction action, NodeFacts arguments, CancellationToken cancelled)
+    internal ActionContext(Engine engine, Uuid caller, Uuid node, NodeAction action, NodeFacts arguments, Uuid? request, CancellationToken cancelled)
     {
         (_node, Engine, Caller, Cancelled) = (node, engine, caller, cancelled);
-        Scope = new Scope(engine, caller, action.AsServer) { IsOfAction = true, Invoked = new ActionCall(action.Name, node) };
+        Scope = new Scope(engine, caller, action.AsServer) { IsOfAction = true, Invoked = new ActionCall(action.Name, node), Request = request };
         Arguments = new Values(arguments, id => Scope.Find(id));
         Results = new Values(find: id => Scope.Find(id));
     }

@@ -9,6 +9,7 @@ internal sealed record Trouble(string Why, string Name, string Text, Uuid? Node 
 {
     public static readonly Trouble Cancelled = new("cancelled", "Strom.Cancelled", "The request was cancelled before its commit started.");
     public static readonly Trouble TooManyRequests = new("not_now", "Strom.TooManyRequests", "Too many requests are waiting on the connection.");
+    public static readonly Trouble NoSearch = new("invalid", "Strom.NoSearch", "The connection has no such search of the audit log: it has ended, or was forgotten for newer ones.");
     public static readonly Trouble Failed = new("failed", "Strom.Failed", "An error occurred on the server.");
 
     public static Trouble Of(Problem problem) => new(WhyOf(problem.Why), problem.Name, problem.Text, problem.Node, problem.Property);

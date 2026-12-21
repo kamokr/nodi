@@ -13,6 +13,7 @@ public sealed partial class Engine
     private volatile World _world;
 
     private readonly IStore? _store;
+    private readonly TimeSpan? _auditRetention;
     private readonly IReadOnlyDictionary<string, Func<ActionContext, Task>> _handlers;
     private readonly Action<string, Exception> _onFault;
     private TaskCompletionSource _next = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -20,7 +21,7 @@ public sealed partial class Engine
     private Engine(Server server, Schema schema, IStore? store, IReadOnlyDictionary<string, Func<ActionContext, Task>> handlers, World world)
     {
         (Schema, Time, _store, _handlers, _world) = (schema, server.Time, store, handlers, world);
-        (_onFault, _log) = (server.OnFault, new Logged?[server.LogLength]);
+        (_onFault, _log, _auditRetention) = (server.OnFault, new Logged?[server.LogLength], server.AuditRetention);
         SignIns = new SignIns(this, server.SignIn);
     }
 
@@ -75,14 +76,15 @@ public sealed partial class Engine
     public Scope Begin(Uuid? account = null, bool asServer = false) => new(this, account, asServer);
 
     /// <summary>Does the work in a scope and commits it. If something it was based on has changed in the meantime, it repeats the work, up to four times. For work that only reads and writes nodes.</summary>
+    /// <param name="request">The id of the audit log's record of the request that this is for, which the store is told with the commit. Null: there is none.</param>
     /// <returns>The number of the commit.</returns>
-    public async Task<long> DoAsync(Action<Scope> work, Uuid? account = null, CancellationToken cancelled = default)
+    public async Task<long> DoAsync(Action<Scope> work, Uuid? account = null, CancellationToken cancelled = default, Uuid? request = null)
     {
         for (var again = 4; ; again--)
         {
             try
             {
-                var scope = Begin(account);
+                var scope = new Scope(this, account, asServer: false) { Request = request };
                 work(scope);
                 return await scope.CommitAsync(cancelled).ConfigureAwait(false);
             }

@@ -51,19 +51,19 @@ public sealed class TimingTests
             started = TimeSpan.FromTicks(Math.Min(started.Ticks, watch.Elapsed.Ticks));
             Assert.AreEqual(recorders * 21, server.Engine.Read().OfType(World.Recorder).Count() + server.Engine.Read().OfType(World.Channel).Count());
         }
-        var (perFact, perChange) = Room(path);
-        TestContext.WriteLine($"{recorders} recorders: a commit {perCommit:F2} ms (the document: {commit} ms), a start {started.TotalSeconds:F2} s (the document: {start} s), a fact {perFact:F0} bytes and a change {perChange:F0} (the document: 50 and 110)");
+        var (perFact, perChange, facts, all) = Room(path);
+        TestContext.WriteLine($"{recorders} recorders: a commit {perCommit:F2} ms (the document: {commit} ms), a start {started.TotalSeconds:F2} s (the document: {start} s), a fact {perFact:F0} bytes and a change {perChange:F0} (the document: 50 and 130), {facts / 1e6:F1} MB without the log and {all / 1e6:F1} MB with it");
         if (Environment.GetEnvironmentVariable("STROM_SLOW_DISK") is null)
         {
             Assert.IsLessThan(commit * 3, perCommit);   // a disk takes longer to sync while other programs write to it, and tests run in Debug
             Assert.IsLessThan(start * 3, started.TotalSeconds);
         }
         Assert.IsInRange(50 * 0.85, 50 * 1.15, perFact);   // about: within 15 percent
-        Assert.IsInRange(110 * 0.85, 110 * 1.15, perChange);
+        Assert.IsInRange(130 * 0.85, 130 * 1.15, perChange);
     }
 
-    /// <returns>The bytes that a fact takes, in the file without records and free pages, and that a change takes in the log, in the file as the server left it, as the document measures them. It deletes the records.</returns>
-    private static (double PerFact, double PerChange) Room(string path)
+    /// <returns>The bytes that a fact takes, in the file without records and free pages, and that a change takes in the log, in the file as the server left it, as the document measures them. Then the bytes of all facts, and of the file. It deletes the records.</returns>
+    private static (double PerFact, double PerChange, long Facts, long All) Room(string path)
     {
         using var db = Open(path);
         long Pragma(string name) => (long)Scalar(db, $"PRAGMA {name}")!;
@@ -72,7 +72,7 @@ public sealed class TimingTests
         foreach (var sql in new[] { "DELETE FROM Changes", "DELETE FROM Commits", "VACUUM" })
             Scalar(db, sql);
         var withoutRecords = Pragma("page_count") * Pragma("page_size");
-        return ((double)withoutRecords / facts, (double)(withRecords - withoutRecords) / changes);
+        return ((double)withoutRecords / facts, (double)(withRecords - withoutRecords) / changes, withoutRecords, withRecords);
     }
 
     /// <summary>The core's example world, as Persistence measured it.</summary>

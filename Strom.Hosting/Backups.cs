@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Strom;
 
-/// <summary>H9: makes a backup when the folder contains none that is recent enough, and then deletes the oldest ones.</summary>
+/// <summary>H9: makes a backup when the folder contains none that is recent enough, or before an upgrade, and then deletes the oldest ones.</summary>
 internal sealed class Backups(Func<string, Task> make, BackupSettings settings, TimeProvider time, ILogger log)
 {
     private const string Before = "strom-", After = ".db", Partial = ".partial", Format = "yyyyMMdd'T'HHmmss'Z'";
@@ -34,14 +34,7 @@ internal sealed class Backups(Func<string, Task> make, BackupSettings settings, 
             if (due > now)
                 return due - now;
 
-            foreach (var interrupted in Files(After + Partial))
-                File.Delete(interrupted.Path);
-            var path = Path.Combine(settings.Folder, Before + now.ToString(Format, CultureInfo.InvariantCulture) + After);
-            await make(path + Partial).ConfigureAwait(false);
-            File.Move(path + Partial, path);
-            log.LogInformation("The server has made the backup {Path}.", path);
-            foreach (var old in Files(After).OrderByDescending(b => b.Made).Skip(settings.Retained))
-                File.Delete(old.Path);
+            await MakeAsync(now).ConfigureAwait(false);
             return settings.Every;
         }
         catch (Exception e)
@@ -49,6 +42,18 @@ internal sealed class Backups(Func<string, Task> make, BackupSettings settings, 
             log.LogError(e, "The backup in {Folder} failed. The server tries again in 1 hour.", settings.Folder);
             return Retry;
         }
+    }
+
+    public async Task MakeAsync(DateTimeOffset now)
+    {
+        foreach (var interrupted in Files(After + Partial))
+            File.Delete(interrupted.Path);
+        var path = Path.Combine(settings.Folder, Before + now.ToString(Format, CultureInfo.InvariantCulture) + After);
+        await make(path + Partial).ConfigureAwait(false);
+        File.Move(path + Partial, path);
+        log.LogInformation("The server has made the backup {Path}.", path);
+        foreach (var old in Files(After).OrderByDescending(b => b.Made).Skip(settings.Retained))
+            File.Delete(old.Path);
     }
 
     /// <summary>The files whose names have the form that the server gives to its backups. It touches no others.</summary>

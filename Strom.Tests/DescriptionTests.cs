@@ -70,7 +70,7 @@ internal static class Plan
     public static readonly Permission Sign = new("Extra.Sign");
     public static readonly Property<bool> Signed = new("Extra.Signed"), Final = new("Extra.Final") { Read = Permission.Anyone, Write = Draw };
     public static readonly Ref By = new("Extra.By");
-    public static readonly NodeAction Countersign = new("Extra.Countersign", Sign);
+    public static readonly NodeAction Countersign = new("Extra.Countersign", Sign) { Audit = false };   // which only the server uses
     public static readonly Signal Released = new("Extra.Released", Sign);
     public static readonly Module Extra = new("Extra")
     {
@@ -98,7 +98,7 @@ public sealed class DescriptionTests
         var described = Described(Plan.Module, Plan.Extra);
         CollectionAssert.AreEqual(new[] { "permissions", "types" }, described.Select(m => m.Key).ToList());
         string[] OfStrom(string list) => [.. described[list]!.AsArray().Select(d => (string)d!["name"]!).TakeWhile(n => n.StartsWith("Strom.", StringComparison.Ordinal))];
-        CollectionAssert.AreEqual(new[] { "Strom.ManageAmbits", "Strom.SeeAccess", "Strom.ManageRoles", "Strom.ManageAccounts", "Strom.ManageAccess" }, OfStrom("permissions"));
+        CollectionAssert.AreEqual(new[] { "Strom.ManageAmbits", "Strom.SeeAccess", "Strom.ManageRoles", "Strom.ManageAccounts", "Strom.ManageAccess", "Strom.Audit" }, OfStrom("permissions"));
         CollectionAssert.AreEqual(new[] { "Strom.Root", "Strom.Ambit", "Strom.Role", "Strom.Account" }, OfStrom("types"));
 
         Same("""

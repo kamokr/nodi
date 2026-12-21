@@ -22,7 +22,7 @@ public sealed record SignInSettings
     /// <summary>How many passwords are hashed at a time (L6).</summary>
     public int Hashing { get; init; } = 2;
 
-    /// <summary>Called with each record of a sign-in attempt (L7), until Audit specifies where records are stored.</summary>
+    /// <summary>Called with each record of a sign-in attempt (L7), for the audit log.</summary>
     public Action<SignInRecord>? Recorded { get; init; }
 
     /// <summary>For tests, whose servers hash many passwords: the iterations of each new hash (L1).</summary>

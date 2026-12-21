@@ -15,10 +15,13 @@ public sealed record RunSettings
     /// <summary>Where the server makes its backups, and when (H9). Null: it makes none.</summary>
     public required BackupSettings? Backups { get; init; }
 
+    /// <summary>How long the audit log retains its records (Audit's E10). Null: forever.</summary>
+    public TimeSpan? AuditRetention { get; init; } = TimeSpan.FromDays(90);
+
     /// <summary>The names of the modules without which the server may start if they do not fit (H3).</summary>
     public IReadOnlyCollection<string> StartWithout { get; init; } = [];
 
-    /// <summary>The server replaces its <c>TokenKey</c> with that of the store (L4).</summary>
+    /// <summary>The server replaces its <c>TokenKey</c> with that of the store (L4), and stores each record before it passes it to <c>Recorded</c>, as it does with those of the <see cref="Gateway"/>.</summary>
     public SignInSettings SignIn { get; init; } = new();
 
     public GatewaySettings Gateway { get; init; } = new();
@@ -35,6 +38,8 @@ public sealed record RunSettings
         ArgumentException.ThrowIfNullOrWhiteSpace(Database);
         if (KeyFile is null == Keys is null)
             throw new ArgumentException("Either KeyFile or Keys has to be set, and not both.");
+        if (AuditRetention is { } retention)
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(retention, TimeSpan.Zero, nameof(AuditRetention));
         if (Backups is { } backups)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(backups.Folder);

@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Strom.Gateway\Strom.Gateway.csproj" />
     <ProjectReference Include="..\Strom.Client\Strom.Client.csproj" />
+    <ProjectReference Include="..\Strom.Sqlite\Strom.Sqlite.csproj" />
   </ItemGroup>
 
   <!-- The sample module, its tree and random writes, as the kernel's tests have them. -->

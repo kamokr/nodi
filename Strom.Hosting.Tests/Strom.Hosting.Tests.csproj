@@ -22,12 +22,13 @@
     <ProjectReference Include="..\Strom.Client\Strom.Client.csproj" />
   </ItemGroup>
 
-  <!-- The clock that a test advances, as the kernel's tests have it, and the folder of the store's tests. -->
+  <!-- The clock that a test advances, as the kernel's tests have it, and the folder and the old files of the store's tests. -->
   <ItemGroup>
     <Compile Include="..\Strom.Tests\Cctv.cs" Link="Kernel\Cctv.cs" />
     <Compile Include="..\Strom.Tests\MemoryStore.cs" Link="Kernel\MemoryStore.cs" />
     <Compile Include="..\Strom.Tests\TestServer.cs" Link="Kernel\TestServer.cs" />
     <Compile Include="..\Strom.Sqlite.Tests\Folder.cs" Link="Store\Folder.cs" />
+    <Compile Include="..\Strom.Sqlite.Tests\OldFile.cs" Link="Store\OldFile.cs" />
   </ItemGroup>
 
   <ItemGroup>

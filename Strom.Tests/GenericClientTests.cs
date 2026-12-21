@@ -55,10 +55,13 @@ public sealed class GenericClientTests
             {
                 var property = TypeOf(node)["properties"]!.AsArray().Single(p => (string)p!["name"]! == (string)condition!["property"]!)!;
                 var json = _facts[node].SingleOrDefault(f => f.Property == (string)condition!["property"]!)?.Json;
-                return Holds(node, property["read"]!) ? condition!["values"]!.AsArray().Any(v => v!.ToJsonString(Relaxed) == json) : (bool?)null;
+                return Reads(node, property["read"]!) ? condition!["values"]!.AsArray().Any(v => v!.ToJsonString(Relaxed) == json) : (bool?)null;
             }).ToList();
             return conditions.Contains(false) ? false : conditions.Contains(null) ? null : true;
         }
+
+        /// <summary>V3.</summary>
+        private bool Reads(Uuid node, JsonNode read) => Holds(node, read) || ((string)read! != Permission.Nobody.Name && Holds(node, Core.Audit.Name));
 
         private static bool Lists(JsonNode names, JsonNode name) => names.AsArray().Any(n => (string)n! == (string)name!);
     }

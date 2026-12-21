@@ -26,7 +26,8 @@ public sealed class CrashTests
         for (var run = 0; run < runs; run++)
         {
             var (answered, answeredCount, numbers) = (kept, count, new List<long>());
-            foreach (var words in (await RunAndKillAsync(path, key, onceStarted: random.Next(4) > 0, TimeSpan.FromMilliseconds(random.Next(400)))).Select(l => l.TrimEnd(';').Split(' ')))
+            var (lines, _) = await RunAndKillAsync(["commit", path, Convert.ToHexString(key)], onceStarted: random.Next(4) > 0, TimeSpan.FromMilliseconds(random.Next(400)));
+            foreach (var words in lines.Select(l => l.TrimEnd(';').Split(' ')))
             {
                 if (words[0] == "started")
                 {
@@ -64,11 +65,12 @@ public sealed class CrashTests
     }
 
     /// <summary>Runs a server and kills it some time later, counted from its launch or, however long it takes to start, from when it has started.</summary>
-    /// <returns>The complete lines that the server wrote before it was killed.</returns>
-    private static async Task<string[]> RunAndKillAsync(string path, byte[] key, bool onceStarted, TimeSpan after)
+    /// <param name="arguments">Which server (<see cref="Program"/>).</param>
+    /// <returns>The complete lines that the server wrote before it was killed, and when it was.</returns>
+    public static async Task<(string[] Lines, DateTimeOffset Killed)> RunAndKillAsync(string[] arguments, bool onceStarted, TimeSpan after)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var argument in new[] { typeof(Committer).Assembly.Location, "commit", path, Convert.ToHexString(key) })
+        foreach (var argument in arguments.Prepend(typeof(Committer).Assembly.Location))
             start.ArgumentList.Add(argument);
         using var process = Process.Start(start)!;
         var (started, errors) = (process.StandardOutput.ReadLineAsync(), process.StandardError.ReadToEndAsync());   // its first line says that it has started
@@ -78,9 +80,10 @@ public sealed class CrashTests
         await Task.Delay(after);
         if (process.HasExited)
             Assert.Fail($"The server stopped by itself: {await errors}");
+        var killed = DateTimeOffset.UtcNow;
         process.Kill(entireProcessTree: true);
         await process.WaitForExitAsync();
-        return [.. $"{await started}\n{await others}".Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.EndsWith(';'))];
+        return ([.. $"{await started}\n{await others}".Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.EndsWith(';'))], killed);
 
         async Task<string> ReadOthersAsync()
         {

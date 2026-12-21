@@ -71,6 +71,33 @@ public sealed class StoreTests
     }
 
     [TestMethod]
+    public async Task The_store_is_told_which_record_belongs_to_a_commit_and_nothing_where_there_is_none()
+    {
+        var other = new NodeAction("X.Other", LiveView);
+        TestServer t = null!;
+        t = await StartAsync(s => s.Load(new Module("X") { Extensions = [new Extension(Channel) { Read = LiveView, Manage = LiveView, Actions = [other] }] })
+            .Handle(other, async c =>
+            {
+                await t.Engine.DoAsync(o => o.Set(Id("rb"), Port, 9000));   // a commit of the server's own, which the request did not make
+                c.Renew();
+                c.Scope.Put(c.Node.Id, Core.Tags, "k", new Tag("v"));
+            }));
+        var saved = new List<StoredCommit>();
+        t.Store.Saving = commit =>
+        {
+            saved.Add(commit);
+            return Task.CompletedTask;
+        };
+        var ids = Enumerable.Range(0, 4).Select(_ => Uuid.NewRandom()).ToList();
+        await t.Engine.DoAsync(s => s.Set(Id("ra"), Port, 8001), Id("ada"), request: ids[0]);
+        await t.Engine.InvokeAsync(Id("ada"), Id("ra"), Identify, request: ids[1]);   // which acts as the server
+        await t.Engine.InvokeAsync(Id("ada"), Id("a1"), "X.Other", null, request: ids[2]);
+        await t.Engine.DoAsync(s => s.Send(Id("ra"), Restarted, v => v.Set(At, t.Time.Now)), request: ids[3]);   // stores nothing
+        await t.Engine.DoAsync(s => s.Set(Id("ra"), Port, 8002), Id("ada"));
+        CollectionAssert.AreEqual(new Uuid?[] { ids[0], ids[1], null, ids[2], null }, saved.Select(c => c.Request).ToList());
+    }
+
+    [TestMethod]
     public async Task A_commit_that_keeps_nothing_is_not_given_to_the_store()
     {
         var t = await StartAsync();

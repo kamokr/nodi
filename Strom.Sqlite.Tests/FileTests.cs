@@ -69,7 +69,6 @@ public sealed class FileTests
     [TestMethod]
     public async Task A_new_file_gets_the_layout_and_one_of_a_newer_layout_is_refused()
     {
-        // layout 1 is the first: files of older layouts come with the next one
         using var folder = new Folder();
         var (path, keys) = (folder.File("strom.db"), new[] { NewKey() });
         await using (await StartAsync(path, keys, fill: true))
@@ -77,10 +76,10 @@ public sealed class FileTests
         }
         using (var db = Open(path))
         {
-            Assert.AreEqual(1L, Scalar(db, "PRAGMA user_version"));
+            Assert.AreEqual(2L, Scalar(db, "PRAGMA user_version"));
             Assert.Contains("USING INDEX CommitsInTime", Plan(db, "SELECT * FROM Commits WHERE Time >= '2026-12-07'"), "the log is searched by time");
             Assert.Contains("USING INDEX ChangesOfNodes", Plan(db, "SELECT * FROM Changes WHERE Node = x'00'"), "and by node");
-            Scalar(db, "PRAGMA user_version = 2");
+            Scalar(db, "PRAGMA user_version = 3");
         }
         await Assert.ThrowsExactlyAsync<NotSupportedException>(() => SqliteStore.OpenAsync(path, keys));
         foreach (var file in new[] { path, path + ".lock" })   // the refused store has released both at once
@@ -89,13 +88,124 @@ public sealed class FileTests
             }
 
         using (var db = Open(path))
-            Scalar(db, "PRAGMA user_version = 1");
+            Scalar(db, "PRAGMA user_version = 2");
         await using (var server = await StartAsync(path, keys))   // and changed nothing
             Assert.AreEqual("Site A", server.Engine.Read().Get(Id("A")).Get(Core.Name));
 
         File.WriteAllBytes(folder.File("empty.db"), []);   // an empty file counts as none
         await using var empty = await StartAsync(folder.File("empty.db"), keys);
         Assert.IsNotNull(empty.Engine.Read().Find(Core.RootId));
+    }
+
+    /// <summary>A file with layout 1, which holds what the sample server stored.</summary>
+    /// <returns>Its facts, and its commits with their changes.</returns>
+    private static async Task<(string Facts, string Log)> CreateOldAsync(Folder folder, string path, IReadOnlyList<byte[]> keys)
+    {
+        var current = folder.File("current.db");
+        await using (var server = await StartAsync(current, keys, fill: true))
+        {
+            await server.Engine.DoAsync(s => s.Set(Id("rb"), Cctv.Port, 8001), Id("tom"));
+            await server.Engine.InvokeAsync(Id("ada"), Id("ra"), Cctv.Identify);
+        }
+        OldFile.Create(path, current);
+        using var db = Open(path);
+        return Held(db);
+    }
+
+    private static (string Facts, string Log) Held(SqliteConnection db) => (
+        (string)Scalar(db, "SELECT group_concat(hex(Node) || Property || Key || ifnull(Json, '-') || ifnull(hex(Sealed), '-'), ';' ORDER BY Node, Property, Key) FROM Facts")!,
+        (string)Scalar(db, "SELECT group_concat(Number || Time || ifnull(hex(Account), '-') || AsServer || ifnull(Action, '-') || ifnull(hex(ActionNode), '-'), ';' ORDER BY Number) FROM Commits")!
+        + (string)Scalar(db, "SELECT group_concat(Number || hex(Node) || Property || Key || ifnull(Before, '-') || ifnull(After, '-'), ';' ORDER BY Number, Node, Property, Key) FROM Changes")!);
+
+    [TestMethod]
+    [DataRow(false, DisplayName = "without a backup")]
+    [DataRow(true, DisplayName = "with a backup before it")]
+    public async Task A_file_of_an_older_layout_is_upgraded_with_its_facts_and_its_log(bool backUp)
+    {
+        using var folder = new Folder();
+        var (path, backup, keys, backups) = (folder.File("strom.db"), folder.File("backup.db"), new[] { NewKey() }, 0);
+        var held = await CreateOldAsync(folder, path, keys);
+        Func<Func<string, Task>, Task>? before = !backUp ? null : async make =>
+        {
+            backups++;
+            using (var db = Open(path))
+                Assert.AreEqual(1L, Scalar(db, "PRAGMA user_version"), "before anything is upgraded");
+            await make(backup);
+        };
+        await using (await SqliteStore.OpenAsync(path, keys, beforeUpgrade: before))
+        {
+        }
+        foreach (var file in backUp ? new[] { path, backup } : [path])
+        {
+            using var db = Open(file);
+            Assert.AreEqual(file == path ? 2L : 1L, Scalar(db, "PRAGMA user_version"));
+            Assert.AreEqual(held, Held(db));
+            Assert.AreEqual(file == path ? 1L : 0L, Scalar(db, "SELECT count(*) FROM Store WHERE Name = 'Tokens'"), "a backup never holds the token key (P8)");
+        }
+        Assert.AreEqual(backUp ? 1 : 0, backups);
+
+        foreach (var file in backUp ? new[] { path, backup } : [path])   // the server continues with either
+        {
+            await using var server = await StartAsync(file, keys);
+            Assert.AreEqual((8001, "of 10.0.0.A"), (server.Engine.Read().Get(Id("rb")).Get(Cctv.Port), server.Engine.Read().Get(Id("ra")).Get(Cctv.Firmware)));
+            var (page, next) = await server.Engine.ReadLogAsync(Id("boss"), new() { Limit = 1000 });
+            Assert.IsNull(next);
+            Assert.IsTrue(page.Entries is [CommitEntry { Action.Name: "Cctv.Identify", Request: null }, CommitEntry { Changes.Count: 1, Request: null }, ..] && page.Entries.All(e => e is CommitEntry), "its commits are entries without requests");
+        }
+
+        // neither a file that has the layout nor a new one is upgraded
+        await using (await SqliteStore.OpenAsync(path, keys, beforeUpgrade: before))
+        await using (await SqliteStore.OpenAsync(folder.File("new.db"), keys, beforeUpgrade: before))
+        {
+        }
+        Assert.AreEqual(backUp ? 1 : 0, backups);
+    }
+
+    [TestMethod]
+    public async Task A_file_is_not_upgraded_if_the_backup_before_it_fails()
+    {
+        using var folder = new Folder();
+        var (path, keys) = (folder.File("strom.db"), new[] { NewKey() });
+        var held = await CreateOldAsync(folder, path, keys);
+        var waiting = Stopwatch.StartNew();
+        var inUse = new IOException("The backup is in use.", unchecked((int)0x80070020));   // which it does not take for the database
+        var failed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => SqliteStore.OpenAsync(path, keys, beforeUpgrade: _ => throw inUse));
+        Assert.IsLessThan(SqliteStore.Patience / 2, waiting.Elapsed, "it does not try again");
+        Assert.AreEqual(inUse, failed.InnerException);
+        using (new FileStream(path + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None))   // the store has released the file
+        {
+        }
+        using var db = Open(path);
+        Assert.AreEqual(1L, Scalar(db, "PRAGMA user_version"));
+        Assert.AreEqual(held, Held(db));
+    }
+
+    [TestMethod]
+    public async Task The_log_is_searched_through_indexes()
+    {
+        using var folder = new Folder();
+        await using (await StartAsync(folder.File("strom.db"), [NewKey()], fill: true))
+        {
+        }
+        using var db = Open(folder.File("strom.db"));
+        foreach (var (sql, index) in new[]
+        {
+            ("SELECT * FROM Commits WHERE (Time, Number) < ('2026', 5) AND Time >= '2025' ORDER BY Time DESC, Number DESC", "CommitsInTime"),
+            ("SELECT * FROM Records WHERE (Time, Id) < ('2026', 5) AND Time >= '2025' ORDER BY Time DESC, Id DESC", "RecordsInTime"),
+            ("SELECT * FROM Records WHERE (Time, Id) < ('2026', 5) AND Time >= '2025' AND Refused = 1 ORDER BY Time DESC, Id DESC", "RefusedInTime"),
+            ("SELECT Number FROM Commits WHERE Request = x'00'", "CommitsOfRequests"),
+            ("SELECT Number FROM Commits WHERE Account IN (x'00')", "CommitsOfAccounts"),
+            ("SELECT Number FROM Commits WHERE ActionNode IN (x'00')", "CommitsOfActions"),
+            ("SELECT Id FROM Records WHERE Account IN (x'00')", "RecordsOfAccounts"),
+            ("SELECT * FROM Records WHERE Number = 5", "RecordsOfCommits"),
+            ("SELECT Number, Before, After FROM Changes WHERE Node = x'00' AND Property = 'Strom.Parent' ORDER BY Number", "LivesOfNodes"),
+            ("SELECT Node FROM Changes WHERE Property = 'Strom.Parent' AND Before = 'x'", "DeletedUnder"),
+            ("DELETE FROM RecordNodes WHERE Record = 5", "NodesOfRecords"),
+        })
+        {
+            var plan = Plan(db, sql);
+            Assert.IsTrue(plan.Contains($"INDEX {index}") && !plan.Contains("TEMP B-TREE"), $"{sql}: {plan}");
+        }
     }
 
     [TestMethod]

@@ -67,6 +67,9 @@ public sealed class NodeAction(string name, Permission permission) : Descriptor(
 
     /// <summary>Its handler's scope sees everything, and may write what the caller may not.</summary>
     public bool AsServer { get; init; }
+
+    /// <summary>Whether its invocations are recorded in the audit log (Audit's E2). What its handler stores has a record in any case.</summary>
+    public bool Audit { get; init; } = true;
 }
 
 /// <summary>A condition that a node holds one of several values in one of its own properties. It is data, so that clients can show why an action is not available.</summary>

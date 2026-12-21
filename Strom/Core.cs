@@ -20,6 +20,9 @@ public static class Core
     public static readonly Permission ManageAccounts = new("Strom.ManageAccounts", SeeAccess);
     public static readonly Permission ManageAccess = new("Strom.ManageAccess", ManageRoles, ManageAccounts);
 
+    /// <summary>Reads everything on its nodes (V3), and the audit log about them (Audit's E6). It does nothing else.</summary>
+    public static readonly Permission Audit = new("Strom.Audit");
+
     // ---- properties ----
 
     public static readonly Property<string> Name = new("Strom.Name") { Required = true, MaxLength = 255, Read = Permission.Anyone };
@@ -83,7 +86,7 @@ public static class Core
 
     public static readonly Module Module = new("Strom")
     {
-        Permissions = [ManageAmbits, SeeAccess, ManageRoles, ManageAccounts, ManageAccess], Types = [Root, Ambit, Role, Account],
+        Permissions = [ManageAmbits, SeeAccess, ManageRoles, ManageAccounts, ManageAccess, Audit], Types = [Root, Ambit, Role, Account],
     };
 
     private static bool IsAdministrator(Node n) => n.Type == Account && n.Get(Enabled) && n.Has(Password)

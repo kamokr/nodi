@@ -21,6 +21,10 @@ internal sealed record WriteRequest(IReadOnlyList<Written> Writes, bool Form) : 
 /// <param name="Form">An <c>action_form</c>, which invokes nothing.</param>
 internal sealed record InvokeRequest(Uuid Node, string Action, string? Arguments, bool Form) : Op { public override bool NamesCommit => !Form; }
 
+/// <param name="Search">The search that it continues. Null: it starts one.</param>
+/// <param name="LooksFor">What the search that it starts looks for.</param>
+internal sealed record LogRequest(Uuid? Search, LogSearch? LooksFor) : Op;
+
 /// <summary>One write of a <c>write</c> or a <c>form</c>, as the kernel's entry point for JSON accepts it (W9).</summary>
 internal abstract record Written
 {
@@ -82,6 +86,17 @@ internal static class Requests
                 var arguments = f.Optional("arguments") is { } given ? given.ValueKind == JsonValueKind.Object ? given.GetRawText() : throw f.WrongForm("arguments") : null;
                 return new InvokeRequest(f.Id("node"), f.String("action"), arguments, op == "action_form");
             }
+            case "log":
+            {
+                var f = new Fields(request, "The request", "id", "op", "search", "from", "to", "account", "node", "refused", "limit");
+                if (f.OptionalId("search") is { } search)
+                    return f.Count == 3 ? new LogRequest(search, null) : throw new Refusing(Trouble.Malformed("A log request names a search, or what to look for, not both."));
+                return new LogRequest(null, new LogSearch
+                {
+                    From = f.OptionalTime("from"), To = f.OptionalTime("to"), Account = f.OptionalId("account"), Node = f.OptionalId("node"),
+                    Refused = f.OptionalBoolean("refused") ?? false, Limit = f.Has("limit") ? (int)f.Integer("limit", 1, LogSearch.MostEntries) : new LogSearch().Limit,
+                });
+            }
             case "renew":
                 _ = new Fields(request, "The request", "id", "op");
                 return new RenewRequest();
@@ -98,7 +113,6 @@ internal static class Requests
                 throw new Refusing(Trouble.Malformed(op is null ? "The request has no op." : $"There is no op {op}."));
         }
     }
-
 
     private static Written WrittenOf(JsonElement element)
     {
@@ -168,6 +182,8 @@ internal static class Requests
             }
         }
 
+        public int Count => _fields.Count;
+
         public bool Has(string name) => _fields.ContainsKey(name);
 
         public JsonElement? Optional(string name) => _fields.TryGetValue(name, out var value) ? value : null;
@@ -183,6 +199,23 @@ internal static class Requests
         public Uuid Id(string name) => Uuid.TryParse(String(name), out var id) ? id : throw WrongForm(name);
 
         public Uuid? OptionalId(string name) => Has(name) ? Id(name) : null;
+
+        public bool? OptionalBoolean(string name) => Optional(name)?.ValueKind switch { null => null, JsonValueKind.True => true, JsonValueKind.False => false, _ => throw WrongForm(name) };
+
+        /// <summary>In the form in which W7 serializes a time.</summary>
+        public DateTimeOffset? OptionalTime(string name)
+        {
+            if (Optional(name) is not { } value)
+                return null;
+            try
+            {
+                return value.Deserialize<DateTimeOffset>(StromJson.Options);
+            }
+            catch (Exception e) when (e is JsonException or FormatException or InvalidOperationException)
+            {
+                throw WrongForm(name);
+            }
+        }
 
         public long Integer(string name, long min, long max)
             => Required(name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt64(out var number) && number >= min && number <= max ? number : throw WrongForm(name);

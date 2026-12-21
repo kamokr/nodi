@@ -3,16 +3,17 @@ namespace Strom;
 public sealed partial class Engine
 {
     /// <summary>Invokes an action for an account (C1 to C3).</summary>
+    /// <param name="request">The id of the audit log's record of the request, which the store is told with the commit. Null: there is none.</param>
     /// <exception cref="Refused">Nothing was written.</exception>
     /// <exception cref="Failed">The handler failed, and nothing was written.</exception>
-    public async Task<Answer> InvokeAsync(Uuid account, Uuid node, NodeAction action, Action<Values>? arguments = null, CancellationToken cancelled = default)
+    public async Task<Answer> InvokeAsync(Uuid account, Uuid node, NodeAction action, Action<Values>? arguments = null, CancellationToken cancelled = default, Uuid? request = null)
     {
         (var view, action) = Called(account, node, action);
         var given = ArgumentsOf(node, action, arguments, view, out var problems);
         if (problems.Count > 0)
             throw new Refused(problems);
 
-        var context = new ActionContext(this, account, node, action, given, cancelled);
+        var context = new ActionContext(this, account, node, action, given, request, cancelled);
         try
         {
             await _handlers[action.Name](context).ConfigureAwait(false);
@@ -36,14 +37,14 @@ public sealed partial class Engine
     /// <summary>The same with names and JSON from outside the server (W9).</summary>
     /// <param name="action">The name of an action of the node's type.</param>
     /// <param name="arguments">A values object, with each member deserialized strictly as the declared type.</param>
-    /// <inheritdoc cref="InvokeAsync(Uuid, Uuid, NodeAction, Action{Values}?, CancellationToken)"/>
-    public Task<Answer> InvokeAsync(Uuid account, Uuid node, string action, string? arguments, CancellationToken cancelled = default)
+    /// <inheritdoc cref="InvokeAsync(Uuid, Uuid, NodeAction, Action{Values}?, CancellationToken, Uuid?)"/>
+    public Task<Answer> InvokeAsync(Uuid account, Uuid node, string action, string? arguments, CancellationToken cancelled = default, Uuid? request = null)
     {
         var declared = ActionNamed(account, node, action);
-        return InvokeAsync(account, node, declared, ArgumentsFrom(declared, arguments), cancelled);
+        return InvokeAsync(account, node, declared, ArgumentsFrom(declared, arguments), cancelled, request);
     }
 
-    /// <inheritdoc cref="InvokeAsync(Uuid, Uuid, string, string?, CancellationToken)"/>
+    /// <inheritdoc cref="InvokeAsync(Uuid, Uuid, string, string?, CancellationToken, Uuid?)"/>
     public Form FormOf(Uuid account, Uuid node, string action, string? arguments)
     {
         var declared = ActionNamed(account, node, action);

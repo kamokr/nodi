@@ -13,13 +13,16 @@ namespace Strom;
 internal sealed class RunningServer(RunSettings settings, StromBuilder parts, IServiceProvider container, IHostApplicationLifetime application, IHostLifetime lifetime, IOptions<HostOptions> host, ILoggerFactory logs)
     : IHostedLifecycleService, IAsyncDisposable
 {
+    /// <summary>E10: how often the server deletes the records of the audit log that are too old.</summary>
+    private static readonly TimeSpan BetweenDeletions = TimeSpan.FromHours(1);
+
     private readonly ILogger _log = logs.CreateLogger("Strom");
     private readonly SemaphoreSlim _backingUp = new(1, 1);
     private readonly CancellationTokenSource _stopping = new();
     private SqliteStore? _store;
     private Engine? _engine;
     private Services? _services;
-    private Task _backups = Task.CompletedTask;
+    private Task _backups = Task.CompletedTask, _deletions = Task.CompletedTask;
     private RestartNeededException? _restartNeeded;
     private bool _started;
 
@@ -37,7 +40,7 @@ internal sealed class RunningServer(RunSettings settings, StromBuilder parts, IS
     {
         try
         {
-            (_store, _engine) = await OpenAsync(create: false, cancelled).ConfigureAwait(false);
+            var (store, engine) = (_store, _engine) = await OpenAsync(create: false, cancelled).ConfigureAwait(false);
             var broken = _engine.Broken();
             if (broken.Any(b => b.Problem.Name == Core.HasAdministrator.Name))   // H4
                 throw new InvalidOperationException("No one can sign in as the administrator of this server. Set it up, or recover its administrator, before starting it.");
@@ -46,6 +49,11 @@ internal sealed class RunningServer(RunSettings settings, StromBuilder parts, IS
 
             Gateway = new Gateway(_engine, settings.Gateway with
             {
+                Recorded = record =>
+                {
+                    store.Add(record);
+                    settings.Gateway.Recorded?.Invoke(record);
+                },
                 OnFault = (where, e) =>
                 {
                     _log.LogError(e, "A fault in the Gateway: {Where}.", where);
@@ -70,6 +78,8 @@ internal sealed class RunningServer(RunSettings settings, StromBuilder parts, IS
         Gateway!.Start();
         if (settings.Backups is { } backups)
             _backups = Task.Run(() => new Backups(BackupAsync, backups, settings.Time, _log).RunAsync(_stopping.Token), CancellationToken.None);
+        if (settings.AuditRetention is { } retention)
+            _deletions = Task.Run(() => DeleteOldRecordsAsync(_store!, retention, _stopping.Token), CancellationToken.None);
         _started = true;
         _log.LogInformation("The server has started at commit {Number}.", Engine.Sequence);
         return Task.CompletedTask;
@@ -89,10 +99,21 @@ internal sealed class RunningServer(RunSettings settings, StromBuilder parts, IS
         var store = await OpenStoreAsync(create).ConfigureAwait(false);
         try
         {
+            store.RecordsWaiting = OnRecordsWaiting;
+            store.RecordsDropped = gap => _log.LogError("The audit log lacks {Count} records of requests and sign-ins, from {From} to {Until}, because they could not be written.", gap.Lost, gap.From, gap.Until);
             Opened?.Invoke(store);
             var server = new Server(new Watched(store, OnRestartNeeded))
             {
-                Time = settings.Time, LogLength = settings.LogLength, SignIn = settings.SignIn with { TokenKey = store.TokenKey },
+                Time = settings.Time, LogLength = settings.LogLength, AuditRetention = settings.AuditRetention,
+                SignIn = settings.SignIn with
+                {
+                    TokenKey = store.TokenKey,
+                    Recorded = record =>
+                    {
+                        store.Add(record);
+                        settings.SignIn.Recorded?.Invoke(record);
+                    },
+                },
                 OnFault = (where, e) => _log.LogError(e, "A fault in {Where}.", where),
             };
             var engine = await parts.Fill(server, container).StartAsync(cancelled).ConfigureAwait(false);
@@ -123,7 +144,16 @@ internal sealed class RunningServer(RunSettings settings, StromBuilder parts, IS
                 throw new FileNotFoundException($"The key file {file} does not exist. Without its keys, the secrets in {settings.Database} cannot be read.", file);
             KeyFile.Create(file);
         }
-        return await SqliteStore.OpenAsync(settings.Database, settings.Keys ?? KeyFile.Read(settings.KeyFile!), forgetLost, endSessions).ConfigureAwait(false);
+        return await SqliteStore.OpenAsync(settings.Database, settings.Keys ?? KeyFile.Read(settings.KeyFile!), forgetLost, endSessions, BeforeUpgradeAsync).ConfigureAwait(false);
+    }
+
+    /// <summary>H9: a backup that still has the old layout. If it fails, the server does not start.</summary>
+    private async Task BeforeUpgradeAsync(Func<string, Task> backUp)
+    {
+        if (settings.Backups is { } backups)
+            await new Backups(backUp, backups, settings.Time, _log).MakeAsync(settings.Time.GetUtcNow()).ConfigureAwait(false);
+        else
+            _log.LogWarning("The layout of the database {Path} is upgraded without a backup, because the server makes none.", settings.Database);
     }
 
     // ---- while it runs ----
@@ -141,6 +171,44 @@ internal sealed class RunningServer(RunSettings settings, StromBuilder parts, IS
         {
             _backingUp.Release();
         }
+    }
+
+    /// <summary>E10.</summary>
+    private async Task DeleteOldRecordsAsync(SqliteStore store, TimeSpan retention, CancellationToken stopping)
+    {
+        while (true)
+        {
+            try
+            {
+                await store.DeleteRecordsAsync(settings.Time.GetUtcNow() - retention, stopping).ConfigureAwait(false);
+            }
+            catch (Exception e) when (!stopping.IsCancellationRequested)
+            {
+                _log.LogError(e, "Old records of the audit log could not be deleted. The server tries again in 1 hour.");
+            }
+            catch (Exception)
+            {
+                return;
+            }
+            try
+            {
+                await Task.Delay(BetweenDeletions, settings.Time, stopping).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>E4.</summary>
+    /// <param name="failure">Null: they can be written again.</param>
+    private void OnRecordsWaiting(Exception? failure)
+    {
+        if (failure is null)
+            _log.LogInformation("The records of requests and sign-ins can be written to the audit log again.");
+        else
+            _log.LogError(failure, "The records of requests and sign-ins cannot be written to the audit log. They wait in memory, and the server tries again every second.");
     }
 
     /// <summary>H7.</summary>
@@ -181,6 +249,7 @@ internal sealed class RunningServer(RunSettings settings, StromBuilder parts, IS
         if (_services is not null)
             await InTimeAsync(_services.StopAsync(), "The services did not end", outOfTime).ConfigureAwait(false);
         var noBackup = await InTimeAsync(_backingUp.WaitAsync(outOfTime), "The backup did not end", outOfTime).ConfigureAwait(false);
+        await InTimeAsync(_deletions, "The deletion of old records did not end", outOfTime).ConfigureAwait(false);
         if (Interlocked.Exchange(ref _store, null) is { } store)
         {
             await store.DisposeAsync().ConfigureAwait(false);
@@ -218,8 +287,14 @@ internal sealed class RunningServer(RunSettings settings, StromBuilder parts, IS
     }
 
     /// <summary>The store, which reports when only a restart lets it store commits again.</summary>
-    private sealed class Watched(SqliteStore store, Action<RestartNeededException> onRestartNeeded) : IStore
+    private sealed class Watched(SqliteStore store, Action<RestartNeededException> onRestartNeeded) : IStore, IAuditLog
     {
+        public void Add(RequestRecord record) => store.Add(record);
+
+        public void Add(SignInRecord record) => store.Add(record);
+
+        public ILogReader Read() => store.Read();
+
         public Task<long> LoadAsync(Action<Fact> found, CancellationToken cancelled) => store.LoadAsync(found, cancelled);
 
         public async Task SaveAsync(StoredCommit commit)

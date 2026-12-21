@@ -25,6 +25,9 @@ public sealed class Server(IStore? store = null)
         }
     } = 100_000;
 
+    /// <summary>How long the audit log retains its records (Audit's E10): the engine returns no older ones. The program that starts the server deletes them from the store. Null: forever.</summary>
+    public TimeSpan? AuditRetention { get; init; } = TimeSpan.FromDays(90);
+
     /// <summary>Tokens, and limits on sign-in attempts.</summary>
     public SignInSettings SignIn { get; init; } = new();
 

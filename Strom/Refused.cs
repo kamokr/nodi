@@ -64,6 +64,7 @@ internal static class Refusals
 
     public static Problem Disabled() => new(Why.Forbidden, "Strom.Disabled", "The account is disabled or deleted.");
     public static Problem MayNot(Uuid id, string what, Permission needed, Property? property = null) => new(Why.Forbidden, "Strom.Forbidden", $"{what} requires {needed} on {id}.", id, property?.Name);
+    public static Problem MayNotReadLog() => new(Why.Forbidden, "Strom.Forbidden", $"Reading the audit log requires {Core.Audit}.");
     public static Problem DoesMore(Uuid id) => new(Why.Forbidden, "Strom.DoesMore", $"{id} can do more than you can.", id);
 
     // ---- what does not fit the declarations ----
@@ -84,6 +85,7 @@ internal static class Refusals
     public static Problem TooDeep(Uuid id) => new(Why.Invalid, "Strom.TooDeep", $"{id} would be more than {Bounds.Depth} levels below the root.", id);
     public static Problem IsEssential(Uuid id, Property property) => new(Why.Invalid, "Strom.Essential", $"{id} cannot exist without the node that {property} refers to.", id, property.Name);
     public static Problem WouldNotExist(Uuid id) => new(Why.Invalid, "Strom.WouldNotExist", $"{id} would not exist.", id);
+    public static Problem NoLog() => new(Why.Invalid, "Strom.NoLog", "The server has no audit log.");
     public static Problem IsRoot() => new(Why.Invalid, "Strom.IsRoot", "The root cannot be deleted.", Core.RootId);
     public static Problem Broken(Uuid id, Rule rule) => new(Why.Invalid, rule.Name, $"No longer true: {id} {rule.Text}.", id);
     public static Problem Broken(Uuid? id, Property property, Limit limit) => new(Why.Invalid, limit.Name, limit.Text, id, property.Name);

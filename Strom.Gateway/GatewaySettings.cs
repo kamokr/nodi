@@ -29,6 +29,9 @@ public sealed record GatewaySettings
     /// <summary>The maximum number of connections of one account. A further one is closed after its <c>hello</c> (4429).</summary>
     public int MaxConnections { get; init; } = 100;
 
+    /// <summary>The maximum number of open searches of the audit log on one connection. A further one makes the Gateway forget the one that was used least recently (Audit's E9).</summary>
+    public int MaxSearches { get; init; } = 16;
+
     public TimeSpan HelloTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>Between the ping frames that the Gateway sends.</summary>
@@ -40,19 +43,9 @@ public sealed record GatewaySettings
     /// <summary>How long a closing connection may take to send its last answers and its close frame before it is aborted.</summary>
     public TimeSpan CloseTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>Receives a record of each write and invocation that the Gateway passes to the kernel (G12).</summary>
+    /// <summary>Receives the record of each request that belongs in the audit log, when the request has ended (G12).</summary>
     public Action<RequestRecord>? Recorded { get; init; }
 
     /// <summary>Receives the cause when a request fails. Clients are told only that it failed.</summary>
     public Action<string, Exception>? OnFault { get; init; }
 }
-
-/// <summary>G12: a write or an invocation that the Gateway passed to the kernel, for the audit log.</summary>
-/// <param name="Arrived">When the request arrived.</param>
-/// <param name="Address">The client's IP address (G2).</param>
-/// <param name="Request">The request as JSON, with every secret as <c>true</c>, and shortened to fit. Null: it did not fit even so, and only its size is recorded.</param>
-/// <param name="Size">The size of the request as it arrived, in bytes.</param>
-/// <param name="Sequence">The number of the commit. Null: the request was refused.</param>
-/// <param name="Why">Why it was refused, as the Gateway sends it: <c>forbidden</c>, <c>cancelled</c>, ...</param>
-/// <param name="Name">The name of the refusal's first problem.</param>
-public sealed record RequestRecord(DateTimeOffset Arrived, Uuid Account, IPAddress Address, string? Request, int Size, long? Sequence, string? Why, string? Name);

@@ -110,6 +110,9 @@ public abstract class Reader
     internal bool Holds(Uuid id, Permission permission)
         => Access is null || (permission == Permission.Anyone ? Contains(id) : permission != Permission.Nobody && Access.On(World, id).Holds(permission.Name));
 
+    /// <summary>V3: whether it reads the properties of a node that this permission reads.</summary>
+    private bool MayRead(Uuid id, Permission read) => Holds(id, read) || (read != Permission.Nobody && Holds(id, Core.Audit));
+
     /// <summary>N5: whether a reference to a node is there.</summary>
     internal virtual bool IsThere(IReference reference, Uuid target)
     {
@@ -125,7 +128,7 @@ public abstract class Reader
         if (node.Members.Find(property.Name) is not { } declared)
             return null;
         Note(Cell.Fact(node.Id, declared.Name, key));
-        return Holds(node.Id, declared.Read!) && Shown(declared, key, World.Find(node.Id)?[declared.Name, key]) is { } shown && Reads(property, declared, shown) ? shown : null;
+        return MayRead(node.Id, declared.Read!) && Shown(declared, key, World.Find(node.Id)?[declared.Name, key]) is { } shown && Reads(property, declared, shown) ? shown : null;
     }
 
     internal IEnumerable<KeyValuePair<Key, Held>> ElementsOf(Node node, Property property)
@@ -133,7 +136,7 @@ public abstract class Reader
         if (node.Members.Find(property.Name) is not { } declared)
             yield break;
         Note(Cell.Elements(node.Id, declared.Name));
-        if (!Holds(node.Id, declared.Read!))
+        if (!MayRead(node.Id, declared.Read!))
             yield break;
         foreach (var (key, held) in (World.Find(node.Id) ?? NodeFacts.None).Elements(declared.Name))
         {

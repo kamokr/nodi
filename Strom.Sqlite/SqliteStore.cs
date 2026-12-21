@@ -7,8 +7,8 @@ using Microsoft.Data.Sqlite;
 
 namespace Strom;
 
-/// <summary>Stores a server's facts, and the record of each commit for the audit log, in one SQLite file that only this store uses (Persistence).</summary>
-public sealed partial class SqliteStore : IStore, IAsyncDisposable
+/// <summary>Stores a server's facts, and the audit log, in one SQLite file that only this store uses (Persistence).</summary>
+public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
 {
     /// <summary>P2: each step upgrades a file by one layout, in one transaction. A file's layout is the number of steps it has had.</summary>
     private static readonly string[] Steps =
@@ -21,6 +21,22 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         CREATE INDEX ChangesOfNodes ON Changes (Node);
         CREATE TABLE Store (Name TEXT PRIMARY KEY, Value) WITHOUT ROWID;
         INSERT INTO Store VALUES ('Last', 0);
+        """,
+        """
+        ALTER TABLE Commits ADD COLUMN Request BLOB;
+        CREATE INDEX CommitsOfRequests ON Commits (Request) WHERE Request IS NOT NULL;
+        CREATE INDEX CommitsOfAccounts ON Commits (Account) WHERE Account IS NOT NULL;
+        CREATE INDEX CommitsOfActions ON Commits (ActionNode) WHERE ActionNode IS NOT NULL;
+        CREATE INDEX LivesOfNodes ON Changes (Node, Number, Before, After) WHERE Property = 'Strom.Parent';
+        CREATE INDEX DeletedUnder ON Changes (Before) WHERE Property = 'Strom.Parent' AND Before IS NOT NULL;
+        CREATE TABLE Records (Id INTEGER PRIMARY KEY, Kind TEXT NOT NULL, Time TEXT NOT NULL, Last INTEGER NOT NULL, Refused INTEGER NOT NULL, Account BLOB, Address TEXT,
+            Arrived TEXT, Request TEXT, Size INTEGER, Why TEXT, Name TEXT, Login TEXT, Outcome TEXT, Count TEXT, Until TEXT, Lost INTEGER, Number INTEGER);
+        CREATE INDEX RecordsInTime ON Records (Time);
+        CREATE INDEX RefusedInTime ON Records (Time) WHERE Refused = 1;
+        CREATE INDEX RecordsOfAccounts ON Records (Account) WHERE Account IS NOT NULL;
+        CREATE INDEX RecordsOfCommits ON Records (Number) WHERE Number IS NOT NULL;
+        CREATE TABLE RecordNodes (Node BLOB NOT NULL, Record INTEGER NOT NULL, PRIMARY KEY (Node, Record)) WITHOUT ROWID;
+        CREATE INDEX NodesOfRecords ON RecordNodes (Record);
         """,
     ];
 
@@ -35,6 +51,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
     private readonly Sealing _sealing;
     private readonly List<Fact> _lost = [];
     private readonly SqliteCommand _last, _find, _put, _remove, _commit, _change, _check;
+    private readonly SqliteCommand _record, _recordNode, _oldestCommit, _deleteChanges, _deleteCommit, _oldestRecord, _deleteNodes, _deleteRecord;
 
     /// <summary>For the connection: a commit is finished before the store is closed (P3).</summary>
     private readonly Lock _lock = new();
@@ -53,9 +70,19 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         _find = Command(db, null, "SELECT Sealed IS NOT NULL, Json IS NOT NULL FROM Facts WHERE Node = $node AND Property = $property AND Key = $key");
         _put = Command(db, null, "INSERT INTO Facts VALUES ($node, $property, $key, $json, $sealed) ON CONFLICT DO UPDATE SET Json = excluded.Json, Sealed = excluded.Sealed");
         _remove = Command(db, null, "DELETE FROM Facts WHERE Node = $node AND Property = $property AND Key = $key");
-        _commit = Command(db, null, "INSERT INTO Commits VALUES ($number, $time, $account, $asServer, $action, $actionNode)");
+        _commit = Command(db, null, "INSERT INTO Commits VALUES ($number, $time, $account, $asServer, $action, $actionNode, $request)");
         _change = Command(db, null, "INSERT INTO Changes VALUES ($number, $node, $property, $key, $before, $after)");
         _check = Command(db, null, "INSERT INTO Store VALUES ($name, $value)");
+
+        // a record that the disk stored, although it reported a failure, is there already when it is written again (Audit's E4)
+        _record = Command(db, null, "INSERT OR IGNORE INTO Records VALUES ($id, $kind, $time, $last, $refused, $account, $address, $arrived, $request, $size, $why, $name, $login, $outcome, $count, $until, $lost, (SELECT Number FROM Commits WHERE Request = $commitOf))");
+        _recordNode = Command(db, null, "INSERT OR IGNORE INTO RecordNodes VALUES ($node, $record)");
+        _oldestCommit = Command(db, null, "SELECT Number FROM Commits WHERE Time < $before ORDER BY Time LIMIT 1");
+        _deleteChanges = Command(db, null, "DELETE FROM Changes WHERE (Number, Node, Property, Key) IN (SELECT Number, Node, Property, Key FROM Changes WHERE Number = $number LIMIT $most)");
+        _deleteCommit = Command(db, null, "DELETE FROM Commits WHERE Number = $number");
+        _oldestRecord = Command(db, null, "SELECT Id FROM Records WHERE Time < $before ORDER BY Time LIMIT 1");
+        _deleteNodes = Command(db, null, "DELETE FROM RecordNodes WHERE (Node, Record) IN (SELECT Node, Record FROM RecordNodes WHERE Record = $record LIMIT $most)");
+        _deleteRecord = Command(db, null, "DELETE FROM Records WHERE Id = $record");
     }
 
     /// <summary>The facts returned as holding nothing since the store was opened, because their secrets are lost: sealed with a key that was forgotten, or sealed values that cannot be unsealed (P5, P6).
@@ -72,13 +99,14 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
     /// <param name="keys">The server's 256-bit keys, newest first.</param>
     /// <param name="forgetLost">Replace with nothing what a key that is not among <paramref name="keys"/> sealed, rather than fail to start.</param>
     /// <param name="endSessions">Generate a new token key, so that no token issued before is valid.</param>
-    public static async Task<SqliteStore> OpenAsync(string path, IReadOnlyList<byte[]> keys, bool forgetLost = false, bool endSessions = false)
+    /// <param name="beforeUpgrade">Called before the layout of a file that exists is upgraded, with a function that makes a backup of it. If it throws, the file is not upgraded.</param>
+    public static async Task<SqliteStore> OpenAsync(string path, IReadOnlyList<byte[]> keys, bool forgetLost = false, bool endSessions = false, Func<Func<string, Task>, Task>? beforeUpgrade = null)
     {
         for (var waiting = Stopwatch.StartNew(); ;)
         {
             try
             {
-                return Open(path, keys, forgetLost, endSessions);
+                return await OpenOnceAsync(path, keys, forgetLost, endSessions, beforeUpgrade ?? (_ => Task.CompletedTask)).ConfigureAwait(false);
             }
             catch (Exception e) when (IsInUse(e) && waiting.Elapsed < Patience)
             {
@@ -95,7 +123,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         return e is SqliteException { SqliteExtendedErrorCode: CannotTruncate } or IOException { HResult: SharingViolation or WouldBlockOnLinux or WouldBlockOnMac };
     }
 
-    private static SqliteStore Open(string path, IReadOnlyList<byte[]> keys, bool forgetLost, bool endSessions)
+    private static async Task<SqliteStore> OpenOnceAsync(string path, IReadOnlyList<byte[]> keys, bool forgetLost, bool endSessions, Func<Func<string, Task>, Task> beforeUpgrade)
     {
         var sealing = new Sealing(keys);
         FileStream? taken = null;
@@ -106,9 +134,10 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
             db = Connect(path, SqliteOpenMode.ReadWriteCreate);
             Run(db, null, "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;");
             var store = new SqliteStore(path, taken, db, sealing);
-            store.BringUp();
+            await store.BringUpAsync(beforeUpgrade).ConfigureAwait(false);
             store.CheckKeys(forgetLost, endSessions);
             store._confirmed = (long)Scalar(db, "SELECT Value FROM Store WHERE Name = 'Last'")!;
+            store._lastRecord = (long)Scalar(db, "SELECT coalesce(max(Id), 0) FROM Records")!;
             return store;
         }
         catch
@@ -140,7 +169,20 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
     /// <summary>P3: in one transaction, the facts, the record (P4), and the number, which must be greater than that of the last commit stored.</summary>
     /// <exception cref="RestartNeededException">The last commit in the file is one that the disk stored but reported as failed.</exception>
     /// <exception cref="ObjectDisposedException">The store is closed.</exception>
-    public Task SaveAsync(StoredCommit commit) => Now(() =>
+    public Task SaveAsync(StoredCommit commit)
+    {
+        Interlocked.Increment(ref _saving);   // which the store's other work lets go first
+        try
+        {
+            return Now(() => Save(commit));
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _saving);
+        }
+    }
+
+    private void Save(StoredCommit commit)
     {
         if (commit.Number <= _confirmed)
             throw new InvalidOperationException($"Commit {commit.Number} does not come after commit {_confirmed}, the last one stored.");
@@ -153,7 +195,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
             sealedSome |= Keep(transaction, commit, told, fact, written: true);
         foreach (var fact in commit.TakenOut)
             Keep(transaction, commit, told, fact, written: false);
-        Execute(_commit, transaction, commit.Number, Time(commit.Time), commit.Account?.ToByteArray(), commit.AsServer, commit.Action?.Name, commit.Action?.Node.ToByteArray());
+        Execute(_commit, transaction, commit.Number, Time(commit.Time), commit.Account?.ToByteArray(), commit.AsServer, commit.Action?.Name, commit.Action?.Node.ToByteArray(), commit.Request?.ToByteArray());
         if (sealedSome && !_checked)
             Execute(_check, transaction, _sealing.Newest, _sealing.Check());
         Disk?.Invoke(false);
@@ -161,7 +203,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         _checked |= sealedSome;
         Disk?.Invoke(true);
         _confirmed = commit.Number;
-    });
+    }
 
     /// <summary>P8: a copy of the file as it was after one commit, made while commits continue, without free pages, and without the token key. It returns when the copy is on disk.</summary>
     public Task BackupAsync(string path)
@@ -184,7 +226,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
         copy.Flush(flushToDisk: true);   // SQLite does not sync what VACUUM INTO writes
     }
 
-    /// <summary>Finishes the commit that is being stored, and releases the file. Every later commit is refused (P3).</summary>
+    /// <summary>Finishes the commit that is being stored, writes the records that are waiting, and releases the file. Every later commit is refused, and later records are dropped (P3).</summary>
     public ValueTask DisposeAsync()
     {
         lock (_lock)
@@ -192,6 +234,7 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
             if (!_closed)
             {
                 _closed = true;
+                WriteLastRecords();
                 _db.Dispose();
                 _sealing.Dispose();
                 _taken.Dispose();
@@ -202,11 +245,22 @@ public sealed partial class SqliteStore : IStore, IAsyncDisposable
 
     // ---- opening ----
 
-    private void BringUp()
+    private async Task BringUpAsync(Func<Func<string, Task>, Task> beforeUpgrade)
     {
         var layout = (long)Scalar(_db, "PRAGMA user_version")!;
         if (layout > Steps.Length)
             throw new NotSupportedException($"{_path} has layout {layout}, newer than this store's layout {Steps.Length}.");
+        if (layout > 0 && layout < Steps.Length)
+        {
+            try
+            {
+                await beforeUpgrade(path => Try(() => Backup(path))).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                throw new InvalidOperationException($"The layout of {_path} has not been upgraded, because what comes before the upgrade failed: {e.Message}", e);
+            }
+        }
         for (; layout < Steps.Length; layout++)
         {
             using var step = _db.BeginTransaction();

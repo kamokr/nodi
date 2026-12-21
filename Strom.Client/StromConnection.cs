@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Net.WebSockets;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace Strom;
@@ -144,6 +145,20 @@ public sealed class StromConnection : IAsyncDisposable
                 w.WriteRawValue(json, skipInputValidation: true);
             }
         };
+    }
+
+    /// <summary>Reads the audit log about the nodes on which the account holds <c>Strom.Audit</c>, newest entries first (Audit's E9). Each page is requested when it is needed, and can hold fewer entries than the search asks for, or none, although more follow.</summary>
+    /// <exception cref="Refused">The account holds the permission on no node, or the search ended with an earlier connection or was forgotten for newer ones (<c>Strom.NoSearch</c>).</exception>
+    public async IAsyncEnumerable<LogPage> ReadLogAsync(LogSearch search, [EnumeratorCancellation] CancellationToken cancelled = default)
+    {
+        string? id = null;
+        do
+        {
+            var answer = await RequestAsync("log", w => Wire.WriteSearch(w, id, search), cancelled).ConfigureAwait(false);
+            yield return new LogPage([.. answer.GetProperty("entries").EnumerateArray().Select(e => LogEntry.FromJson(e.GetRawText()))], Wire.FactsOf(answer.GetProperty("removed")));
+            id = answer.GetProperty("search").GetString();
+        }
+        while (id is not null);
     }
 
     /// <summary>Renews the token within its session (G4).</summary>

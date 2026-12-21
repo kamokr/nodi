@@ -69,16 +69,26 @@ public sealed class RecordTests
     {
         var records = new ConcurrentQueue<RequestRecord>();
         var test = await TestServer.StartAsync(Echo.LoadInto);
+        var stored = new ConcurrentDictionary<Uuid, long>();   // the commits of which the store was told with the id of a record
+        var others = new ConcurrentQueue<long>();
+        test.Store.Saving = commit =>
+        {
+            if (commit.Request is { } request)
+                Assert.IsTrue(stored.TryAdd(request, commit.Number));
+            else
+                others.Enqueue(commit.Number);
+            return Task.CompletedTask;
+        };
         await using var host = await GatewayHost.StartAsync(test.Engine, new() { TrustedProxies = GatewayHost.Loopback, MaxWrites = 3000, Recorded = records.Enqueue });
         await using var boss = await RawClient.HelloAsync(host, await test.Token("boss"));
         await using var olga = await RawClient.HelloAsync(host, await test.Token("olga"));
         await using var ada = await RawClient.HelloAsync(host, await test.Token("ada"));
-        var (a, recorder, start) = (Id("A"), Uuid.NewRandom(), test.Time.Now);
-        var recorded = new List<(string Request, Uuid Account)>();
+        var (a, recorder) = (Id("A"), Uuid.NewRandom());
+        var recorded = new List<(string Request, Uuid Account, DateTimeOffset Sent)>();
         async Task Send(RawClient client, string request, string account)
         {
             test.Time.Now += TimeSpan.FromSeconds(1);   // so that each has its own time of arrival
-            recorded.Add((request, Id(account)));
+            recorded.Add((request, Id(account), test.Time.Now));
             await client.SendAsync(request);
         }
         async Task<JsonElement> Ask(RawClient client, string request, string account)
@@ -99,7 +109,11 @@ public sealed class RecordTests
         Assert.AreEqual("forbidden Strom.Forbidden", (await Ask(olga, Say(5, 'o'), "olga")).Refusal(), "refused before its handler ran");
         Assert.AreEqual("not_now Echo.Later", (await Ask(ada, Say(6, 'e'), "ada")).Refusal(), "refused by its handler");
 
-        // not recorded: what changes nothing, and what does not reach the kernel
+        // not recorded: the invocations of an action that is declared with Audit = false
+        Assert.IsTrue((await boss.AskAsync($$$"""{"id": 25, "op": "invoke", "node": "{{{Id("a1")}}}", "action": "Cctv.Move"}""")).TryGetProperty("results", out _));
+        Assert.AreEqual("forbidden Strom.Forbidden", (await olga.AskAsync($$$"""{"id": 26, "op": "invoke", "node": "{{{Id("a1")}}}", "action": "Cctv.Move"}""")).Refusal(), "refused ones are not recorded either");
+
+        // nor what changes nothing, and what does not reach the kernel
         Assert.IsTrue((await boss.AskAsync($$$"""{"id": 7, "op": "form", "writes": [{"do": "set", "node": "{{{a}}}", "property": "Strom.Name", "value": "z"}]}""")).TryGetProperty("problems", out _));
         Assert.IsTrue((await boss.AskAsync($$$"""{"id": 8, "op": "action_form", "node": "{{{Id("gus")}}}", "action": "Strom.SetPassword", "arguments": {"Strom.NewPassword": "x"}}""")).TryGetProperty("arguments", out _));
         Assert.AreEqual("malformed Strom.Malformed", (await boss.AskAsync("""{"id": 11, "op": "write"}""")).Refusal());
@@ -115,6 +129,7 @@ public sealed class RecordTests
         var waiting = Echo.Waiting;
         await Send(ada, Echo.Request(17, "wait"), "ada");
         await ProtocolTests.WaitAsync(() => Echo.Waiting > waiting);   // a cancel that arrived before the handler would leave the kernel nothing to refuse, and so no record
+        test.Time.Now += TimeSpan.FromSeconds(10);
         Assert.IsFalse((await ada.AskAsync("""{"id": 18, "op": "cancel", "request": 17}""")).TryGetProperty("refused", out _));
         Assert.AreEqual("cancelled Strom.Cancelled", (await ada.AnswerAsync(17)).Refusal(), "cancelled while its handler ran");
         Assert.AreEqual("failed Strom.Failed", (await Ask(ada, Echo.Request(19, "fail"), "ada")).Refusal());
@@ -144,7 +159,9 @@ public sealed class RecordTests
         Assert.HasCount(recorded.Count, all, string.Join("\n", all.Select(r => $"{r.Why} {r.Name} {r.Size}")));
         for (var i = 0; i < all.Count; i++)
         {
-            Assert.AreEqual(start + TimeSpan.FromSeconds(i + 1), all[i].Arrived, $"record {i + 1}");
+            Assert.AreEqual(recorded[i].Sent, all[i].Arrived, $"record {i + 1}");
+            Assert.AreEqual(recorded[i].Sent + TimeSpan.FromSeconds(i == 9 ? 10 : 0), all[i].Ended, $"record {i + 1}");
+            Assert.AreEqual(all[i].Name is null, all[i].Why is null, $"record {i + 1}");
             Assert.AreEqual(recorded[i].Account, all[i].Account, $"record {i + 1}");
             Assert.AreEqual(IPAddress.Loopback, all[i].Address, $"record {i + 1}");
             Assert.AreEqual(Encoding.UTF8.GetByteCount(recorded[i].Request), all[i].Size, $"record {i + 1}");
@@ -152,11 +169,15 @@ public sealed class RecordTests
             Assert.IsFalse(all[i].Request?.Contains("horse") ?? false, $"record {i + 1} holds a password");
         }
 
-        Assert.AreEqual(("invalid", "Strom.NoProperty", (long?)null), (all[0].Why, all[0].Name, all[0].Sequence));
+        Assert.HasCount(all.Count, all.Select(r => r.Id).Distinct().ToList());
+        CollectionAssert.AreEquivalent(new[] { 1, 2, 6, 8, 12 }.Select(i => all[i].Id).ToList(), stored.Keys.ToList(), "the store is told which record belongs to each commit that is stored, and to no other");
+        Assert.IsEmpty(others);
+
+        Assert.AreEqual(("invalid", "Strom.NoProperty"), (all[0].Why, all[0].Name));
         Assert.AreEqual(Compact(refusedValues).Replace("\"device secret\"", "true").Replace("\"undeclared secret\"", "true"), all[0].Request, "a name that is not declared is treated as a secret");
-        Assert.AreEqual((committed, (string?)null), (all[1].Sequence, all[1].Why));
+        Assert.AreEqual((committed, (string?)null), (stored[all[1].Id], all[1].Why));
         Assert.AreEqual(Compact(written).Replace("\"device secret\"", "true").Replace("\"another secret\"", "true"), all[1].Request);
-        Assert.IsNotNull(all[2].Sequence);
+        Assert.IsNull(all[2].Why);
         Assert.AreEqual(Compact(invoked).Replace("\"a new horse battery staple\"", "true"), all[2].Request);
 
         Assert.AreEqual(("forbidden", "Strom.Forbidden"), (all[3].Why, all[3].Name));
@@ -167,13 +188,13 @@ public sealed class RecordTests
         Assert.AreEqual(("not_now", "Echo.Later"), (all[5].Why, all[5].Name));
         Assert.AreEqual(Compact(Say(6, 'e')), all[5].Request, "an invocation whose handler ran is recorded in full");
 
-        Assert.IsNotNull(all[6].Sequence);
+        Assert.IsNull(all[6].Why);
         Assert.IsLessThanOrEqualTo(64 * 1024, Encoding.UTF8.GetByteCount(all[6].Request!));
         Assert.AreEqual(Compact(large).Replace($"\"{new string('a', 40_000)}\"", "40002"), all[6].Request, "the largest value is replaced first, and only as many as needed");
-        Assert.IsNotNull(all[7].Sequence);
+        Assert.IsNull(all[7].Why, "it succeeded, although it stored nothing");
         Assert.IsNull(all[7].Request, "a request that does not fit even so");
 
-        Assert.IsNotNull(all[8].Sequence);
+        Assert.IsNull(all[8].Why);
         Assert.AreEqual(Compact(cleared), all[8].Request, "a secret that is cleared is recorded as null");
         Assert.AreEqual(("cancelled", "Strom.Cancelled"), (all[9].Why, all[9].Name));
         Assert.AreEqual(Compact(Echo.Request(17, "wait")), all[9].Request);
@@ -181,7 +202,7 @@ public sealed class RecordTests
         Assert.AreEqual("invalid", all[11].Why);
         Assert.AreEqual(Compact(tooLong).Replace($"\"{new string('l', 13 * 1024)}\"", $"{13 * 1024 + 2}"), all[11].Request, "an invocation whose arguments are refused before its handler runs");
 
-        Assert.IsNotNull(all[12].Sequence);
+        Assert.IsNull(all[12].Why);
         Assert.AreEqual(Compact(edge).Replace($"\"{new string('x', 65_500)}\"", "65502").Replace($"\"{new string('y', y)}\"", $"{y + 2}"), all[12].Request, "the digits of a size count as well");
         Assert.AreEqual("invalid", all[13].Why);
         Assert.AreEqual(Compact(listed).Replace($"\"{new string('z', 5_000)}\"", "5002").Replace($"\"{new string('n', n)}\"", $"{n + 2}"), all[13].Request, "a comma before a value is not the value's");

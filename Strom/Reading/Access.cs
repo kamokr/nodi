@@ -64,6 +64,9 @@ internal sealed class Access : IEquatable<Access>
     /// <summary>V2, for a node that exists.</summary>
     public bool Sees(Reader reader, Uuid id) => _way.Contains(id) || (reader.MembersOf(id) is { } type && On(reader.World, id).DoesSomethingOn(type));
 
+    /// <summary>Whether it holds a permission on any node.</summary>
+    public bool HoldsSomewhere(Permission permission) => _held.Values.Any(h => h.Holds(permission.Name));
+
     /// <summary>A3: whether it holds everything that a role or an account could ever do.</summary>
     public bool HoldsAllOf(Reader server, Uuid principal)
         => GrantsOf(server, principal, ever: true).All(g => On(server.World, g.Node) is var held && g.Permissions.All(held.Holds));

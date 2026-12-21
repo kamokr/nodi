@@ -36,6 +36,8 @@ internal sealed class Connection
     private int _running;
     private long _arrivals;
 
+    private readonly List<Search> _searches = [];   // of the audit log; the one that was used last is the last (Audit's E9)
+
     // what is sent (G6, G8)
     private readonly Queue<Outgoing> _answers = new();
     private long _unsentBytes;
@@ -214,12 +216,15 @@ internal sealed class Connection
                     Answer(new(Messages.Answer(id)));
                     break;
                 default:
-                    var record = Settings.Recorded is not null && op is WriteRequest { Form: false } or InvokeRequest { Form: false } ? Records.Of(root, Engine.Schema) : default((string?, string?)?);
+                    var record = Settings.Recorded is not null && IsRecorded(op) ? Records.Of(root, Engine.Schema) : default((string?, string?)?);
                     Schedule(new Request(id, op, message.Length, arrived, ++_arrivals, record));
                     break;
             }
         }
     }
+
+    /// <summary>G12. A request that continues a search is recorded only if the connection does not have the search.</summary>
+    private bool IsRecorded(Op op) => op is WriteRequest { Form: false } or LogRequest || (op is InvokeRequest { Form: false } invoke && Engine.Schema.FindAction(invoke.Action) is not { Audit: false });
 
     private bool IsUnanswered(long id)
     {
@@ -410,8 +415,8 @@ internal sealed class Connection
             switch (request.Op)
             {
                 case WriteRequest { Form: false } write:
-                    var sequence = await Engine.DoAsync(s => Apply(s, write.Writes), Account, cancelled).ConfigureAwait(false);
-                    Record(request, sequence);
+                    var sequence = await Engine.DoAsync(s => Apply(s, write.Writes), Account, cancelled, request.RecordId).ConfigureAwait(false);
+                    Record(request);
                     return Named(Messages.Answer(id, w => w.WriteNumber("sequence", sequence)));
 
                 case WriteRequest form:
@@ -431,14 +436,17 @@ internal sealed class Connection
                     if (before.Problems.Count > 0)
                         throw new Refused(before.Problems);
                     request.HandlerRuns = true;
-                    var answer = await Engine.InvokeAsync(Account, invoke.Node, invoke.Action, invoke.Arguments, cancelled).ConfigureAwait(false);
-                    Record(request, answer.Sequence);
+                    var answer = await Engine.InvokeAsync(Account, invoke.Node, invoke.Action, invoke.Arguments, cancelled, request.RecordId).ConfigureAwait(false);
+                    Record(request);
                     return Named(Messages.Answer(id, w =>
                     {
                         w.WriteNumber("sequence", answer.Sequence);
                         w.WritePropertyName("results");
                         w.WriteRawValue(answer.Results.ToJson(), skipInputValidation: true);
                     }));
+
+                case LogRequest log:
+                    return await ReadLogAsync(request, log).ConfigureAwait(false);
 
                 case DescribeRequest:   // T5
                     return new(Messages.Answer(id, w =>
@@ -456,24 +464,24 @@ internal sealed class Connection
         }
         catch (Refused refused)
         {
-            Record(request, null, Trouble.Of(refused.Problems[0]));
+            Record(request, Trouble.Of(refused.Problems[0]));
             return new(Messages.Refusal(id, refused));
         }
         catch (OperationCanceledException) when (cancelled.IsCancellationRequested)
         {
-            Record(request, null, Trouble.Cancelled);
+            Record(request, Trouble.Cancelled);
             return Refused(Trouble.Cancelled);
         }
         catch (Failed failed)
         {
             Settings.OnFault?.Invoke($"request {id}", failed);
-            Record(request, null, Trouble.Failed);
+            Record(request, Trouble.Failed);
             return Refused(Trouble.Failed);
         }
-        catch (Exception e) when (request.Record is not null)   // storing the commit failed
+        catch (Exception e) when (request.Record is not null)   // storing the commit failed, or reading the log
         {
             Settings.OnFault?.Invoke($"request {id}", e);
-            Record(request, null, Trouble.Failed);
+            Record(request, Trouble.Failed);
             return Refused(Trouble.Failed);
         }
 
@@ -523,12 +531,86 @@ internal sealed class Connection
     }
 
     /// <summary>G12.</summary>
-    private void Record(Request request, long? sequence, Trouble? refused = null)
+    private void Record(Request request, Trouble? refused = null)
     {
-        if (request.Record is not var (most, otherwise) || Settings.Recorded is not { } recorded)
+        if (request.Record is not var (most, otherwise) || request.RecordId is not { } id || Settings.Recorded is not { } recorded)
             return;
-        var whole = sequence is not null || request.HandlerRuns;
-        recorded(new RequestRecord(request.Arrived, Account, Address, whole ? most : otherwise, request.Size, sequence, refused?.Why, refused?.Name));
+        var whole = refused is null || request.HandlerRuns;
+        recorded(new RequestRecord(id, request.Arrived, Time.GetUtcNow(), Account, Address, whole ? most : otherwise, request.Size, refused?.Why, refused?.Name));
+    }
+
+    // ---- the audit log (Audit's E9) ----
+
+    private async Task<Outgoing> ReadLogAsync(Request request, LogRequest log)
+    {
+        var search = log.Search is { } id ? Known(id) : new Search(log.LooksFor!);
+        if (search is null)
+            return NoSearch();
+        await search.OneAtATime.WaitAsync(request.Cancelled).ConfigureAwait(false);
+        try
+        {
+            if (search.HasEnded)   // while this request waited
+                return NoSearch();
+            if (log.Search is not null)
+                request.RecordId = null;   // it continues a search
+            var (page, next) = await Engine.ReadLogAsync(Account, search.LooksFor, search.After, request.Cancelled).ConfigureAwait(false);
+            (search.After, search.HasEnded) = (next, next is null);
+            if (log.Search is null && next is not null)
+                Begin(search);
+            else if (next is null)
+                End(search);
+            Record(request);
+            return new(Messages.Answer(request.Id, w =>
+            {
+                w.WriteStartArray("entries");
+                foreach (var entry in page.Entries)
+                    w.WriteRawValue(entry.ToJson(), skipInputValidation: true);
+                w.WriteEndArray();
+                if (search.HasEnded)
+                    w.WriteNull("search");
+                else
+                    w.WriteString("search", search.Id.ToString());
+                Messages.WriteFacts(w, "removed", page.Removed);
+            }));
+        }
+        finally
+        {
+            search.OneAtATime.Release();
+        }
+
+        Outgoing NoSearch()
+        {
+            Record(request, Trouble.NoSearch);
+            return new(Messages.Refusal(request.Id, Trouble.NoSearch));
+        }
+    }
+
+    /// <summary>The search with an id, which is now the one that was used last.</summary>
+    private Search? Known(Uuid id)
+    {
+        lock (_lock)
+        {
+            var search = _searches.Find(s => s.Id == id);
+            if (search is not null && _searches.Remove(search))
+                _searches.Add(search);
+            return search;
+        }
+    }
+
+    private void Begin(Search search)
+    {
+        lock (_lock)
+        {
+            _searches.Add(search);
+            if (_searches.Count > Settings.MaxSearches)
+                _searches.RemoveAt(0);
+        }
+    }
+
+    private void End(Search search)
+    {
+        lock (_lock)
+            _searches.Remove(search);
     }
 
     // ---- sending: answers, and before each that names a commit, a change message (G6, G8) ----
@@ -678,9 +760,21 @@ internal sealed class Connection
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>A search of the audit log, and how far it has come.</summary>
+    private sealed class Search(LogSearch looksFor)
+    {
+        public Uuid Id { get; } = Uuid.NewRandom();
+        public LogSearch LooksFor => looksFor;
+        public LogPosition? After { get; set; }
+        public bool HasEnded { get; set; }
+
+        /// <summary>For <see cref="After"/> and <see cref="HasEnded"/>: two requests at once would receive the same page.</summary>
+        public SemaphoreSlim OneAtATime { get; } = new(1, 1);
+    }
+
     /// <summary>A running or waiting request.</summary>
     /// <param name="arrival">Its position in the order in which requests arrived.</param>
-    /// <param name="record">What a record holds of it, if it is a write or an invocation: of one that committed or whose handler ran, and of any other.</param>
+    /// <param name="record">What its record holds of it, if it is recorded: if it succeeds or its handler runs, and otherwise.</param>
     private sealed class Request(long id, Op op, int size, DateTimeOffset arrived, long arrival, (string?, string?)? record)
     {
         private readonly CancellationTokenSource _cancel = new();
@@ -691,6 +785,9 @@ internal sealed class Connection
         public DateTimeOffset Arrived => arrived;
         public long Arrival => arrival;
         public (string? Most, string? Otherwise)? Record => record;
+
+        /// <summary>The id of its record, which the kernel passes to the store with the commit (Audit's E5). Null: it is not recorded.</summary>
+        public Uuid? RecordId { get; set; } = record is null ? null : Uuid.NewRandom();
         public LinkedListNode<Request>? Waiting { get; set; }
         public bool HandlerRuns { get; set; }
         public CancellationToken Cancelled => _cancel.Token;

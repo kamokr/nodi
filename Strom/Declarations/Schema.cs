@@ -14,6 +14,7 @@ public sealed class Schema
     private readonly Dictionary<string, Permission> _permissions;
     private readonly Dictionary<string, NodeAction> _actions = [];
     private readonly Dictionary<string, Signal> _signals = [];
+    private readonly HashSet<string> _unread;                      // the properties that no account reads on some type
     private string? _json;
 
     private Schema(IReadOnlyList<Module> modules, IReadOnlyList<NotLoaded> notLoaded, string? json = null)
@@ -32,6 +33,7 @@ public sealed class Schema
         }
         _permissions = modules.SelectMany(m => m.Permissions).Append(Permission.Self).ToDictionary(p => p.Name);
         References = [.. _properties.Values.Where(p => p is IReference).Select(p => p.Name)];
+        _unread = [.. Types.SelectMany(t => t.Properties).Where(p => p.Read == Permission.Nobody).Select(p => p.Name)];
         Essentials = [.. Types.SelectMany(t => t.Essentials).Select(e => e.Name).Distinct()];
         FindMeanings();
     }
@@ -59,7 +61,7 @@ public sealed class Schema
     /// <summary>The description of what the loaded modules declare, from which clients without these declarations learn it (T1). It holds no initial values and no functions.</summary>
     public string ToJson() => _json ??= Description.Of(this);
 
-    /// <summary>The schema that a description describes, for reading a copy (T2). Its types include what extensions add to them. It has no initial values and no functions of rules, and does not say which actions act as the server.</summary>
+    /// <summary>The schema that a description describes, for reading a copy (T2). Its types include what extensions add to them. It has no initial values and no functions of rules, and does not say which actions act as the server or are not recorded.</summary>
     /// <param name="description">What <see cref="ToJson"/> returned on the server.</param>
     /// <exception cref="ArgumentException">It is not a description.</exception>
     public static Schema FromJson(string description)
@@ -87,6 +89,16 @@ public sealed class Schema
 
     // ---- for the kernel ----
 
+    /// <summary>What entries of the audit log hold of a property's values (Audit's E8).</summary>
+    internal LoggedAs InLog(string property)
+        => EveryNode.Names.Contains(property) ? LoggedAs.Value
+            : FindProperty(property) is not { } declared || IsUnread(property) ? LoggedAs.Nothing
+            : declared is Valued<Secret> ? LoggedAs.WhetherSet
+            : LoggedAs.Value;
+
+    /// <summary>Whether no account reads the property on some type.</summary>
+    internal bool IsUnread(string property) => _unread.Contains(property);
+
     internal IReadOnlyCollection<Members> Types => _types.Values;
 
     /// <summary>The names of the properties that refer to nodes.</summary>
@@ -103,7 +115,7 @@ public sealed class Schema
     private void FindMeanings()
     {
         foreach (var type in Types)
-            type.Meaning.UnionWith(type.Uses().Select(p => p.Name));
+            type.Meaning.UnionWith(type.Uses().Append(Core.Audit).Select(p => p.Name));
 
         // what is needed on a node to refer to it
         var references = Types.SelectMany(t => t.Properties).Select(p => (Reference: p as IReference, Otherwise: (Permission?)null))
@@ -132,3 +144,6 @@ public sealed class Schema
         }
     }
 }
+
+/// <summary>What entries of the audit log hold of a property's values: them, that one was set, or not even that.</summary>
+internal enum LoggedAs { Value, WhetherSet, Nothing }

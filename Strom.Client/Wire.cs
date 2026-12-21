@@ -27,6 +27,34 @@ internal static class Wire
         w.WriteEndObject();
     });
 
+    /// <summary>The fields of a <c>log</c> request (Audit's E9).</summary>
+    /// <param name="id">The search that it continues. Null: it starts one.</param>
+    public static void WriteSearch(Utf8JsonWriter w, string? id, LogSearch search)
+    {
+        if (id is not null)
+        {
+            w.WriteString("search", id);
+            return;
+        }
+        WriteTime("from", search.From);
+        WriteTime("to", search.To);
+        if (search.Account is { } account)
+            w.WriteString("account", account.ToString());
+        if (search.Node is { } node)
+            w.WriteString("node", node.ToString());
+        if (search.Refused)
+            w.WriteBoolean("refused", true);
+        w.WriteNumber("limit", search.Limit);
+
+        void WriteTime(string name, DateTimeOffset? time)
+        {
+            if (time is not { } given)
+                return;
+            w.WritePropertyName(name);
+            w.WriteRawValue(Json(given));
+        }
+    }
+
     /// <summary>The JSON of a value, as the server serializes it (W7).</summary>
     public static string Json<T>(T value) => JsonSerializer.Serialize(value, StromJson.Options);
 
