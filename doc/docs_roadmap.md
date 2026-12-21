@@ -17,7 +17,17 @@ The [core reference](strom_core_reference.md#not-in-the-core) lists the document
 
 ## Decide these first
 
-1. **Many followers of the same thing** (the core's open question 4). Whether followers share the work when their accounts have the same permissions matters for the Gateway's cost per connection, and matters more now that every connection of one account follows the same whole view. The Gateway does not rule it out, and its protocol does not depend on the answer.
+Nothing has to be decided before further work.
+
+**Deferred: many followers of the same thing** (the core's open question 4, 2026-12-21). The question stays open until it becomes a performance problem. Followers whose accounts have the same permissions could share the work of computing their messages, but nothing outside the kernel depends on whether they do. The Gateway's protocol does not, and the [proof of the access laws](../proof/Strom_Access.thy) shows that a view is made of what each role grants and of `Self` (`view_is_made_of_parts`), so the kernel can share that work later without a change to the laws.
+
+A benchmark, `FollowersBenchmark` in `Strom.Gateway.Tests`, measured the cost in the core's example world, where the account sees all 1 000 recorders and 20 000 channels. Computing and serializing a follower's message takes about 3.3 µs for each node that the commits touched, and a first message takes about 0.3 s. With 100 connections of one account and ten commits a second, commits that touch 10 nodes use about 2 % of a machine with 12 logical processors, and commits that touch 1 000 nodes use about 7 of the 12, including the clients, which ran in the same process.
+
+The question is worth taking up again when any of these happens:
+
+- connections of one account, or of accounts with the same roles in the same ambit, number in the hundreds;
+- commits touch hundreds of nodes several times a second;
+- many clients connect again at the same moment, after a restart or a network failure. 1 000 such connections keep the machine busy for about 47 s. Two measures would help without a change to the laws: the Gateway could limit how many first messages it computes at the same time, or compute one first message for all connections whose accounts have the same roles in the same ambit, at the same commit.
 
 **Settled: the last decisions of Values and names** (2026-12-19). Values are equal if their JSON texts are equal, no text is normalized, no ids are derived from names, and 64-bit integers are JSON numbers.
 
@@ -51,4 +61,4 @@ The [core reference](strom_core_reference.md#not-in-the-core) lists the document
 
 ## Next step
 
-All six documents are written and built. What remains is to decide question 1 above, and the open questions of each document, when they are needed.
+All six documents are written and built. What remains is to decide the open questions of each document when they are needed, and the deferred question above when followers become a performance problem.
