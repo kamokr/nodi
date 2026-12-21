@@ -1,4 +1,4 @@
-# Strom 5: Gateway
+# Strom: Gateway
 
 ## What this is
 
@@ -69,7 +69,7 @@ If the client offers permessage-deflate (RFC 7692) in the upgrade, the Gateway a
 - **The Gateway does not poll tokens.** It has a follower of its own, for the server. When a change message from it changes `Strom.Password` or `Strom.Enabled` of an account that has a connection, or removes the account, the Gateway checks the tokens of that account's connections. It also checks each token when the token expires.
 - **Changing one's own password closes one's connections,** including the one that invoked `Strom.ChangePassword`, after its answer. The client signs in with the new password and connects again (G11). Setting another account's password closes that account's connections in the same way, which is how an administrator ends another account's sessions (Sign-in).
 - **The connections of a disabled account are closed,** because its tokens are not valid while it is disabled. If the account is enabled again before a token expires, the client can connect again with that token (Sign-in).
-- **A client reads its account's name in its copy,** because the account sees itself through `Self` (V4). Strom 4 sent the name with `hello`.
+- **A client reads its account's name in its copy,** because the account sees itself through `Self` (V4).
 - **Compression makes a first message eight to nine times smaller** (G6). Only `hello` and the answer to `renew` carry a token, so leaving them uncompressed costs nothing measurable.
 
 ---
@@ -360,23 +360,23 @@ string results = answer.Results.ToJson();
 
 ## Decisions
 
-All of these decisions are confirmed (2026-12-08), the row on one copy for each connection was changed and confirmed again (2026-12-10), and the row on the schema of `Strom.Client` was added and confirmed later (2026-12-19). Those that keep a decision of Strom 4 say so.
+All of these decisions are confirmed (2026-12-08), the row on one copy for each connection was changed and confirmed again (2026-12-10), and the row on the schema of `Strom.Client` was added and confirmed later (2026-12-19).
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
 | **A lost connection is not resumed: the client receives its copy anew** (G11). This answers the core's open question 3, and Persistence's open question 1. | The Gateway holds nothing for clients that are gone, and needs no acknowledgements. Commit numbers need no meaning beyond one connection, so a restart needs no handling of its own. | Every reconnect sends the whole copy again: 7.7 MB of JSON, or 0.85 MB compressed, for an account that may do everything in the example world. Resuming from a commit would need followers retained for a while after their connections are lost, acknowledgements, and an id for each run of the server. |
-| **What clients send is deserialized strictly** (G9), as in Strom 4. The kernel still deserializes stored values leniently. | A misspelled member is refused instead of silently lost. | A client built for a newer version of a module cannot send members that an older server lacks. |
+| **What clients send is deserialized strictly** (G9). The kernel still deserializes stored values leniently. | A misspelled member is refused instead of silently lost. | A client built for a newer version of a module cannot send members that an older server lacks. |
 | **One copy for each connection, of the account's whole view** (G5), as the core's D1 decides. On 2026-12-08 the copy was made of parts that the client chose, each with its own depth and properties. | No `follow` and no `search`: a client shows and searches its copy. After a lost connection, the client only connects again, with no parts to remember or to have refused. An answer waits for one copy only. | Every connection receives the whole view first, and every change to it: the costs are in the core's Decisions. Letting clients choose again would bring back `follow`, its limits, and the parts that a client follows again after a lost connection. |
-| **One WebSocket per client, carrying JSON text messages,** as in Strom 4. | Either side sends when it needs to, browsers support it, and one ordered stream carries both change messages and answers (G8). | Proxies must let WebSockets through. A binary encoding would save bytes, but messages could no longer be read in logs and tools. |
-| **The token travels in `hello`** (G3), not in a header or the URL. Strom 4 read it from the `Authorization` header, or from the query string for browsers. | Browsers cannot set headers on a WebSocket, and URLs end up in logs. | The Gateway accepts upgrades before it knows who opens them, and closes those that send no `hello` within 30 seconds. |
-| **A connection lasts only as long as its token is valid** (G3), including the connection that changed its own password. Strom 4 gave that connection a new token. | One rule, and no action that the Gateway treats specially. | A client that changes its password connects again and receives its copy anew. |
-| **No queue of change messages** (G6). Strom 4 queued events, and sent `resync` when the queue overflowed. | The memory of a connection stays bounded without dropping anything, and a slow client receives the latest state. | A client never sees the states in between. What must not be missed is therefore a fact (core). |
+| **One WebSocket per client, carrying JSON text messages.** | Either side sends when it needs to, browsers support it, and one ordered stream carries both change messages and answers (G8). | Proxies must let WebSockets through. A binary encoding would save bytes, but messages could no longer be read in logs and tools. |
+| **The token travels in `hello`** (G3), not in a header or the URL. | Browsers cannot set headers on a WebSocket, and URLs end up in logs. | The Gateway accepts upgrades before it knows who opens them, and closes those that send no `hello` within 30 seconds. |
+| **A connection lasts only as long as its token is valid** (G3), including the connection that changed its own password. | One rule, and no action that the Gateway treats specially. | A client that changes its password connects again and receives its copy anew. |
+| **No queue of change messages** (G6). | The memory of a connection stays bounded without dropping anything, and a slow client receives the latest state. | A client never sees the states in between. What must not be missed is therefore a fact (core). |
 | **A client chooses the id of every node it creates** (`create` requires `node`). | A creation that is sent again is recognized by its id (N1). | Every client generates random ids (W6). |
-| **`expires_in` and `retry_after` count whole seconds,** as in Strom 4. | They count from when the answer arrives, so the clocks of client and server need not agree. | A client that needs a point in time adds the seconds to its own clock. |
-| **Records of writes and invocations** (G12), with at most 64 KiB of a request that committed or whose handler ran, and 4 KiB of any other, as in Strom 4. | The record of a commit holds everything that it changed (P4). The record of the request adds who asked, from where, with which arguments, and the refusals. | A large request is recorded only in part. |
+| **`expires_in` and `retry_after` count whole seconds.** | They count from when the answer arrives, so the clocks of client and server need not agree. | A client that needs a point in time adds the seconds to its own clock. |
+| **Records of writes and invocations** (G12), with at most 64 KiB of a request that committed or whose handler ran, and 4 KiB of any other. | The record of a commit holds everything that it changed (P4). The record of the request adds who asked, from where, with which arguments, and the refusals. | A large request is recorded only in part. |
 | **Compression, except for messages that carry a token** (G3). | A first message becomes eight to nine times smaller. A token that never passes through the compressor cannot be inferred from the sizes of compressed messages. | CPU time on both sides. |
 | **`Strom.Client` takes its schema from the description,** for every application. The modules' declarations are optional. Until 2026-12-19, every application loaded them, and the library took its schema from them. | The copy shows everything that the account sees. A client that takes its schema from declarations of its own does not show the nodes of types that the server has gained since, and nothing tells it so. One library serves both generic applications and those written for particular modules. | One more request on each connection, whose answer takes 1.2 KB compressed for Strom and the core's `Cctv` module. An application notices only when it runs that the server lacks one of its declarations, as before. Removing the typed names as well would save little, and an application written for a module would have to repeat the module's names and types. |
-| **Limits for each connection:** those of Strom 4, and a limit on the writes in one request (G10). | Memory and time stay bounded, and a busy connection is never taken for a dead one. | All are settings. |
+| **Limits for each connection** (G10), among them a limit on the writes in one request. | Memory and time stay bounded, and a busy connection is never taken for a dead one. | All are settings. |
 
 ---
 
@@ -395,32 +395,3 @@ All of these decisions are confirmed (2026-12-08), the row on one copy for each 
 | TLS certificates and ports, the origins from which browsers may call the endpoints, a limit on all connections together, and the order in which the server starts and stops | [Running a server](strom_running.md) |
 | Passwords, tokens, sessions, and the counts of failures | [Sign-in](strom_sign_in.md) |
 
----
-
-## Where Strom 4's gateway went
-
-| Strom 4 | Strom 5 |
-|---|---|
-| `POST /login` | `POST /sign-in` (G1) |
-| `GET /health` | The same |
-| `GET /ws`, with the token in the `Authorization` header or the `access_token` query parameter | `GET /connect`, with the token in `hello` (G3) |
-| `hello` with the protocol version, answered with the user's id and name | `hello` with the protocol version and the token, answered with the account's id and when the token expires; the client reads the name by following its account (G3) |
-| No `hello` within 30 seconds closes the connection | The same (G3) |
-| Request ids: integers, or strings of 1 to 64 characters | Integers (G7) |
-| `getNode`, `getNodes`, `getChildren` with pages, `getProperties` | The copy of the whole view (G5) |
-| `subscribe`, `unsubscribe`, events, `PropertiesChanged` | Change messages (G5, G6) |
-| `resync`, the queue of events, "Reads and events" | None: a change message is the difference from the copy (D1) |
-| `setProperties` with `expectedVersion` | `write`, with `expect` |
-| `invoke`, `getActionDefaults` | `invoke`, `action_form` |
-| `getTypes` | `describe` ([Type descriptions](strom_type_descriptions.md)) |
-| `changePassword`, which gave its connection a new token; `endSessions` | The action `Strom.ChangePassword`, after which the Gateway closes the account's connections (G3) |
-| `renewToken` | `renew` (G4) |
-| `cancel`, `ping`, keepalive | The same (G7, G11) |
-| `NodeError`, with codes and details | Refusals, with problems ([Refusals](#refusals)) |
-| `Strom.Error.Protocol` | `Strom.Malformed` |
-| Limits for each connection; 100 connections per user | The same, with a limit on the writes in one request (G10) |
-| Close codes 1001, 1008, 1009, 4400, 4401, 4429 | The same (G11) |
-| Reconnecting: `hello`, subscribing again, reloading | `hello`; the first change message holds everything (G11) |
-| Audit records of action calls and `setProperties`, with up to 64 KiB of the parameters, and 4 KiB for calls refused before their handler ran | Records of `write` and `invoke`, with the same limits (G12) |
-| The client's address from `X-Forwarded-For` behind trusted proxies | The same (G2) |
-| `Strom.Client` | The same, with a copy, and always with the description ([Strom.Client](#stromclient)) |

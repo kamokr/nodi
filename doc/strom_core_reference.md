@@ -1,12 +1,12 @@
 ![image](strom_logo.png)
 
-# Strom 5: core reference
+# Strom: core reference
 
 ## What this is
 
-**Strom** ("tree" in Czech) is a .NET framework for systems that are modelled as a tree of typed nodes. In the `Cctv` example module, an ambit such as a site contains recorders, and each recorder contains channels. This document specifies the **core** of Strom 5: what data the world holds, who can see it, how it changes, and how each change reaches the clients and services that follow it. Separate documents cover how names, ids and values are serialized, sign-in, the network protocol, persistence and the audit log. They build on the core, and any change that one of them requires in the core is specified in this document (see [Not in the core](#not-in-the-core)).
+**Strom** ("tree" in Czech) is a .NET framework for systems that are modelled as a tree of typed nodes. In the `Cctv` example module, an ambit such as a site contains recorders, and each recorder contains channels. This document specifies the **core** of Strom: what data the world holds, who can see it, how it changes, and how each change reaches the clients and services that follow it. Separate documents cover how names, ids and values are serialized, sign-in, the network protocol, persistence and the audit log. They build on the core, and any change that one of them requires in the core is specified in this document (see [Not in the core](#not-in-the-core)).
 
-Strom 5 is designed to do what Strom 4 does, with far fewer rules. Its core has seven parts, each with a single behaviour, and most of what Strom 4 needs separate rules for is a consequence of these seven:
+The core has seven parts, each with a single behaviour. Most of what a system of this kind needs follows from these seven, without rules of its own:
 
 | Part | Its behaviour |
 |---|---|
@@ -152,11 +152,11 @@ IReadOnlyList<Fact> facts = recorder.Facts();         // its type, parent, Strom
 
 - **What happens to a reference when its target is deleted** depends on how the reference is declared:
 
-  | Declared as | The target is deleted | In Strom 4 |
-  |---|---|---|
-  | `Ref`, `Refs` | The target is removed from the reference. | `SetEmpty` |
-  | The same, `Required` | The delete is refused if it would leave the reference empty and the referring node is not deleted with it, because the rule would be worse than before. | `Restrict` |
-  | `Ref`, `Essential` | The referring node is deleted with it. | `Cascade` |
+  | Declared as | The target is deleted |
+  |---|---|
+  | `Ref`, `Refs` | The target is removed from the reference. |
+  | The same, `Required` | The delete is refused if it would leave the reference empty and the referring node is not deleted with it, because the rule would be worse than before. |
+  | `Ref`, `Essential` | The referring node is deleted with it. |
 
 - **Deleting an ambit is one write,** whatever it contains, and one entry in a follower's message. As with any change, the store is told what each removed cell held, except for secrets, so the audit log shows what was deleted.
 - **A module that is not loaded needs no special rules.** Its nodes are not there, everything else continues to work, and the nodes are back when the module is loaded again. They do not protect anything either: an ambit can still be deleted, and the module's nodes in it are deleted with it.
@@ -620,36 +620,36 @@ The kernel's tests use an in-memory `IStore`. The database is tested with the st
 
 ## Decisions
 
-Most of these decisions differ from Strom 4. All of them were confirmed before the kernel was built on them.
+All of these decisions were confirmed before the kernel was built on them.
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
 | **Followers deliver states, not histories.** | No queues that can overflow, no ordering of events, and nothing to load again. | For a client, a door that opens and closes between two messages was never open. Information that must not be missed is held as a fact, such as a counter. A signal is delivered to everyone except those who are too far behind. A full history would be an eighth part of the core. |
-| **A follower follows its account's whole view.** In Strom 4, and in the Gateway as first built, a client chose the nodes and properties it followed. | One kind of follower, and no request that says what to follow. Nothing is loaded on demand, every reference in a copy resolves, and a client can search its own copy. After a lost connection, the client only needs to connect again. | Every connection receives the whole view first, and again after each reconnect: in the core's example world, an account that may do everything receives 131 000 facts, which is 7.7 MB of JSON (0.85 MB compressed) and takes about 220 ms to compute. Every commit that changes something an account sees produces a message for each of the account's connections, and a service wakes after every commit that changes anything. Each signal is delivered to everyone who holds its permission, so what happens often is held as a `Memory` fact. Letting clients choose what to follow again would bring back parts, each with a depth and a list of properties. |
+| **A follower follows its account's whole view.** In the Gateway as first built, a client chose the nodes and properties it followed. | One kind of follower, and no request that says what to follow. Nothing is loaded on demand, every reference in a copy resolves, and a client can search its own copy. After a lost connection, the client only needs to connect again. | Every connection receives the whole view first, and again after each reconnect: in the core's example world, an account that may do everything receives 131 000 facts, which is 7.7 MB of JSON (0.85 MB compressed) and takes about 220 ms to compute. Every commit that changes something an account sees produces a message for each of the account's connections, and a service wakes after every commit that changes anything. Each signal is delivered to everyone who holds its permission, so what happens often is held as a `Memory` fact. Letting clients choose what to follow again would bring back parts, each with a depth and a list of properties. |
 | **A world is in memory** as a whole. | Scopes and followers read worlds that no one changes while they read them, and reading is an ordinary method call. | Memory use grows with the number of facts: in the kernel, 1 000 recorders with 20 channels each (88 000 facts) take 21 MB, including rules and indexes. Loading parts of the world on demand would change the API: reading would be asynchronous everywhere. |
 | **A handler reads one world,** and calls `Renew` after it has waited for a device. | What the handler has read is either still true, or its commit is refused. | A handler that forgets `Renew` often has its commit refused with `Conflict`, which tests reveal. |
-| **Whoever writes a role or account can do everything it can** (A3). Strom 4 compares only what an edit adds or takes away. | One law instead of the delegation rule, the rules about credentials, and the rules about what has no effect. | A manager cannot even rename, disable or delete an account that can do more than the manager can, nor delete an ambit that contains such an account, which Strom 4's `RemoveSite` does without asking. An exception for edits that only take something away would need a list of what takes something away. |
+| **Whoever writes a role or account can do everything it can** (A3). | One law, instead of separate rules for delegation, for credentials and for edits that have no effect. | A manager cannot even rename, disable or delete an account that can do more than the manager can, nor delete an ambit that contains such an account. An exception for edits that only take something away would need a list of what takes something away. |
 | **Only an account holds `Self`, on itself.** No role grants it, and `*` does not stand for it. | Otherwise a role that lists `Self`, or an administrator who holds `*`, acts as other accounts on what is under them: changes their personal nodes, and invokes the actions that are meant for each account itself. The [proof of the access laws](../proof/Strom_Access.thy) showed both. | An administrator cannot change another account's personal nodes, though one who holds `*` still reads them, as an auditor does. Data that administrators change belongs under a node they manage. Allowing it again takes letting the rule `Strom.Grantable` accept `Self`, and removing the exception in V4. |
-| **Deletes are final,** as in Strom 4. A delete removes the node, everything that cannot exist without it, and all references to the nodes it removes, in its own commit. | Nothing that no one sees remains on disk, and nothing has to be cleaned up later. The audit record of the delete holds what it removed, except for secrets, just as the record of every commit holds what its cells held before. | A delete can be undone only by hand, from the audit log or a backup. A large delete is a large commit, which the store writes in one transaction. Undoing deletes would require deleted data to be stored, as an earlier draft did for 30 days, with a cleanup, a setting, and restores judged like creations. |
+| **Deletes are final.** A delete removes the node, everything that cannot exist without it, and all references to the nodes it removes, in its own commit. | Nothing that no one sees remains on disk, and nothing has to be cleaned up later. The audit record of the delete holds what it removed, except for secrets, just as the record of every commit holds what its cells held before. | A delete can be undone only by hand, from the audit log or a backup. A large delete is a large commit, which the store writes in one transaction. Undoing deletes would require deleted data to be stored, as an earlier draft did for 30 days, with a cleanup, a setting, and restores judged like creations. |
 | **There is no `Visible` permission.** A node is seen by whoever can do something there. | There is one way to be seen, and roles and accounts need no special rules to stay hidden. | A role that only makes nodes visible needs a permission that only reads, which modules have anyway (`LiveView`, `DeviceInfo`). |
-| **What is not loaded protects nothing.** In Strom 4, a delete fails if it would remove nodes of a module that is not loaded. | The data of a module that is not loaded are not there for anyone (N3), so they cannot block a delete, and no tool is needed to unblock one. | While a module is not loaded, for example because it is not licensed, its nodes in an ambit are permanently deleted with the ambit, and the audit record of the delete lacks what they held, because no loaded module declares it (see the row on secrets). Refusing such a delete would take one more law. This applies to the data that a module has left in the tree, not to the rights it grants: A3 still counts the permissions of modules that are not loaded. |
+| **What is not loaded protects nothing.** | The data of a module that is not loaded are not there for anyone (N3), so they cannot block a delete, and no tool is needed to unblock one. | While a module is not loaded, for example because it is not licensed, its nodes in an ambit are permanently deleted with the ambit, and the audit record of the delete lacks what they held, because no loaded module declares it (see the row on secrets). Refusing such a delete would take one more law. This applies to the data that a module has left in the tree, not to the rights it grants: A3 still counts the permissions of modules that are not loaded. |
 | **The server writes only what is there** (N3). | No stray facts, and the same law for everyone. | A service that reports on a node deleted a moment ago is refused, so it checks first or ignores the refusal. |
 | **A node under a parent it may no longer be under is not there.** | Whoever sees a node can therefore always see the path to it. | Removing a type from a `Under` list hides the nodes under nodes of that type, until the type is added back. |
-| **Names are ids.** Strom 4 derives UUIDs from names. | One identifier fewer. In Strom 4, a name could not change either. | Names are chosen once. `DisplayName` and translations can change. |
+| **Names are ids.** No id is derived from a name. | One identifier fewer. | Names are chosen once. `DisplayName` and translations can change. |
 | **No versions, no migrations.** | Initial values and `Old` cover new, renamed and converted properties, both when a module is upgraded and when it is downgraded. | A property's value never changes its type under the same name. Turning one node into several is the job of a service. |
 | **Initial values are written.** They are not looked up in the declaration when someone reads. | Rules, searches and followers deal with only one kind of fact. | A new property writes one fact for every node at the first startup, and a changed default reaches only new nodes. |
 | **Arguments, results and payloads are properties,** not classes. | One mechanism for limits, references, secrets, defaults and forms. | Handlers write `c.Arguments.Get(From)` instead of `p.From`. References are never inside records: a result that says something about each of several nodes is a `Refs<T>`. |
-| **Clients create, edit and delete directly.** In Strom 4, creating and deleting are actions of each module. | No `AddRecorder` and `RemoveRecorder` for every type, and forms work for every type. | Anything that creating a node must do besides writing nodes, such as querying a device, is an action (see [Recipes](#recipes)). |
+| **Clients create, edit and delete directly.** | No `AddRecorder` and `RemoveRecorder` for every type, and forms work for every type. | Anything that creating a node must do besides writing nodes, such as querying a device, is an action (see [Recipes](#recipes)). |
 | **`When` is data,** about the node's own properties, and is checked once. | Clients can explain why an action is not available. | Other conditions are checked by the handler (`NotNow`), and the client learns of them by trying. |
-| **Handlers act for their caller** unless the action specifies `AsServer`. In Strom 4, handlers may write everything. | A forgotten check gives no one anything. | Actions that write what their caller may not write are marked, and reviewed. |
-| **Modules extend the types of other modules.** In Strom 4, each module has a node of its own in every site. | No nodes to create, hide or repair when a module is added or removed. | An ambit has the properties of all modules. The name prefix keeps them apart. |
+| **Handlers act for their caller** unless the action specifies `AsServer`. | A forgotten check gives no one anything. | Actions that write what their caller may not write are marked, and reviewed. |
+| **Modules extend the types of other modules.** | No module has a node of its own in every ambit, so there are no nodes to create, hide or repair when a module is added or removed. | An ambit has the properties of all modules. The name prefix keeps them apart. |
 | **Seeing access is a separate permission** (`SeeAccess`), and roles and accounts are managed with two further permissions. | This allows accounts that see who has access without changing it, and a help desk that only resets passwords. | Four permissions where there were two. A single `ManageAccess` would be enough for most servers. |
-| **The type decides who writes names and tags.** Strom 4 has `MetaData` for all nodes. | One mechanism for all properties. | Modules that want users to tag nodes they may not manage declare this in the type. |
-| **Limits:** 64 KiB for a value, 10 000 elements, 100 levels, 255 characters for a key. | Every commit, every message and every walk up the tree is bounded. | All four can be raised. Pictures and similar data are stored elsewhere, as in Strom 4. |
-| **The node that contains accounts and roles is an ambit,** the extent of an authority. Strom 4 calls it a site. | Strom is not only for places: an ambit can be a region, a site, a customer or a department, and can contain other ambits. | Fewer people know the word. Site and Region suit only places, and Section says nothing about accounts. Renaming it later would be a migration, because a type's name keeps its meaning (M1). |
-| **The store is told who made each commit, when and why, and what its cells held before.** Strom 4 writes an audit record in the transaction of each call. | A commit that stores something is stored together with its audit record in one transaction, so no stored change lacks a record. [Audit](strom_audit.md) added only the id of the request that made the commit. A follower could not provide this, because it skips commits (D1), and neither could nodes, because the whole world is in memory. | Each commit gives the store the old values of the cells it writes, except for secrets (see the next row). An operation that stores nothing, such as a `Memory` write, a signal or an export of video, has no audit record of a commit: the Gateway and sign-in record the calls they receive, including refused ones, except those of actions with `Audit = false`, and an action invoked inside the server for an account is recorded only through what it stores. |
-| **The audit log stores no secret.** It records that a secret changed, not its value, as in Strom 4. | Otherwise, anyone allowed to read the log would read every device password, including the old ones that a change was meant to retire. The record needs no value to show a change: the store is told only about cells that changed, so a secret that appears in a commit's record changed in that commit. Encrypting it would not help, because an encrypted value is useful only to whoever can decrypt it. | The store is never given what a secret held before, nor what a cell held whose property no loaded module declares, because that value may be a secret. The audit record of forgetting a module, and that of a delete that removes cells no loaded module declares, therefore lack those old values; the records of the commits that wrote them contain them. The Gateway and sign-in leave secrets out of the calls they record. Storing secrets in the log, encrypted, would require a key for the log and readers who are allowed to use it. |
-| **Tags and keys are case-sensitive.** In Strom 4, `entrance` and `Entrance` are the same tag. | One way to compare text, as in [Values and names](strom_values_and_names.md). | A rule could forbid two keys that differ only in case. |
+| **The type decides who writes names and tags.** | One mechanism for all properties. | Modules that want users to tag nodes they may not manage declare this in the type. |
+| **Limits:** 64 KiB for a value, 10 000 elements, 100 levels, 255 characters for a key. | Every commit, every message and every walk up the tree is bounded. | All four can be raised. Pictures and similar data are stored elsewhere. |
+| **The node that contains accounts and roles is an ambit,** the extent of an authority. | Strom is not only for places: an ambit can be a region, a site, a customer or a department, and can contain other ambits. | Fewer people know the word. Site and Region suit only places, and Section says nothing about accounts. Renaming it later would be a migration, because a type's name keeps its meaning (M1). |
+| **The store is told who made each commit, when and why, and what its cells held before.** | A commit that stores something is stored together with its audit record in one transaction, so no stored change lacks a record. [Audit](strom_audit.md) added only the id of the request that made the commit. A follower could not provide this, because it skips commits (D1), and neither could nodes, because the whole world is in memory. | Each commit gives the store the old values of the cells it writes, except for secrets (see the next row). An operation that stores nothing, such as a `Memory` write, a signal or an export of video, has no audit record of a commit: the Gateway and sign-in record the calls they receive, including refused ones, except those of actions with `Audit = false`, and an action invoked inside the server for an account is recorded only through what it stores. |
+| **The audit log stores no secret.** It records that a secret changed, not its value. | Otherwise, anyone allowed to read the log would read every device password, including the old ones that a change was meant to retire. The record needs no value to show a change: the store is told only about cells that changed, so a secret that appears in a commit's record changed in that commit. Encrypting it would not help, because an encrypted value is useful only to whoever can decrypt it. | The store is never given what a secret held before, nor what a cell held whose property no loaded module declares, because that value may be a secret. The audit record of forgetting a module, and that of a delete that removes cells no loaded module declares, therefore lack those old values; the records of the commits that wrote them contain them. The Gateway and sign-in leave secrets out of the calls they record. Storing secrets in the log, encrypted, would require a key for the log and readers who are allowed to use it. |
+| **Tags and keys are case-sensitive.** `entrance` and `Entrance` are two different tags. | One way to compare text, as in [Values and names](strom_values_and_names.md). | A rule could forbid two keys that differ only in case. |
 
 ---
 
@@ -667,7 +667,7 @@ Most of these decisions differ from Strom 4. All of them were confirmed before t
 | [Audit](strom_audit.md) (written) | The log of commits, and of the calls that the Gateway and sign-in receive, including refused ones, never with the value of a secret; where the records of calls are stored, who may read the log, through an operation of its own, because the log is not in the world, and how long records are retained |
 | [Type descriptions](strom_type_descriptions.md) (written) | How declarations are sent to clients, and what a generic client does with them |
 
-**Not in Strom 5 either,** just as in Strom 4: rules that deny access, moving a node to another parent, undoing a delete, a history of nodes other than the audit log, translations, and bulk or binary data such as video.
+**Not in Strom at all:** rules that deny access, moving a node to another parent, undoing a delete, a history of nodes other than the audit log, translations, and bulk or binary data such as video.
 
 **Open questions:**
 
@@ -676,41 +676,3 @@ Most of these decisions differ from Strom 4. All of them were confirmed before t
 3. **Coming back after a lost connection:** settled by the [Gateway](strom_gateway.md)'s G11 (2026-12-08). A follower does not resume from a commit number: a client that reconnects starts anew, and the first message of its new follower contains everything there is to see.
 4. **Many followers of the same thing:** whether followers share the work of computing messages when their accounts may do the same.
 
----
-
-## Where Strom 4's functionality went
-
-| Strom 4 | Strom 5 |
-|---|---|
-| UUIDs of descriptors; display names | Names, which clients translate (M1) |
-| Kinds of properties: client, server, runtime | `Write`; `Memory` |
-| Read and write permissions of a property | The same (V3, S4) |
-| `[Sensitive]`, withheld values | `Secret` (V3) |
-| Validators; delete validators | Rules (R2), and an action where the old value matters; a node in use ([Recipes](#recipes)) |
-| `[NodeReference]`, `OnDelete`, `NodeRefList`; references inside params, results and payloads | `Ref`, `Refs`, `Refs<T>`, `Required`, `Essential`, `Needs` (N5) |
-| Actions that add, remove and edit nodes (`AddVideoRecorder`, `AddNodes`, ...) | Writes, with `Manage` and `Write` |
-| `AvailableIn`; states | `When`; a property |
-| Parameter defaults; `getActionDefaults` | `Initial`, `InitialFrom`, forms |
-| Choices for references (an open question there) | `To`, `Needs` and `May` in the client's copy |
-| The dispatch pipeline | C1 to C3, S5 |
-| `Visible`, applicable permissions, traversal, hidden security nodes | V2 |
-| `NodeInfo.Permissions` | `May` (V5) |
-| Superadmins; the rule that one can always sign in | An account under the root; A4 |
-| Security directories, module nodes, site nodes, seed nodes | Nodes directly under ambits; extensions (M2) |
-| The delegation rule, rules about credentials, `RemoveHiddenNodes` | A3 |
-| Built-in events, their order, coalescing, `resync`, "Reads and events" | D1 |
-| Events of a type | Signals (D2) |
-| Tags | `Strom.Tags`, a `Map` |
-| Logical layouts | `Refs` |
-| Typed handles | Descriptors: `node.Get(Host)`, on the server and in a client's copy |
-| `expectedVersion`, pure delegates, `Version` | S2, `Expect`, `DoAsync` |
-| The event feed for services | Followers for the server |
-| Versions and migrations; hidden and newer records | F3, `Old`; N2 and N3 |
-| Purging what a module has left; purging one site | N6; not needed |
-| A module that fails to load | M3 |
-| Contract assemblies | Assemblies of declarations |
-| `RemoveSite`, cascades, the order of `Deleted` events | One write (N4), one entry (D1) |
-| Retrying a creation safely | N1 |
-| State flags (an open question there) | `Memory` properties that `Anyone` reads |
-| Audit records written in the transaction of their call, without `[Sensitive]` values | What the store is told with each commit (`StoredCommit`), never the previous value of a secret; calls are recorded by the Gateway and sign-in, without secrets |
-| Users and sign-in, persistence, client transport, type descriptions, audit | [The next documents](#not-in-the-core) |

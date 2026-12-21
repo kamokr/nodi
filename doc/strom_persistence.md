@@ -1,4 +1,4 @@
-# Strom 5: persistence
+# Strom: persistence
 
 ## What this is
 
@@ -159,18 +159,18 @@ Of 83 statements removed from the store's code or changed, one at a time, all bu
 
 ## Decisions
 
-All of these decisions are confirmed. Those that keep a decision of Strom 4 say so.
+All of these decisions are confirmed.
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
-| **SQLite, one file for each server,** as in Strom 4. | No database server to install, run or update. A transaction is on disk when it ends, readers do not wait for the writer, and a backup is a file. | One writer at a time, which the commit lock enforces anyway. A server on several machines would need another `IStore`, which the core allows. |
+| **SQLite, one file for each server.** | No database server to install, run or update. A transaction is on disk when it ends, readers do not wait for the writer, and a backup is a file. | One writer at a time, which the commit lock enforces anyway. A server on several machines would need another `IStore`, which the core allows. |
 | **A server that starts waits up to 10 seconds for the file.** | A server that is restarted immediately after a crash starts, rather than failing because of files that the operating system has not yet released. | A second server started by mistake fails after 10 seconds instead of at once. Changing the time takes only a constant. |
-| **A row for each cell.** Strom 4 stores a node's properties as one JSON document. | A commit writes the cells it changes and nothing more, whatever the size of the node, and facts are stored in the same form in which they are sent (W11). | About 50 bytes per fact, and a node takes many rows. |
-| **`synchronous = FULL`,** as in Strom 4. | What a client was told is stored is on disk (S3). With `NORMAL`, a power failure can roll back the last commits, which clients have already seen. | 2 to 3 ms more per commit, under the commit lock, which is most of what a commit costs. Switching to `NORMAL` would take only a setting. |
-| **The record of a commit is in two tables,** with an index on time and one on nodes. | The log is searched by time, account and node, as in Strom 4, and a record is as long as its commit. | Each change is written twice, as a fact and in the log, and each index adds a little to the cost of every commit. |
+| **A row for each cell.** | A commit writes the cells it changes and nothing more, whatever the size of the node, and facts are stored in the same form in which they are sent (W11). | About 50 bytes per fact, and a node takes many rows. |
+| **`synchronous = FULL`.** | What a client was told is stored is on disk (S3). With `NORMAL`, a power failure can roll back the last commits, which clients have already seen. | 2 to 3 ms more per commit, under the commit lock, which is most of what a commit costs. Switching to `NORMAL` would take only a setting. |
+| **The record of a commit is in two tables,** with an index on time and one on nodes. | The log is searched by time, account and node, and a record is as long as its commit. | Each change is written twice, as a fact and in the log, and each index adds a little to the cost of every commit. |
 | **The log is in the same file.** | A commit and its record are written in one transaction (core). SQLite's transactions across two files are not atomic in WAL mode. | Restoring a backup also rolls back the log. |
-| **A secret is sealed in its cell,** with AES-256-GCM, as in Strom 4. | A copy of the file, including a backup, reveals no secret without the keys, and a sealed value moved to another cell cannot be unsealed. | The keys are outside the file, and are backed up separately. A lost key loses the secrets, which are then entered again. |
-| **A sealed value that cannot be unsealed is returned as holding nothing,** and reported. A missing key stops startup, as in Strom 4. | One damaged value does not stop a server, and a wrong key is detected at once, rather than showing up as every secret missing. | A changed value is lost, except for the report. Refusing to start instead would let one damaged value stop the server. |
+| **A secret is sealed in its cell,** with AES-256-GCM. | A copy of the file, including a backup, reveals no secret without the keys, and a sealed value moved to another cell cannot be unsealed. | The keys are outside the file, and are backed up separately. A lost key loses the secrets, which are then entered again. |
+| **A sealed value that cannot be unsealed is returned as holding nothing,** and reported. A missing key stops startup. | One damaged value does not stop a server, and a wrong key is detected at once, rather than showing up as every secret missing. | A changed value is lost, except for the report. Refusing to start instead would let one damaged value stop the server. |
 | **A commit that was stored although its caller was told otherwise blocks the commits after it** (P3; changed and confirmed again on 2026-12-21). Until then, the store compared only the numbers of commits, and a commit that stores nothing could use up the number of the one that failed. | One law covers every way in which a disk can fail at the end of a transaction. No commit is built upon a world that lacks one that the disk has. | After such a failure, no commit is stored until the server restarts. |
 | **Backups are whole copies, made with `VACUUM INTO`.** | A copy as of one commit, made while commits continue, without free pages, so it contains nothing that was removed before. | Each backup writes the whole file: 33 MB in 0.3 s. SQLite's backup API would also copy free pages, and incremental backups need another tool. |
 
@@ -178,8 +178,8 @@ All of these decisions are confirmed. Those that keep a decision of Strom 4 say 
 
 ## Open questions
 
-1. **Numbers that never go back.** Strom 4 allocated commit numbers in blocks, and recorded the end of each block before using it, so that numbers never went back across a restart. After a restart, Strom 5 reuses the numbers of commits that stored nothing. Settled by the [Gateway](strom_gateway.md) (2026-12-08): this does not need to change, because a client follows anew after every lost connection (G11), so a commit's number has no meaning beyond one connection.
-2. **The records of calls,** which the Gateway and Sign-in make: whether they are stored in this file, in a table of their own, and whether they are written in batches, as in Strom 4, so that a crash can lose the last ones. Settled by [Audit](strom_audit.md) (2026-12-21): they are stored in this file, in a table of their own, and written in batches (E3).
+1. **Numbers that never go back.** After a restart, the server reuses the numbers of commits that stored nothing, so a number can go back across a restart. Settled by the [Gateway](strom_gateway.md) (2026-12-08): this does not need to change, because a client follows anew after every lost connection (G11), so a commit's number has no meaning beyond one connection.
+2. **The records of calls,** which the Gateway and Sign-in make: whether they are stored in this file, in a table of their own, and whether they are written in batches, so that a crash can lose the last ones. Settled by [Audit](strom_audit.md) (2026-12-21): they are stored in this file, in a table of their own, and written in batches (E3).
 
 ---
 
@@ -187,28 +187,9 @@ All of these decisions are confirmed. Those that keep a decision of Strom 4 say 
 
 | What | Where |
 |---|---|
-| Where the keys are stored. Strom 4 generates its key at installation, and stores it outside the database, readable only by the server's account. | [Running a server](strom_running.md) |
+| Where the keys are stored. | [Running a server](strom_running.md) |
 | When backups are made, and how many are retained | [Running a server](strom_running.md), and those who operate servers |
 | What the records of requests and sign-ins contain | [Gateway](strom_gateway.md) (G12) and [Sign-in](strom_sign_in.md) (L7) |
 | Reading the log, and who may read it; how long records are retained | [Audit](strom_audit.md) |
 | How `Strom.Password` holds a hash, and what tokens are | [Sign-in](strom_sign_in.md) |
 
----
-
-## Where Strom 4's persistence went
-
-| Strom 4 | Strom 5 |
-|---|---|
-| `INodeRepository`, `INodeTransaction` | The core's `IStore`: `LoadAsync` and `SaveAsync` (P3) |
-| `Nodes`, with a node's properties as one JSON document | `Facts`, a row for each cell |
-| `Relations`, the index of references | None: the kernel indexes references in memory |
-| `Credentials`: password hashes and credential stamps | `Strom.Password`, which holds a hash, sealed like any secret; there is no stamp (Sign-in) |
-| `Audit`, a record for each call | `Commits` and `Changes`, the record of each commit (P4), and `Records`, those of requests and sign-ins ([Audit](strom_audit.md)) |
-| The `Strom` table: `SchemaVersion`, the blocks of the commit sequence, check values of keys | `PRAGMA user_version` (P2); `Store`: the last stored commit and check values (P6) |
-| `foreign_keys`, `journal_mode = WAL`, `synchronous = FULL`, `secure_delete` | The same, without foreign keys |
-| Deletes that cascade through foreign keys, and referrers loaded for `OnDelete` | None: the kernel determines what a delete removes (N4), and the store deletes its cells like those of any commit |
-| `[Sensitive]` values as `{ "$secret": "<key id>.<base64>" }` in the properties, AES-256-GCM, bound to the node and the key | Sealed in a column of their own, bound to the node, the property and the key (P5) |
-| Several secrets keys, check values, resealing at startup, clearing what a lost key sealed | The same (P6) |
-| Upgrading Strom's schema step by step, and refusing a newer one | The same, for the store's own tables only (P2) |
-| Restoring a backup rolls back the commit sequence and the credential stamps, and administrators replace the signing key | The numbers and the log are rolled back, clients start anew, and every session ends, because a backup contains no token key (P8) |
-| Hidden records, and purging them | None: a fact that no declaration mentions is stored unchanged (W12), and `ForgetAsync` removes what a module has left behind (N6) |

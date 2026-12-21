@@ -1,4 +1,4 @@
-# Strom 5: values and names
+# Strom: values and names
 
 ## What this is
 
@@ -68,7 +68,7 @@ Until a client has a translation for a member, it shows the member's **display n
 ### What follows
 
 - **Ids sort in the same order as their text.** The alphabet is in ASCII order and every id has 22 characters, so comparing two ids character by character gives the same order as comparing their numbers. Clients in any language can sort and compare ids as strings.
-- **No id is derived from a name.** Strom 4 derived the ids of descriptors and seed nodes from their names. Strom 5 uses names as identifiers (M1), and has no seed nodes other than the root.
+- **No id is derived from a name.** Names are identifiers (M1), and the root is the only node that exists from the start.
 - **No one can take an id that Strom needs.** The root's id is the only fixed id, and it is already taken.
 
 ---
@@ -196,12 +196,12 @@ All of these decisions are confirmed. The one about unknown members was confirme
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
 | **Every part of a name starts with a capital** (W1). | Translation keys of members, which start with a lower-case letter, are never names, and names look as they do in .NET. | `Cctv.iPhone` and `Cctv.2Way` are not valid names. Allowing them later would break nothing; requiring the capital later would. |
-| **Translation keys of record and enum members are derived from the property's name** and the member's JSON key, however deeply the member is nested. | Each property can word the translations for its own context, as in Strom 4. A member has one key even in a record that contains records of its own type, where a path would never end. | An enum used by ten properties is translated ten times, and two members with the same JSON key in one property share a translation. |
+| **Translation keys of record and enum members are derived from the property's name** and the member's JSON key, however deeply the member is nested. | Each property can word the translations for its own context. A member has one key even in a record that contains records of its own type, where a path would never end. | An enum used by ten properties is translated ten times, and two members with the same JSON key in one property share a translation. |
 | **A stored value is deserialized as its type at startup** (W8), and written again only when it changes. | A record that gains a member needs no rewriting, and an older version of a module strips nothing from values that it does not change. Writing every value again at startup would strip a newer version's members everywhere. | Startup deserializes every value once. |
 | **Values are equal if their JSON texts are equal** (W8), and JSON from outside the server is serialized again first (W9). | One comparison for lookups, `Expect`, `Choices`, and writes that change nothing, with no code for each type. | A decimal keeps its scale: `1.0` is not `1.00`. Comparing deserialized values would avoid that, at the cost of deserializing each fact for every comparison. |
 | **What would not come back unchanged is refused** (W10): a value whose JSON text reads back as a different value, and a key that contains an unpaired surrogate. | The JSON text in a cell is always that of the value it deserializes to, whatever .NET's writer produces, so W8 needs no rule for each type, and a key is the same after a restart and for every client. A value that would come back as a different value, or not at all, is refused when it is written, rather than changed or lost at the next startup. This also covers records whose constructors change what they are given, which no check of the type can detect. An unpaired surrogate comes from code that cut text in the middle of a pair, never from a person, and JSON cannot bring one in, because .NET's reader refuses it. Refusing it reveals the mistake where it is made, and the server accepts the same text from its own code as from clients. | Reading back takes about 0.1 µs per write of a number or a short text, 3 µs for a small record, and 0.3 ms for a value near 64 KiB, compared with 12 µs for a whole in-memory commit. The time is spent in the writer's scope, outside the commit lock, and the deserialized value is cached, so whoever reads the value next does not deserialize it again. Storing U+FFFD in place of the unpaired surrogate instead, as UTF-8 does, can be decided later without breaking anything; refusing after that could not. |
-| **Deserializing ignores unknown members.** Strom 4 deserialized what clients sent strictly. | An older module reads what a newer one wrote, and vice versa. | A client that misspelled a member would lose it silently, so the Gateway deserializes what clients send strictly (its G9), which preserves W8. |
-| **No text is normalized,** and names, keys, tags and logins are case-sensitive. Strom 4 required logins and tag names in Unicode normalization form C, and compared tags case-insensitively. | One way to compare text. | A rule can forbid text that is not in form C, as the core already does for capital letters in logins. |
+| **Deserializing ignores unknown members.** | An older module reads what a newer one wrote, and vice versa. | A client that misspelled a member would lose it silently, so the Gateway deserializes what clients send strictly (its G9), which preserves W8. |
+| **No text is normalized,** and names, keys, tags and logins are case-sensitive. | One way to compare text. | A rule can forbid text that is not in form C, as the core already does for capital letters in logins. |
 | **No ids are derived from names.** | Names are the identifiers (M1). | Nothing outside the server can compute the id of a declaration, because a declaration has none. |
 | **64-bit integers are JSON numbers.** | This is what .NET's JSON writer produces. | JavaScript clients need big integers for values above 2^53. |
 
@@ -212,20 +212,3 @@ All of these decisions are confirmed. The one about unknown members was confirme
 1. **How JSON enters the kernel** (W9): settled by the [Gateway](strom_gateway.md)'s G9 (2026-12-08). The Gateway passes every value to the kernel as JSON, and what clients send is deserialized strictly, so a member that the type does not declare, or a member that appears twice, is refused.
 2. **Patterns that JavaScript can check:** settled by [Type descriptions](strom_type_descriptions.md#decisions) (2026-12-19). Modules are not limited to the patterns that mean the same in .NET and in JavaScript. The server checks every value, and a client's own check is only a hint.
 
----
-
-## Where Strom 4's rules went
-
-| Strom 4 | Strom 5 |
-|---|---|
-| `Uuid` in base 58, 22 characters, big-endian bytes | The same (W4, W5) |
-| `UuidKind` and `FromName`: ids derived from names | None: names are the identifiers (W1, M1) |
-| Caller-chosen ids must be version 4 | The same (W6) |
-| Names with module prefixes; translation keys unique across kinds | One meaning per name (W2) |
-| `<descriptor name>.<json key>` translation keys | The same, for the members of values only |
-| `snake_case` JSON, enums as strings, ISO 8601, relaxed escaping | The same (W7, settings under W10) |
-| `TimeSpan` as whole seconds for `expires_in` and `retry_after` | The same ([Gateway](strom_gateway.md)) |
-| Strict deserialization of what clients send | The same ([Gateway](strom_gateway.md)'s G9). Stored values ignore members that their record does not declare (the settings under W10). |
-| `NodeRefList` order held in the properties | Ranks (W13) |
-| `[Sensitive]` values never sent, nor written to audit records; encrypted on disk | `Secret`: `true` for accounts (W7), and never in the audit log (under Facts); encryption is specified by Persistence |
-| Size limits: 1 MiB of properties per node | 64 KiB per value (W10); 10 000 elements per property (core) |

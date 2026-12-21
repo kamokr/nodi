@@ -1,4 +1,4 @@
-# Strom 5: running a server
+# Strom: running a server
 
 ## What this is
 
@@ -323,18 +323,18 @@ Restarting was checked by hand, on 2026-12-21, in Debian: under systemd with `Re
 
 ## Decisions
 
-These decisions are confirmed (2026-12-21). Those that keep a decision of Strom 4 say so.
+These decisions are confirmed (2026-12-21).
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
 | **A document and an assembly of its own,** not a part of the Gateway. | Most of it concerns the store, the keys and the administrator, and the Gateway remains usable without it. | One more assembly. It is the only one that depends on both the store and the Gateway. |
 | **The document is called "running a server", and the assembly `Strom.Hosting`.** | Operators also read the document, and to them "hosting" means web hosting. .NET developers look for exactly this under the name `Hosting`. | Two names for one subject. |
 | **Strom knows nothing of licences.** | The program already decides which modules to load, and actions can count (core). A licence format would tie Strom to one way of selling. | Each product checks its own licences. |
-| **A server without an administrator does not start** (H4). In Strom 4, the server's startup code created the first administrator. | A server that no one can administer is noticed at once. No first visitor becomes the administrator. | One more step at installation. The kernel does not check it, so a program that uses the kernel directly has to. |
+| **A server without an administrator does not start** (H4). | A server that no one can administer is noticed at once. No first visitor becomes the administrator. | One more step at installation. The kernel does not check it, so a program that uses the kernel directly has to. |
 | **Setting up a server and recovering an administrator are two methods** (H2). | A mistyped login fails instead of creating another administrator, and neither method can make an administrator of an existing account. | One more method to build, test and document. |
-| **Whoever sets up the server can choose the password,** as in Strom 4. If they do not, a random one is generated. | An installer can ask for the password. A script that sets up a server without anyone present needs no password in its text. | A password that is chosen can be a weak or a shared one, within the 15 characters that every password has at least (L1). |
+| **Whoever sets up the server can choose the password.** If they do not, a random one is generated. | An installer can ask for the password. A script that sets up a server without anyone present needs no password in its text. | A password that is chosen can be a weak or a shared one, within the 15 characters that every password has at least (L1). |
 | **Only setting up creates a database** (H1). The store itself creates one whenever the file does not exist (P2). | A wrong path or a disk that is not mounted stops the server, rather than starting an empty one. | A program cannot be started without having been set up, also during development. |
-| **The key file is outside the folders of the database and the backups,** as in Strom 4 (H1). | Copying either folder does not copy the keys with the secrets that they seal. | Two places to configure and to back up. |
+| **The key file is outside the folders of the database and the backups** (H1). | Copying either folder does not copy the keys with the secrets that they seal. | Two places to configure and to back up. |
 | **The server makes its backups itself:** every 24 hours, 7 retained (H9). | Only the running server can make a backup that contains no token key and no removed data. Backups exist without anyone having to arrange them. | The folder has to be named, or backups turned off explicitly. Longer schedules, such as one backup for each month, are left to other tools that copy the folder. |
 | **The server makes a backup before it upgrades the layout of its database** (H9). | An upgrade can be undone. | An upgrade takes longer, by the time that the backup takes. |
 | **If that backup fails, the server does not start** (H9). | Otherwise, the upgrade could be the one that cannot be undone, and only the log would say so. | A backup disk that is not connected keeps the server from starting after an upgrade of the program, until the disk is there or `Backups` is `null`. |
@@ -362,18 +362,3 @@ These decisions are confirmed (2026-12-21). Those that keep a decision of Strom 
 | Passwords, tokens and sessions | [Sign-in](strom_sign_in.md) |
 | Licences, installers, and updating the program | The program |
 
----
-
-## Where Strom 4's startup and shutdown went
-
-| Strom 4 | Strom 5 |
-|---|---|
-| The server's startup code creates the first superadmin, with the installer's login and password, before services start | `SetUpServerAsync`, before the server first starts, with a password that is passed or generated (H2) |
-| Recovery tools set a password with `IEngineScope.SetPasswordAsync` | `RecoverAdministratorAsync` (H2) |
-| The secrets key, generated at installation and stored outside the database, readable only by the server's account | The key file (H1) |
-| An option that clears what a lost key encrypted, for one start | `ForgetLostKeysAsync` |
-| `StartResult.Failed`: the caller decides what follows, and the startup code stops the server | The server does not start, unless `StartWithout` names the module (H3) |
-| Behaviours, each created once, with singletons of the container | Handler classes, created for each invocation (H5) |
-| Services that follow the event feed | `IService`, with a follower for the server (H6) |
-| Stopping: the gateway, then the services, then `IEngine.StopAsync` | The Gateway, the services, then the store (H8); the kernel itself has nothing to stop |
-| Licences decide which modules are loaded | The program decides which modules to load |

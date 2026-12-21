@@ -1,6 +1,6 @@
 # Strom
 
-Strom 5 is a .NET framework for systems modelled as a tree of typed nodes. The documents in `doc/` are its specification: `doc/strom_core_reference.md` holds the core laws, and the other documents build on it. `doc/docs_roadmap.md` tracks what is still to be decided.
+Strom is a .NET framework for systems modelled as a tree of typed nodes. The documents in `doc/` are its specification: `doc/strom_core_reference.md` holds the core laws, and the other documents build on it. `doc/docs_roadmap.md` tracks what is still to be decided.
 
 ## Working on the specification
 

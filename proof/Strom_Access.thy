@@ -1,4 +1,4 @@
-(*  Access in Strom 5, as the core reference states it: roles and accounts (A1 to A3), views (V2 to V5),
+(*  Access in Strom, as the core reference states it: roles and accounts (A1 to A3), views (V2 to V5),
     and what an account may write about roles and accounts. Each definition names the law it models. *)
 
 theory Strom_Access

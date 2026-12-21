@@ -85,7 +85,7 @@ A term defined in this table is used in that sense only, and a concept is always
 | **copy** | What a client or service holds of a view, brought up to date by a follower's messages (D1) | Not "replica" or "cache" |
 | **follower**, **follow** | The kernel object that computes the differences of a view as change messages (D1) | A follower produces messages; a copy, of a client or a service, receives them. A follower is never "sent" anything. |
 | **change message** | One message of a follower | "Message" alone is acceptable where no other message is meant |
-| **signal** | D2 | Not "event", except when describing Strom 4 |
+| **signal** | D2 | Not "event" |
 | **exists** | N2 | |
 | **not there** | Does not exist, or (for a reader) is not in the reader's view (N3, V1) | A defined term; not "missing" or "gone" |
 | **sees** | V2 | Not "can access" |
@@ -147,7 +147,6 @@ Each specification document keeps the same parts, in this order where they apply
 5. **Testing the laws**: what the tests check, and against which law.
 6. **Decisions**: a table with the columns Decision, Why, and What it costs and what changing it takes.
 7. **Not in this document**, and **Open questions**, numbered. A question that is settled stays in place, marked as settled with a link to where, so that the numbers of the others do not change.
-8. **Where Strom 4's functionality went**: a table from Strom 4 to Strom 5.
 
 **Headings are linked.** Before a heading is renamed, every link to its anchor is found and changed with it (`grep -rn "#anchor" doc`). For example, `doc/faq/rank.md` links to `strom_values_and_names.md#ranks`, and the Gateway links to `strom_core_reference.md#what-a-client-can-do`.
 

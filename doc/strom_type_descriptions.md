@@ -1,4 +1,4 @@
-# Strom 5: type descriptions
+# Strom: type descriptions
 
 ## What this is
 
@@ -233,17 +233,17 @@ Of 268 statements removed from the code written for this document, or changed, o
 
 ## Decisions
 
-All of these decisions are confirmed (2026-12-19). Those that keep a decision of Strom 4 say so.
+All of these decisions are confirmed (2026-12-19).
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
-| **The description has a format of its own.** Strom 4 used JSON Schema, with extensions for what it lacks. | JSON Schema describes one JSON document, whereas a node is a set of cells, each with its own permissions. Shapes, references, permissions, conditions and the display names of enum members would all be extensions, which existing validators and form generators do not understand. JSON Schema also counts the length of a text differently ([values and names](strom_values_and_names.md#lengths-limits-and-patterns)), and its patterns are those of JavaScript, so a validator and the server would disagree about some values. | Existing validators and form generators cannot use the description, so each client interprets the five forms of value types itself. Changing the format later would take a new version of the Gateway's protocol. A middle way is to make only `value_type` a JSON Schema, which .NET can export from a type. |
-| **Every account receives the whole description** (T1), as in Strom 4. | It contains no facts, so there is nothing to hide. It does not change while the server runs, so a client requests it once on each connection. | Every account can learn which modules are loaded and what they declare. A description of only what the account can use would change with the account's access, and the Gateway would have to send it again each time. |
-| **Initial values are left out** (T2). Strom 4 described the constant ones, and returned the computed ones through an operation of its own. | `form` and `action_form` return every initial value, constant or computed, so a client needs only one way to get them. An initial value can also be a secret. | A client cannot show a form before the server has answered, and cannot show the default of a property outside a form. Describing the constant ones later would add one member to a property. |
+| **The description has a format of its own.** | JSON Schema describes one JSON document, whereas a node is a set of cells, each with its own permissions. Shapes, references, permissions, conditions and the display names of enum members would all be extensions, which existing validators and form generators do not understand. JSON Schema also counts the length of a text differently ([values and names](strom_values_and_names.md#lengths-limits-and-patterns)), and its patterns are those of JavaScript, so a validator and the server would disagree about some values. | Existing validators and form generators cannot use the description, so each client interprets the five forms of value types itself. Changing the format later would take a new version of the Gateway's protocol. A middle way is to make only `value_type` a JSON Schema, which .NET can export from a type. |
+| **Every account receives the whole description** (T1). | It contains no facts, so there is nothing to hide. It does not change while the server runs, so a client requests it once on each connection. | Every account can learn which modules are loaded and what they declare. A description of only what the account can use would change with the account's access, and the Gateway would have to send it again each time. |
+| **Initial values are left out** (T2). | `form` and `action_form` return every initial value, constant or computed, so a client needs only one way to get them. An initial value can also be a secret. | A client cannot show a form before the server has answered, and cannot show the default of a property outside a form. Describing the constant ones later would add one member to a property. |
 | **A pattern is described as the module declares it,** and modules are not limited to patterns that have the same meaning in JavaScript. This answers the second open question of Values and names. | The server checks every value, and `form` reports those that do not match, so a client's own check only has to help its user. To limit modules to patterns that both languages understand in the same way, the kernel would have to analyse regular expressions itself. | A JavaScript client can judge a value differently from the server. A module can avoid this, for example by writing `[0-9]` instead of `\d`. |
 | **Each property describes its value type in full,** even if other properties have the same enum or record. | Enums and records have no names in Strom, and everything that a client needs in order to show a property is in one place. | An enum that ten properties use is described ten times, which costs little once the message is compressed. A record that contains records of its own type needs the form `enclosing`. |
 | **The client composes the translation keys of members.** | A key consists of two names that the description holds anyway. | Every client implements this one rule. Sending the keys would repeat the property's name for every member. |
-| **A module can give a member of a record or an enum another display name** with `[Display(Name = "H.264")]`, as in Strom 4. | The derived name is not always right: `H264` becomes "H 264", and `IPv4` becomes "I pv 4". | Descriptors have the property `DisplayName`, while members need an attribute, because they have no descriptor. |
+| **A module can give a member of a record or an enum another display name** with `[Display(Name = "H.264")]`. | The derived name is not always right: `H264` becomes "H 264", and `IPv4` becomes "I pv 4". | Descriptors have the property `DisplayName`, while members need an attribute, because they have no descriptor. |
 | **The description has no version and no hash.** | A client that requests the description on every connection never uses an outdated one. | Every connection of a generic client transfers the description again: 1.2 KB compressed in the example. A hash in the answer to `hello` could avoid this, and can be added later. |
 | **A module does not fit (M3) if one of its declarations would reveal a secret, or cannot be described:** a secret in `Choices` or in `When`, a limit that cannot be serialized, or a type whose JSON is not that of W7, such as a `[Flags]` enum. | Clients receive these declarations, so they have to be data that every account may read. Secrets in `Choices` and in `When` would be revealed even without the description: the refusal of another value lists the choices, and the refusal of the action names the values that `When` requires. | A module with such a declaration is not loaded until the declaration is changed. Flags become an array of an enum, or one `bool` property for each flag. |
 | **An array contains no `null`.** | .NET does not check the elements of an array. Without a check of its own, the kernel would accept `null` from clients in an array of strings or records, even if the module's type does not allow it, and a handler or a rule that reads such an array could then fail. | `ImmutableArray<int?>` is no longer a value type. A module can use an array of records instead, with a member that allows `null`. |
@@ -253,7 +253,7 @@ All of these decisions are confirmed (2026-12-19). Those that keep a decision of
 ## Open questions
 
 1. **Generic clients in .NET:** settled by the Gateway's [decision](strom_gateway.md#decisions) on `Strom.Client` (2026-12-19). `Strom.Client` takes its schema from the description for every application, and accepts names and JSON. The modules' declarations are optional.
-2. **Help texts and groups:** settled (2026-12-19). In Strom 4, a module could give a property a help text and a group, and `getTypes` returned both. Strom 5 has neither for now, and both can be added to descriptors and to the description later. A client can hold such texts with its translations, by the property's name.
+2. **Help texts and groups:** settled (2026-12-19). A module cannot give a property a help text or a group for now, and both can be added to descriptors and to the description later. A client can hold such texts with its translations, by the property's name.
 
 ---
 
@@ -267,25 +267,3 @@ All of these decisions are confirmed (2026-12-19). Those that keep a decision of
 | Translations | The client |
 | The names of refusals, such as `Cctv.HostChanged` | Nowhere, because they are not declared (W3). Each refusal carries its English text. |
 
----
-
-## Where Strom 4's type descriptions went
-
-| Strom 4 | Strom 5 |
-|---|---|
-| `getTypes`, the same for every user | `describe`, the same for every account (T1, T5) |
-| `GetTypesAsync` in `Strom.Client`, cached for the connection's life, and its operations on JSON | `connection.Copy.Schema`, and reads, writes and invocations with names and JSON ([Gateway](strom_gateway.md#stromclient)) |
-| The ids of types, states, actions, events and permissions | Their names (M1) |
-| The version of a type | None: types have no versions (core) |
-| States, `AvailableIn` | An enum property, and `when` |
-| Events, including the built-in ones | `signals`; change messages take the place of the built-in events |
-| The kind of a property: client, server or runtime | `write` and `memory` |
-| `Sensitive` | The value type `secret` |
-| Node references, with their target types and permission | The shapes `ref` and `refs`, with `to` and `needs` |
-| JSON Schemas of properties, parameters, results and payloads | Lists of properties, with their `value_type` and limits |
-| `title`, `x-enum-names` | The `display_name` of properties and members |
-| `x-order` | The order of the lists |
-| `description`, `x-group` | None (open question 2) |
-| `default`, `HasDefaults`, `getActionDefaults` | `form` and `action_form` return every initial value |
-| The closure of a permission's `Implies` | `implies`, the direct ones |
-| Limits of 1 MiB for a type and 8 MiB for all | None. The limit on answers that are not yet sent applies, as to every answer (G10). |

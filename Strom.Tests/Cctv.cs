@@ -65,11 +65,11 @@ internal static class Cctv
     public static readonly Refs Channels = new("Cctv.Channels") { To = () => [Channel] };
     public static readonly NodeType Group = new("Cctv.Group") { Under = () => [Core.Ambit, Group!], Read = LiveView, Manage = Management, Properties = [Core.Name, Channels] };
 
-    /// <summary>Needs its channel: OnDelete = Restrict in Strom 4.</summary>
+    /// <summary>Needs its channel: the channel is not deleted while a tile shows it.</summary>
     public static readonly Ref Shown = new("Cctv.Shown") { Required = true, To = () => [Channel] };
     public static readonly NodeType Tile = new("Cctv.Tile") { Under = () => [Group], Read = LiveView, Manage = Management, Properties = [Core.Name, Shown] };
 
-    /// <summary>Cannot exist without the node it belongs to: OnDelete = Cascade in Strom 4.</summary>
+    /// <summary>Cannot exist without the node it belongs to: deleting that node deletes the bookmark.</summary>
     public static readonly Ref Of = new("Cctv.Of") { Essential = true, To = () => [Channel, Bookmark!] };
     public static readonly NodeType Bookmark = new("Cctv.Bookmark") { Under = () => [Core.Ambit], Read = LiveView, Manage = Management, Properties = [Core.Name, Of] };
 

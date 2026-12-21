@@ -1,4 +1,4 @@
-# Strom 5: audit
+# Strom: audit
 
 ## What this is
 
@@ -258,32 +258,32 @@ Of 174 statements removed or changed in this way, in the kernel, the store, the 
 
 ## Decisions
 
-These decisions are confirmed (2026-12-21). Those that keep a decision of Strom 4 say so.
+These decisions are confirmed (2026-12-21).
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
-| **The records of requests and sign-ins are stored in the store's file,** as in Strom 4 (E3). This answers Persistence's open question 2. | One file to back up, restore and read. | The file and every backup grow with the requests. A second file would have to be backed up and restored with the first one. |
-| **They are written in batches,** every second, as in Strom 4 (E3). | A flood of refused requests does not slow down everyone's commits. | A crash loses the records of the last second. Writing each at once would take 2 ms under the store's lock. |
+| **The records of requests and sign-ins are stored in the store's file** (E3). This answers Persistence's open question 2. | One file to back up, restore and read. | The file and every backup grow with the requests. A second file would have to be backed up and restored with the first one. |
+| **They are written in batches,** every second (E3). | A flood of refused requests does not slow down everyone's commits. | A crash loses the records of the last second. Writing each at once would take 2 ms under the store's lock. |
 | **The server continues while records cannot be written** (E4). | A full disk does not stop the work that needs no disk, as H7 decides. | After a long outage, the log has a gap, which it shows. Refusing every request that cannot be recorded would leave no gap, but a full disk would then stop everything. |
 | **Actions can be excluded from the log,** each by its declaration, with `Audit = false` (E2). Refused invocations of such an action are not recorded either. | Movements of a camera would fill the log: up to 1.1 GB in 90 days for one operator. An export of video changes nothing in Strom either, and has to be recorded, so the kernel cannot decide by what an action changes. | The module's author decides, not the operator. Attempts to move a camera without the permission leave no trace. Recording only the refused ones would show them, but a joystick in the wrong hands would fill the log just as fast. |
-| **The log is read node by node** (E6). | The administrator of an ambit, such as a customer, can read the log of the ambit without reading that of others. Strom 4 left this open, with the same intention. | Every entry is judged when it is read, which is the largest part of the code and of its tests. Reading everything with a permission on the root would be one simple law, but an ambit's administrator would have no log. |
+| **The log is read node by node** (E6). | The administrator of an ambit, such as a customer, can read the log of the ambit without reading that of others. | Every entry is judged when it is read, which is the largest part of the code and of its tests. Reading everything with a permission on the root would be one simple law, but an ambit's administrator would have no log. |
 | **One permission, `Strom.Audit`, reads the log and everything else** on its nodes, except for secrets. | An auditor needs one permission, whatever modules are loaded. Entries contain no values that the reader could not also read in the tree, and clients show names from their copies. | It changes the core's V2 and V3. Whoever may read the log also reads everything else there, and has a copy as large as an administrator's. `Strom.May` lists the permission on every node, so an administrator's first message in the core's example world grew from 110 000 to 131 000 facts. It does not imply the `Read` permissions of modules, because these can also invoke actions: `Cctv.DeviceInfo` invokes `Cctv.Identify`. |
 | **The permission is called `Strom.Audit`.** | The names of permissions say what one may do or see, without *Can* or *Permission*: `Strom.ManageRoles`, `Cctv.LiveView`. *Log* alone could be taken for the server's own log. | A name keeps its meaning forever (M1). `DisplayName` and translations can say more. |
 | **A node that is no longer there is judged by where it was** (E7). | "Who deleted this recorder?" is a question that the auditor of its ambit has to be able to answer. | For each such node, the store looks up the record of its delete. |
 | **Entries about `Memory` nodes concern the root** (E7). | Nothing about these nodes is stored, so the log cannot say where they were. | The auditor of an ambit reads of an invocation on such a node only if an account of the ambit made it, and then without the arguments. Otherwise, each record would have to contain the place of the node. |
 | **A committed write is one entry,** in which the commit and its request are joined by an id (E5). | Each change appears once, with the address and the arguments. | The store is told one more thing about each commit: the id of the record of its request. |
-| **The log is searched by time, account, node and refusals,** in pages (E9). | These are the questions that people ask of a log, and those that Strom 4 had in mind. | There is no search for text, properties or values. A rare entry can take several requests. |
+| **The log is searched by time, account, node and refusals,** in pages (E9). | These are the questions that people ask of a log. | There is no search for text, properties or values. A rare entry can take several requests. |
 | **Reading the log is recorded, once for each search,** which has an id that the server generates (E9). | The log shows what people did and from where, so it should also show who looked. Reading many pages does not fill it. A client cannot avoid the record, because an id that the server did not generate is recorded as well. | The Gateway holds the open searches of each connection. The log shows what someone searched for, but not how many pages they read. |
 | **A connection has at most 16 open searches** (E9). | What a connection holds is bounded, as with the other limits of G10. | A client that has more searches open has to start the oldest one again. The number is a setting. |
 | **The time of a request is when it ended** (E5). | New entries appear at the top of the log, where a reader looks for them. | When it arrived is a member of its own. A request that ran for long is found by when it ended. |
-| **Records are retained for 90 days,** as in Strom 4, and the period is a setting of the program (E10). | If it were a property of the root, an administrator could shorten it to remove their traces. | Changing it takes a restart, and it is the same for all ambits and all kinds of records. |
+| **Records are retained for 90 days,** and the period is a setting of the program (E10). | If it were a property of the root, an administrator could shorten it to remove their traces. | Changing it takes a restart, and it is the same for all ambits and all kinds of records. |
 | **Old records are deleted every hour, in small transactions** (E10). | A commit waits for one small transaction at most. | A large commit, such as the delete of an ambit with 88 000 facts, takes about 900 transactions to delete, or 4 s in total. |
 
 ---
 
 ## Open questions
 
-1. **Changes to the file by others:** whether records should be chained by hashes, so that a change to the file by someone who has access to it can be detected. Strom 4 did not do this.
+1. **Changes to the file by others:** whether records should be chained by hashes, so that a change to the file by someone who has access to it can be detected.
 2. **Sending the log to another system,** such as one that collects the logs of many servers. Programs can already receive the records of requests and sign-ins with `Recorded`, but not those of commits.
 
 ---
@@ -297,19 +297,3 @@ These decisions are confirmed (2026-12-21). Those that keep a decision of Strom 
 | Which sign-ins are recorded, and what their records contain | [Sign-in](strom_sign_in.md) (L7) |
 | The server's own log, for operators | [Running a server](strom_running.md) (H10) |
 
----
-
-## Where Strom 4's audit went
-
-| Strom 4 | Strom 5 |
-|---|---|
-| A record for every action call and every `setProperties` call, with the time, user, node, action, params and outcome | A record for each `write` and `invoke` request (G12), except for actions with `Audit = false` (E2), for each search of the log (E9), and for each stored commit (P4) |
-| The record of a call that writes to the database is written in the commit's transaction; the others in batches, which a crash may lose | The record of the commit is in its transaction, and that of the request in a batch (E3) |
-| Only calls are recorded; what services write is not | Every stored commit has a record, also those of services (P4) |
-| The params of Strom's own actions are stored whole, because who granted what must be complete | The record of the commit holds everything that it changed (P4), however large |
-| Values are shortened to 64 KiB, or 4 KiB for calls refused before their handler runs; no `[Sensitive]` values | The same (G12) |
-| Records of `POST /login`, `changePassword` and `endSessions` | Records of sign-ins (L7); setting or changing a password is a commit; there is no `endSessions` |
-| The table `Audit`, with an index on time | `Commits` and `Changes`, and a table for the records of requests and sign-ins (Persistence) |
-| Records older than 90 days are deleted in small batches | The same (E10) |
-| Stopping the engine writes the queued records | Closing the store does (E4) |
-| Reading the log: an open question, with its own permission, filters by time, user and node, and limited to nodes that the reader can see | `log` (E9), with `Strom.Audit` (E6) |
