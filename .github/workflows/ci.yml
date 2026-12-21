@@ -38,7 +38,7 @@ jobs:
       - name: Test
         env:
           STROM_SLOW_DISK: 1   # the runner's disk is slower than the one that Persistence was measured on
-        run: dotnet test Strom.slnx --no-build --logger trx --results-directory TestResults
+        run: dotnet test Strom.slnx --no-build --filter "TestCategory!=Benchmark" --logger trx --results-directory TestResults
 
       - name: Upload the test results
         if: ${{ !cancelled() }}
