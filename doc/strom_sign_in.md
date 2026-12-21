@@ -29,7 +29,7 @@ As in the core, the numbered statements (L1, L2, ...) are the laws, and the text
 | `Strom.SetPassword` | `Strom.ManageAccounts` | `Strom.NewPassword` | For those who manage the account, who need everything that the account can do (A3) |
 | `Strom.ChangePassword` | `Self` | `Strom.CurrentPassword`, `Strom.NewPassword` | For the account itself. A wrong current password is refused (`Strom.WrongPassword`) and counted (L5). |
 
-The program that sets up the server gives the first administrator a hash generated with `Passwords.Hash`, which it writes as the server. A tool that recovers a forgotten password does the same (Hosting).
+The program that sets up the server gives the first administrator a hash generated with `Passwords.Hash`, which it writes as the server. A tool that recovers a forgotten password does the same ([Running a server](strom_running.md)).
 
 ### What follows
 
@@ -137,7 +137,7 @@ An IPv6 address is counted by its first 64 bits, and an IPv4-mapped IPv6 address
 
 - **The log shows every sign-in and every failure,** but of the attempts that a count throttles, only the first in each period, so that the log does not grow with an attack.
 - **A login that no account has is not recorded,** because people type their password into the login field by mistake.
-- **Attempts refused because too many are waiting are not recorded.** They belong in the server's own logs (Hosting).
+- **Attempts refused because too many are waiting are not recorded.** They belong in the server's own logs ([Running a server](strom_running.md)).
 - **A record is not a commit.** Where records of calls are stored, who reads them, and for how long are questions for Audit (Persistence's open question 2).
 - **Setting or changing a password is a commit,** with an audit record like that of any action (P4), and a refused call of either action is recorded by the Gateway.
 
@@ -200,7 +200,7 @@ All of these decisions are confirmed. Those that keep a decision of Strom 4 say 
 | How a client sends its login and password and receives its token, over HTTPS only; how a connection presents its token, renews it, and is closed once the token is no longer valid; whether a connection that changed its password continues, signed in again with the new one | Gateway |
 | The client's IP address: that of the connection or, behind proxies that the server trusts, the one from `X-Forwarded-For`; and that tokens in the query string are never logged | Gateway |
 | Where records are stored, who reads them, and for how long | Audit |
-| Where the secrets keys that seal the token key are stored; setting up the first administrator, and a tool that recovers a forgotten password | Hosting |
+| Where the secrets keys that seal the token key are stored; setting up the first administrator, and a tool that recovers a forgotten password | [Running a server](strom_running.md) |
 
 ---
 

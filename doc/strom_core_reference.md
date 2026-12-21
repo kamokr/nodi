@@ -328,7 +328,7 @@ All four types have `Strom.Name` (required, at most 255 characters) and `Strom.T
 - **Whoever manages accounts needs everything that those accounts can do.** The manager's own role therefore grants what the roles of the managed accounts grant, plus `ManageAccounts`.
 - **An auditor** holds `SeeAccess`: auditors see roles and accounts, and change nothing.
 - **Whoever deletes an ambit needs everything that its roles and accounts can do,** because they are deleted with it. A technician who manages ambits but cannot do everything cannot delete an ambit that has its own administrator. Because technicians do not see accounts, the refusal tells them only that data they cannot see are in the way.
-- **The first administrator** is created by the program that sets up the server. Until then, the root's rule is broken, and this is accepted because the server started in that state.
+- **The first administrator** is created by the program that sets up the server ([Running a server](strom_running.md)). Until then, the root's rule is broken, and this is accepted because the server started in that state.
 
 ---
 
@@ -650,7 +650,7 @@ Most of these decisions differ from Strom 4. All of them were confirmed before t
 | [Values and names](strom_values_and_names.md) (written) | How names are formed, how ids and values are serialized, and what facts look like when they are stored and sent. The other documents use it. |
 | [Sign-in](strom_sign_in.md) (written) | Passwords, tokens, sessions, limits on attempts |
 | [Gateway](strom_gateway.md) (written) | The messages for what clients can do, the limits for each connection, what the client library offers, and answers that wait for the copy |
-| Hosting | Starting and stopping the server, handlers and services with dependency injection, licences |
+| [Running a server](strom_running.md) (written) | Setting up a server and its first administrator, where its keys are stored, starting and stopping it, handlers and services with dependency injection, when backups are made |
 | [Persistence](strom_persistence.md) (written) | Facts and commits in SQLite, with each commit's audit record in the same transaction; backups; secrets on disk |
 | Audit | The log of commits, built from what the store is told with them (who, when, by which action, which facts changed from what to what), and of the calls that the Gateway and sign-in receive, including refused ones, never with the value of a secret; who may read the log, through an operation of its own, because the log is not in the world |
 | [Type descriptions](strom_type_descriptions.md) (written) | How declarations are sent to clients, and what a generic client does with them |

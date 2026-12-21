@@ -388,7 +388,7 @@ All of these decisions are confirmed (2026-12-08), the row on one copy for each 
 |---|---|
 | What the answer to `describe` holds, and what a client does with it | [Type descriptions](strom_type_descriptions.md) |
 | The operation that reads the audit log; where records are stored, and for how long | Audit |
-| TLS certificates and ports, the origins from which browsers may call the endpoints, a limit on all connections together, and the order in which the server starts and stops | Hosting |
+| TLS certificates and ports, the origins from which browsers may call the endpoints, a limit on all connections together, and the order in which the server starts and stops | [Running a server](strom_running.md) |
 | Passwords, tokens, sessions, and the counts of failures | [Sign-in](strom_sign_in.md) |
 
 ---

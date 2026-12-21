@@ -4,7 +4,7 @@
 
 In the [core](strom_core_reference.md), the whole world is in memory, and each commit that stores something is passed to an `IStore`, which writes it to disk before anyone sees it (S3). This document specifies how Strom's store does that: in one SQLite file for each server, with each commit's audit record in the same transaction, with secrets sealed, and with copies for backup. It builds on the core. Facts are stored in the form that [values and names](strom_values_and_names.md) specifies (W11, W12).
 
-It is written for those who build the store and the documents that use it (Hosting and Audit), and for those who operate servers: who back them up, restore them, and manage their keys.
+It is written for those who build the store and the documents that use it ([Running a server](strom_running.md) and Audit), and for those who operate servers: who back them up, restore them, and manage their keys.
 
 Its decisions are confirmed, and the store is built, including the token key that [Sign-in](strom_sign_in.md) added (its L4), with the tests listed under [Testing the laws](#testing-the-laws) in `Strom.Sqlite.Tests`. The measurements were taken with the store under the kernel, built for release, on an NVMe SSD (Samsung 980) under Windows 11, while other programs were also using the disk; times are medians of several runs. **The example world** is the core's: 1 000 recorders with 20 channels each, 88 000 facts, of which 67 000 are stored. **The larger world** has ten times as many of each.
 
@@ -44,7 +44,7 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 | `Lost` | The facts returned as holding nothing since the store was opened, because their secrets are lost (P5, P6). The program that starts the server reports them. |
 | `TokenKey` | The key that signs tokens (Sign-in's L4) |
 | `BackupAsync(path)` | Makes a copy (P8); the program that runs the server calls it periodically |
-| `DisposeAsync()` | Releases the file |
+| `DisposeAsync()` | Finishes the commit that is being stored, and releases the file. Later commits are refused with `ObjectDisposedException`. |
 
 ### What follows
 
@@ -55,15 +55,15 @@ The store is `SqliteStore`, in an assembly of its own, `Strom.Sqlite`, so that t
 
 ## Storing commits
 
-**P3.** `SaveAsync` stores a commit in **one transaction**: the facts it writes replace what their cells held, the cells it removes are deleted, its record is added (P4), and its number becomes the number of the last stored commit. It returns when the transaction is on disk. A commit whose number is not greater than that of the last stored commit is refused. `LoadAsync` returns every fact as it was last stored, unsealed where it is sealed (P5), together with that number.
+**P3.** `SaveAsync` stores a commit in **one transaction**: the facts it writes replace what their cells held, the cells it removes are deleted, its record is added (P4), and its number becomes the number of the last stored commit. It returns when the transaction is on disk. A commit whose number is not greater than that of the last stored commit is refused. So is every commit, with `RestartNeededException`, once the last commit in the file is one that the store did not confirm, because the disk stored it but reported a failure. When the store is closed, it finishes the commit that it is storing, and refuses every later one. `LoadAsync` returns every fact as it was last stored, unsealed where it is sealed (P5), together with that number.
 
 ### What follows
 
 - **A commit costs one disk write,** whatever it contains. A commit that sets one port took 2.5 ms in the example world and 3 ms in the larger one, compared with 0.35 ms in either with `synchronous = NORMAL`. Most of that time is spent waiting for the disk to sync, which depends on what else is writing to the disk: batches of such commits took from 0.9 to 4.2 ms per commit. The commit lock is held meanwhile (S3), so a server stores at most about 400 commits a second, and 330 in the larger world.
 - **What stores nothing costs no disk access.** `Memory` writes, signals and actions that write nothing are never passed to the store, so a service that reports states every second never waits for the disk.
-- **A commit that the disk failed to confirm blocks the commits after it.** If the disk fails while a transaction is ending, the store throws, and for everyone the commit has not happened (S3), but it may be on disk all the same. In that case the next commit gets the same number and is refused, and so is every commit after it, until the server restarts and reads that commit with the rest. If the commit is not on disk, the next commit is stored as if nothing had happened. No commit is therefore stored on top of a world that lacks a commit the disk has.
-- **A caller whose commit was not stored receives the store's exception.** The commit has not happened. The Gateway answers as it answers any server fault, and the program that runs the server restarts it if commits keep failing (Hosting).
-- **The store needs no lock of its own for commits,** because the kernel passes it one commit at a time, in the order of their numbers. Anything else that writes to the file, such as the deletion of old records (Audit), shares the store's connection, behind a lock of the store's own.
+- **A commit that the disk failed to confirm blocks the commits after it.** If the disk fails while a transaction is ending, the store throws, and for everyone the commit has not happened (S3), but it may be on disk all the same. In that case every commit after it is refused, until the server restarts and reads that commit with the rest. The numbers alone would not ensure this: a commit that stores nothing has a number too, so the next commit that stores something can have a greater number than the one that failed. If the commit is not on disk, the next commit is stored as if nothing had happened. No commit is therefore stored on top of a world that lacks a commit the disk has.
+- **A caller whose commit was not stored receives the store's exception.** The commit has not happened. The Gateway answers as it answers any server fault. After a `RestartNeededException`, the server stops, so that it can be restarted ([Running a server](strom_running.md), H7).
+- **The store does not order commits itself,** because the kernel passes it one commit at a time, in the order of their numbers. A lock of the store's own protects its connection from whatever else uses it: closing the store, and later the deletion of old records (Audit).
 - **The last commit number survives the log.** It is stored separately from the records, so deleting old records never makes numbers go back.
 - **Startup time is mostly the kernel's.** The example world started in 0.5 s, of which reading the file took 0.07 s, and the larger world in 6.6 s, of which reading took 0.7 s. The rest is the kernel's own startup (M3): building the world from the facts, writing initial values, including those of `Memory` properties, and checking every rule.
 
@@ -129,7 +129,9 @@ The store is tested against the laws, like the kernel, in `Strom.Sqlite.Tests`:
 | Test | Checks |
 |---|---|
 | A server in another process commits continuously, and is killed at random moments, hundreds of times. | After each startup, every commit whose answer was returned is present, complete and with its record, no refused commit is present, and numbers continue from the last stored commit (P3, P4) |
-| The disk fails at random points of a transaction: before it ends, while it is ending, and after. | A commit that its caller was told had not happened is absent after startup, unless the disk had it, in which case no commit after it was stored (P3) |
+| The disk fails at random points of a transaction: before it ends, while it is ending, and after. | A commit that its caller was told had not happened is absent after startup, unless the disk had it, in which case no commit after it was stored, even if commits that store nothing were made in between (P3) |
+| The store is closed while a commit is being stored, and commits are made after that. | The commit that was being stored is complete, the later ones are refused, and the file contains exactly the commits whose callers were told so (P3) |
+| Commits are passed to the store with the number of the last stored commit, and with smaller ones. | They are refused, and the next one with a greater number is stored (P3) |
 | Random commits of every shape (values, secrets, nothing, deletes, removed elements) are stored, and the server restarts. | The world is the same as before, except for `Memory` data (P3, P5) |
 | Commits are made for an account, by the server, by an action that acts as the server, by a delete and by forgetting a module, of values and of secrets, including a property that has become a secret. | Each record says who made the commit, when, by which action on which node, and what each cell held before and after, with `true` where a secret was set, and no old value where the store was not told one (P4) |
 | Random secrets are written, changed and cleared, and the file, its write-ahead log and a backup are searched byte by byte. | None of them contains a secret in clear text, including the records (P4, P5) |
@@ -146,7 +148,7 @@ The store is tested against the laws, like the kernel, in `Strom.Sqlite.Tests`:
 | The example world and the larger one are stored, and the server starts. | Startup and a commit take at most three times what this document states, and a fact and a change in the log take up space within 15 % of what it states. The times are checked only on a disk comparable to the one measured. |
 | Statements are removed from the store's code, one at a time (mutation testing). | At least one test fails for each, except for statements that guard against conditions that no test here can produce |
 
-Of 83 statements removed from the store's code or changed, one at a time, all but eight made at least one test fail. Three had no observable effect, and have been removed from the store. Five guard against conditions that no test here can produce: another build of SQLite, whose default may not be `synchronous = FULL`; a power failure just after `BackupAsync` returns, which is why it flushes the copy to disk; and keys left in memory until the garbage collector frees them. Sign-in's document counts the statements that it added to the store for the token key.
+Of 83 statements removed from the store's code or changed, one at a time, all but eight made at least one test fail. Three had no observable effect, and have been removed from the store. Five guard against conditions that no test here can produce: another build of SQLite, whose default may not be `synchronous = FULL`; a power failure just after `BackupAsync` returns, which is why it flushes the copy to disk; and keys left in memory until the garbage collector frees them. Sign-in's document counts the statements that it added to the store for the token key. The statements added on 2026-12-21, for refusing commits until a restart and for closing the store (P3), were checked in the same way, and at least one test fails for each.
 
 ---
 
@@ -164,7 +166,7 @@ All of these decisions are confirmed. Those that keep a decision of Strom 4 say 
 | **The log is in the same file.** | A commit and its record are written in one transaction (core). SQLite's transactions across two files are not atomic in WAL mode. | Restoring a backup also rolls back the log. |
 | **A secret is sealed in its cell,** with AES-256-GCM, as in Strom 4. | A copy of the file, including a backup, reveals no secret without the keys, and a sealed value moved to another cell cannot be unsealed. | The keys are outside the file, and are backed up separately. A lost key loses the secrets, which are then entered again. |
 | **A sealed value that cannot be unsealed is returned as holding nothing,** and reported. A missing key stops startup, as in Strom 4. | One damaged value does not stop a server, and a wrong key is detected at once, rather than showing up as every secret missing. | A changed value is lost, except for the report. Refusing to start instead would let one damaged value stop the server. |
-| **A commit whose number is not greater than that of the last stored commit is refused.** | One law covers every way in which a disk can fail at the end of a transaction: a commit that was stored although its caller was told otherwise blocks the commits after it, rather than being built upon as if it were absent. | After such a failure, no commit is stored until the server restarts. |
+| **A commit that was stored although its caller was told otherwise blocks the commits after it** (P3; changed and confirmed again on 2026-12-21). Until then, the store compared only the numbers of commits, and a commit that stores nothing could use up the number of the one that failed. | One law covers every way in which a disk can fail at the end of a transaction. No commit is built upon a world that lacks one that the disk has. | After such a failure, no commit is stored until the server restarts. |
 | **Backups are whole copies, made with `VACUUM INTO`.** | A copy as of one commit, made while commits continue, without free pages, so it contains nothing that was removed before. | Each backup writes the whole file: 33 MB in 0.3 s. SQLite's backup API would also copy free pages, and incremental backups need another tool. |
 
 ---
@@ -180,8 +182,8 @@ All of these decisions are confirmed. Those that keep a decision of Strom 4 say 
 
 | What | Where |
 |---|---|
-| Where the keys are stored. Strom 4 generates its key at installation, and stores it outside the database, readable only by the server's account. | Hosting |
-| When backups are made, and how many are retained | Hosting, and those who operate servers |
+| Where the keys are stored. Strom 4 generates its key at installation, and stores it outside the database, readable only by the server's account. | [Running a server](strom_running.md) |
+| When backups are made, and how many are retained | [Running a server](strom_running.md), and those who operate servers |
 | What the records of calls contain; reading the log, and who may read it; how long records are retained | Audit |
 | How `Strom.Password` holds a hash, and what tokens are | [Sign-in](strom_sign_in.md) |
 
