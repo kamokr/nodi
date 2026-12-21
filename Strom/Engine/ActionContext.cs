@@ -24,8 +24,11 @@ public sealed class ActionContext
     /// <summary>The scope, which acts for the caller, or for the caller as the server. It is committed when the handler returns.</summary>
     public Scope Scope { get; private set; }
 
+    /// <summary>What the caller passed.</summary>
     public Values Arguments { get; }
+    /// <summary>What the handler returns to the caller: it sets them here.</summary>
     public Values Results { get; }
+    /// <summary>The token that the invocation was given: cancelled when the caller no longer waits for the answer.</summary>
     public CancellationToken Cancelled { get; }
 
     /// <summary>Called after waiting for something, such as a device: the scope continues with the world as it is now, and what it read before no longer counts.</summary>

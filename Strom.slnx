@@ -9,6 +9,11 @@
     <File Path="doc/strom_type_descriptions.md" />
     <File Path="doc/strom_values_and_names.md" />
   </Folder>
+  <Folder Name="/examples/">
+    <Project Path="examples/Cctv.Client/Cctv.Client.csproj" />
+    <Project Path="examples/Cctv.Module/Cctv.Module.csproj" />
+    <Project Path="examples/Cctv.Server/Cctv.Server.csproj" />
+  </Folder>
   <Project Path="Strom/Strom.csproj" />
   <Project Path="Strom.Client/Strom.Client.csproj" />
   <Project Path="Strom.Gateway/Strom.Gateway.csproj" />

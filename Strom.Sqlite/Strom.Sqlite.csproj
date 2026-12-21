@@ -6,6 +6,9 @@
     <RootNamespace>Strom</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Strom's store: facts, commits and the audit log in one SQLite file, with sealed secrets and backups.</Description>
   </PropertyGroup>
 
   <ItemGroup>

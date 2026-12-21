@@ -12,6 +12,7 @@ namespace Strom;
 /// </summary>
 public static class StromJson
 {
+    /// <summary>The options for this JSON.</summary>
     public static JsonSerializerOptions Options { get; } = CreateOptions();
 
     /// <summary>For JSON from outside the server (W9): a member that a record does not declare, or one given twice, also makes the value impossible to deserialize.</summary>

@@ -6,6 +6,7 @@ public sealed record Ref : Property, IReference
     private Targets _targets = new(null);
     private Func<Node, Uuid?>? _initial;
 
+    /// <param name="name">It starts with the module's name and a dot.</param>
     public Ref(string name) : base(name) { }
 
     /// <summary>The types of the node it can refer to. Null: any.</summary>
@@ -39,6 +40,7 @@ public sealed record Refs : Property, IReference
 {
     private Targets _targets = new(null);
 
+    /// <param name="name">It starts with the module's name and a dot.</param>
     public Refs(string name) : base(name) { }
 
     /// <summary>The types of the nodes it can refer to. Null: any.</summary>
@@ -47,6 +49,7 @@ public sealed record Refs : Property, IReference
     /// <summary>The permission that a writer needs on each node it refers to. Null: seeing the node is enough. For an argument: the action's permission.</summary>
     public Permission? Needs { get; init; }
 
+    /// <summary>The largest number of nodes that it refers to.</summary>
     public int MaxCount { get; init; } = Bounds.Count;
 
     internal override bool HasElements => true;
@@ -61,6 +64,7 @@ public sealed record Refs<T> : Valued<T>, IReference
 {
     private Targets _targets = new(null);
 
+    /// <param name="name">It starts with the module's name and a dot.</param>
     public Refs(string name) : base(name) { }
 
     /// <summary>The types of the nodes it can refer to. Null: any.</summary>
@@ -69,6 +73,7 @@ public sealed record Refs<T> : Valued<T>, IReference
     /// <summary>The permission that a writer needs on each node it refers to. Null: seeing the node is enough. For an argument: the action's permission.</summary>
     public Permission? Needs { get; init; }
 
+    /// <summary>The largest number of nodes that it refers to.</summary>
     public int MaxCount { get; init; } = Bounds.Count;
 
     internal override bool HasElements => true;

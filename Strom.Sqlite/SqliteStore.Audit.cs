@@ -30,8 +30,10 @@ public sealed partial class SqliteStore
     /// <summary>Called when records of requests and sign-ins have been dropped: once the log shows the gap, or when the store closes without having written them.</summary>
     public Action<GapRecord>? RecordsDropped { get; set; }
 
+    /// <inheritdoc/>
     public void Add(RequestRecord record) => Add(record, record.Ended, 2 * (record.Request?.Length ?? 0));
 
+    /// <inheritdoc/>
     public void Add(SignInRecord record) => Add(record, record.Time, 0);
 
     /// <param name="size">What it takes in memory, besides a little for every record.</param>

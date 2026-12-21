@@ -6,6 +6,9 @@
     <RootNamespace>Strom</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>A .NET client for a Strom Gateway: a connection with a copy of the account's view that reads like a view on the server, with writes, forms and actions.</Description>
   </PropertyGroup>
 
   <ItemGroup>

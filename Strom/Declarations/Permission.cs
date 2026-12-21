@@ -25,7 +25,9 @@ public sealed class Permission : Descriptor
         Closure = implies.SelectMany(p => p.Closure).Append(name).ToHashSet();
     }
 
+    /// <summary>The name that a client shows where it has no translation. By default, it is derived from the name.</summary>
     public string DisplayName { get => field ?? Names.Display(Name); init; }
+    /// <summary>The permissions of the same module that are granted with it.</summary>
     public IReadOnlyList<Permission> Implies { get; }
 
     /// <summary>The names of every permission granted with it, including its own.</summary>

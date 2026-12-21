@@ -24,6 +24,7 @@ public sealed record RunSettings
     /// <summary>The server replaces its <c>TokenKey</c> with that of the store (L4), and stores each record before it passes it to <c>Recorded</c>, as it does with those of the <see cref="Gateway"/>.</summary>
     public SignInSettings SignIn { get; init; } = new();
 
+    /// <summary>The Gateway's settings, such as trusted proxies and limits (G2, G10).</summary>
     public GatewaySettings Gateway { get; init; } = new();
 
     /// <inheritdoc cref="Server.Time"/>

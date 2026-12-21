@@ -6,6 +6,9 @@
     <RootNamespace>Strom</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Strom's Gateway: sign-in over HTTPS, and secure WebSocket connections over which clients keep a copy of their account's view, write and invoke actions.</Description>
   </PropertyGroup>
 
   <ItemGroup>

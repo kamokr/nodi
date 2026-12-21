@@ -7,7 +7,9 @@ public sealed class Node : Holder, IEquatable<Node>
 
     internal Node(Reader reader, Uuid id, Members members) => (_reader, Id, Members) = (reader, id, members);
 
+    /// <summary>Its id.</summary>
     public Uuid Id { get; }
+    /// <summary>Its type.</summary>
     public NodeType Type => Members.Type;
 
     /// <summary>Null for the root.</summary>
@@ -49,12 +51,20 @@ public sealed class Node : Holder, IEquatable<Node>
 
     // ---- other nodes: read by the same reader as this node ----
 
+    /// <summary>Another node, read by the same reader as this one.</summary>
+    /// <returns>Null if the node is not there for the reader.</returns>
     public Node? Find(Uuid id) => _reader.Find(id);
+    /// <summary>The nodes of the type, read by the same reader as this one.</summary>
     public IEnumerable<Node> OfType(NodeType type) => _reader.OfType(type);
+    /// <summary>The nodes that hold exactly this value, read by the same reader as this one.</summary>
     public IEnumerable<Node> Where<T>(Property<T> property, T? value) => _reader.Where(property, value);
+    /// <summary>The nodes that have an element with this key, read by the same reader as this one.</summary>
     public IEnumerable<Node> Where<T>(Map<T> map, string key) => _reader.Where(map, key);
+    /// <summary>The nodes that refer to the target, read by the same reader as this one.</summary>
     public IEnumerable<Node> Where(Ref reference, Uuid target) => _reader.Where(reference, target);
+    /// <summary>The nodes that refer to the target, read by the same reader as this one.</summary>
     public IEnumerable<Node> Where(Refs list, Uuid target) => _reader.Where(list, target);
+    /// <summary>The nodes that refer to the target, read by the same reader as this one.</summary>
     public IEnumerable<Node> Where<T>(Refs<T> list, Uuid target) => _reader.Where(list, target);
 
     internal override Held? HeldIn(Property property) => _reader.HeldIn(this, property);
@@ -63,10 +73,16 @@ public sealed class Node : Holder, IEquatable<Node>
 
     // ---- one node is the same, whoever reads it ----
 
+    /// <summary>Whether it is the same node, whoever reads it.</summary>
     public bool Equals(Node? other) => other?.Id == Id;
+    /// <summary>Whether it is the same node, whoever reads it.</summary>
     public override bool Equals(object? obj) => Equals(obj as Node);
+    /// <inheritdoc/>
     public override int GetHashCode() => Id.GetHashCode();
+    /// <summary>Whether the two are the same node, whoever reads them.</summary>
     public static bool operator ==(Node? left, Node? right) => left?.Id == right?.Id;
+    /// <summary>Whether the two are different nodes.</summary>
     public static bool operator !=(Node? left, Node? right) => !(left == right);
+    /// <summary>Its type's name and its id.</summary>
     public override string ToString() => $"{Type.Name} {Id}";
 }

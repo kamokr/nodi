@@ -1,0 +1,30 @@
+<Project>
+
+  <!-- What every package has. Only the six libraries are packed: each sets IsPackable, a description and its XML documentation. -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <Authors>Kamil Okrasa</Authors>
+    <Copyright>Copyright © 2026 Kamil Okrasa</Copyright>
+    <PackageProjectUrl>https://github.com/kamokr/strom</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/kamokr/strom</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <PackageTags>tree;nodes;access-control;rbac;websocket;sqlite;audit</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- GitHub Packages takes no symbol packages, so the symbols are inside the assemblies. -->
+    <DebugType>embedded</DebugType>
+    <IsPackable>false</IsPackable>
+    <!-- CS1573: the parameters of a record are documented where their names do not say enough, not all of them. -->
+    <NoWarn>$(NoWarn);CS1573</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <!-- Items are evaluated after every property, so this sees the IsPackable of the project. -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+</Project>

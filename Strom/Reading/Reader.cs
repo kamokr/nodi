@@ -38,6 +38,7 @@ public abstract class Reader
     /// <exception cref="Refused"><see cref="Why.NotFound"/>: the node is not there for the reader.</exception>
     public Node Get(Uuid id) => Find(id) ?? throw new Refused(Refusals.NotFound(id));
 
+    /// <summary>The nodes of the type that are there for the reader.</summary>
     public IEnumerable<Node> OfType(NodeType type) => Schema.Find(type) is { } members ? Found(EveryNode.Type, members.TypeJson) : [];
 
     /// <summary>The nodes that hold exactly this value, if the reader may read it there.</summary>

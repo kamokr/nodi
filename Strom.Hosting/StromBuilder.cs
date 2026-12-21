@@ -5,6 +5,7 @@ namespace Strom;
 /// <summary>Handles the invocations of an action. The server creates an instance from the application's container for each invocation (H5).</summary>
 public interface IActionHandler
 {
+    /// <summary>Handles one invocation. The server commits the context's scope when it returns.</summary>
     Task HandleAsync(ActionContext context);
 }
 
@@ -27,12 +28,14 @@ public sealed class StromBuilder
 
     internal List<ServiceToRun> Services { get; } = [];
 
+    /// <summary>The server loads the module when it starts. Strom's own module is always loaded.</summary>
     public StromBuilder Load(Module module)
     {
         _parts.Add((server, _) => server.Load(module));
         return this;
     }
 
+    /// <summary>The handler of an action, as a function.</summary>
     public StromBuilder Handle(NodeAction action, Func<ActionContext, Task> handler)
     {
         _parts.Add((server, _) => server.Handle(action, handler));

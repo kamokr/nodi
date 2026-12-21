@@ -52,10 +52,14 @@ public sealed class Scope : Reader
     /// <param name="target">Null: it no longer refers to a node.</param>
     public void Set(Uuid node, Ref reference, Uuid? target) => Write(node, reference, default, target is { IsEmpty: false } id ? new Held(id) : Held.Nothing);
 
+    /// <summary>Makes the property hold nothing.</summary>
     public void Clear<T>(Uuid node, Property<T> property) => Write(node, property, default, Held.Nothing);
+    /// <summary>Makes the reference refer to no node.</summary>
     public void Clear(Uuid node, Ref reference) => Write(node, reference, default, Held.Nothing);
 
+    /// <summary>Puts an element in the map, or replaces the element with the same key.</summary>
     public void Put<T>(Uuid node, Map<T> map, string key, T value) => Write(node, map, Values.KeyIn(map, key), map.Hold(value));
+    /// <summary>Removes the element with this key from the map.</summary>
     public void Remove<T>(Uuid node, Map<T> map, string key) => Write(node, map, Values.KeyIn(map, key), null);
 
     /// <summary>Puts the node at the end of the list, or directly before or after another node in it. A node that is already in the list moves there.</summary>
@@ -69,9 +73,12 @@ public sealed class Scope : Reader
         Write(node, list, target, new Held(rank));
     }
 
+    /// <summary>Removes the node from the list.</summary>
     public void Remove(Uuid node, Refs list, Uuid target) => Write(node, list, target, null);
 
+    /// <summary>Puts the node in the list with a value of its own, or replaces its value if the list already contains it.</summary>
     public void Put<T>(Uuid node, Refs<T> list, Uuid target, T value) => Write(node, list, target, list.Hold(value));
+    /// <summary>Removes the node from the list.</summary>
     public void Remove<T>(Uuid node, Refs<T> list, Uuid target) => Write(node, list, target, null);
 
     /// <summary>
@@ -98,8 +105,14 @@ public sealed class Scope : Reader
 
     /// <param name="seen">Null: nothing.</param>
     public void Expect<T>(Uuid node, Property<T> property, T? seen) => Expect(node, property, default, property.Seen(seen));
+    /// <summary>That the element with this key held this value.</summary>
+    /// <param name="seen">Null: there was no such element.</param>
     public void Expect<T>(Uuid node, Map<T> map, string key, T? seen) => Expect(node, map, Values.KeyIn(map, key), map.Seen(seen));
+    /// <summary>That the reference referred to this node.</summary>
+    /// <param name="seen">Null: to none.</param>
     public void Expect(Uuid node, Ref reference, Uuid? seen) => Expect(node, reference, default, seen is { IsEmpty: false } id ? new Held(id) : null);
+    /// <summary>That the list held this value for the node.</summary>
+    /// <param name="seen">Null: the list did not contain the node.</param>
     public void Expect<T>(Uuid node, Refs<T> list, Uuid target, T? seen) => Expect(node, list, target, list.Seen(seen));
 
     /// <summary>That a list contains a node, or does not.</summary>
@@ -154,6 +167,8 @@ public sealed class Scope : Reader
             throw new Refused(Refusals.NoValue(declared));
     }
 
+    /// <summary>Removes an element of the property with this name.</summary>
+    /// <param name="key">The key of an element of a map, or the id of the node that an element of a list refers to.</param>
     public void Remove(Uuid node, string property, string key)
     {
         var declared = Named(node, property);

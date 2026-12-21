@@ -1,5 +1,6 @@
 namespace Strom;
 
+/// <summary>Why something is refused.</summary>
 public enum Why
 {
     /// <summary>A node is not there for whoever asks.</summary>
@@ -45,7 +46,9 @@ public sealed class Refused : Exception
     /// <summary>Everything that is wrong, as far as the caller is allowed to know. At least one.</summary>
     public IReadOnlyList<Problem> Problems { get; }
 
+    /// <summary>Why the first problem is refused.</summary>
     public Why Why => Problems[0].Why;
+    /// <summary>The translation key of the first problem.</summary>
     public string Name => Problems[0].Name;
 
     /// <summary>When to try again, if sign-in attempts are refused for a while. Null: trying again changes nothing by itself.</summary>

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The declarations of the example module, which both the server and the client reference. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Examples</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <!-- Outside this repository: <PackageReference Include="Strom" Version="0.1.0" /> -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\Strom\Strom.csproj" />
+  </ItemGroup>
+
+</Project>

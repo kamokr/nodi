@@ -9,6 +9,7 @@ namespace Strom;
 /// <summary>What a search of the audit log looks for (Audit's E9). An entry matches all of it.</summary>
 public sealed record LogSearch
 {
+    /// <summary>The largest <see cref="Limit"/>.</summary>
     public const int MostEntries = 1000;
 
     /// <summary>Entries whose time is not before this.</summary>

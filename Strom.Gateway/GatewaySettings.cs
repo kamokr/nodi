@@ -32,6 +32,7 @@ public sealed record GatewaySettings
     /// <summary>The maximum number of open searches of the audit log on one connection. A further one makes the Gateway forget the one that was used least recently (Audit's E9).</summary>
     public int MaxSearches { get; init; } = 16;
 
+    /// <summary>How long a connection may go without <c>hello</c>. Then it is closed (4400).</summary>
     public TimeSpan HelloTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>Between the ping frames that the Gateway sends.</summary>

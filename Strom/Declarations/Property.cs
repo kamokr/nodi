@@ -11,7 +11,9 @@ public abstract record Property
 
     private protected Property(string name) => Name = name;
 
+    /// <summary>The name that identifies it. It starts with the module's name and a dot, and means the same in every type that has it (W2).</summary>
     public string Name { get; }
+    /// <summary>The name that a client shows where it has no translation. By default, it is derived from the name.</summary>
     public string DisplayName { get => field ?? Names.Display(Name); init; }
 
     /// <summary>The permission that reads it. Null: the type's <see cref="NodeType.Read"/>.</summary>
@@ -26,6 +28,7 @@ public abstract record Property
     /// <summary>It holds something.</summary>
     public bool Required { get; init; }
 
+    /// <summary>Its name.</summary>
     public sealed override string ToString() => Name;
 
     // ---- for the kernel ----

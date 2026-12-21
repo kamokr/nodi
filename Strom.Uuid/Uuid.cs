@@ -13,6 +13,7 @@ namespace Strom;
 [JsonConverter(typeof(UuidJsonConverter))]
 public readonly struct Uuid : IEquatable<Uuid>, IComparable<Uuid>, ISpanParsable<Uuid>
 {
+    /// <summary>The length of the text form: 22 base-58 characters always suffice for 128 bits.</summary>
     public const int StringLength = 22; // 58^22 > 2^128, so 22 digits always suffice
 
     private const string Base58Alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -42,13 +43,16 @@ public readonly struct Uuid : IEquatable<Uuid>, IComparable<Uuid>, ISpanParsable
     /// <summary>All zeros. The same as <c>default(Uuid)</c>; the only "null" id.</summary>
     public static Uuid Empty => default;
 
+    /// <summary>Whether it is <see cref="Empty"/>.</summary>
     public bool IsEmpty => _hi == 0 && _lo == 0;
 
     /// <summary>Whether it is formed like those of <see cref="NewRandom"/>: version 4 of RFC 9562.</summary>
     public bool IsRandom => ((_hi >> 12) & 0xF) == 4 && _lo >> 62 == 2;
 
+    /// <summary>A new random id, of version 4 of RFC 9562. An id that a caller chooses for a new node has to be formed like these.</summary>
     public static Uuid NewRandom() => FromGuid(Guid.NewGuid());
 
+    /// <summary>The id with the GUID's 16 bytes, in big-endian (RFC 9562) order.</summary>
     public static Uuid FromGuid(Guid value)
     {
         Span<byte> bytes = stackalloc byte[16];
@@ -56,6 +60,7 @@ public readonly struct Uuid : IEquatable<Uuid>, IComparable<Uuid>, ISpanParsable
         return new Uuid(bytes);
     }
 
+    /// <summary>The GUID with the id's 16 bytes, in big-endian (RFC 9562) order.</summary>
     public Guid ToGuid()
     {
         Span<byte> bytes = stackalloc byte[16];
@@ -71,6 +76,8 @@ public readonly struct Uuid : IEquatable<Uuid>, IComparable<Uuid>, ISpanParsable
         return bytes;
     }
 
+    /// <summary>Writes the 16 bytes in big-endian (RFC 9562) order.</summary>
+    /// <exception cref="ArgumentException">The destination is shorter than 16 bytes.</exception>
     public void WriteBytes(Span<byte> destination)
     {
         if (destination.Length < 16)
@@ -84,6 +91,7 @@ public readonly struct Uuid : IEquatable<Uuid>, IComparable<Uuid>, ISpanParsable
 
     // ---- base58 ----
 
+    /// <summary>The text form: 22 characters of base 58, in the alphabet that leaves out 0, O, I and l.</summary>
     public override string ToString() => string.Create(StringLength, Value, static (chars, value) =>
     {
         for (int i = chars.Length - 1; i >= 0; i--)
@@ -93,12 +101,16 @@ public readonly struct Uuid : IEquatable<Uuid>, IComparable<Uuid>, ISpanParsable
         }
     });
 
+    /// <summary>Reads the text form.</summary>
+    /// <exception cref="FormatException">It is not 22 base-58 characters that encode a value below 2^128.</exception>
     public static Uuid Parse(string s, IFormatProvider? provider = null)
     {
         ArgumentNullException.ThrowIfNull(s);
         return Parse(s.AsSpan(), provider);
     }
 
+    /// <summary>Reads the text form.</summary>
+    /// <exception cref="FormatException">It is not 22 base-58 characters that encode a value below 2^128.</exception>
     public static Uuid Parse(ReadOnlySpan<char> s, IFormatProvider? provider = null)
     {
         if (!TryParse(s, provider, out var result))
@@ -106,12 +118,15 @@ public readonly struct Uuid : IEquatable<Uuid>, IComparable<Uuid>, ISpanParsable
         return result;
     }
 
+    /// <summary>Reads the text form, if it is 22 base-58 characters that encode a value below 2^128.</summary>
     public static bool TryParse([NotNullWhen(true)] string? s, out Uuid result) =>
         TryParse(s.AsSpan(), null, out result);
 
+    /// <summary>Reads the text form, if it is 22 base-58 characters that encode a value below 2^128.</summary>
     public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out Uuid result) =>
         TryParse(s.AsSpan(), provider, out result);
 
+    /// <summary>Reads the text form, if it is 22 base-58 characters that encode a value below 2^128.</summary>
     public static bool TryParse(ReadOnlySpan<char> s, IFormatProvider? provider, out Uuid result)
     {
         result = default;
@@ -147,8 +162,11 @@ public readonly struct Uuid : IEquatable<Uuid>, IComparable<Uuid>, ISpanParsable
 
     // ---- equality / ordering ----
 
+    /// <inheritdoc/>
     public bool Equals(Uuid other) => _hi == other._hi && _lo == other._lo;
+    /// <inheritdoc/>
     public override bool Equals(object? obj) => obj is Uuid other && Equals(other);
+    /// <inheritdoc/>
     public override int GetHashCode() => HashCode.Combine(_hi, _lo);
 
     /// <summary>Numeric order; matches ordinal order of the base-58 strings.</summary>
@@ -158,22 +176,28 @@ public readonly struct Uuid : IEquatable<Uuid>, IComparable<Uuid>, ISpanParsable
         return c != 0 ? c : _lo.CompareTo(other._lo);
     }
 
+    /// <summary>Whether the two ids are the same.</summary>
     public static bool operator ==(Uuid left, Uuid right) => left.Equals(right);
+    /// <summary>Whether the two ids differ.</summary>
     public static bool operator !=(Uuid left, Uuid right) => !left.Equals(right);
 }
 
 /// <summary>Serializes <see cref="Uuid"/> as its base-58 string, including as a dictionary key.</summary>
 public sealed class UuidJsonConverter : JsonConverter<Uuid>
 {
+    /// <inheritdoc/>
     public override Uuid Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
         Parse(ref reader);
 
+    /// <inheritdoc/>
     public override void Write(Utf8JsonWriter writer, Uuid value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value.ToString());
 
+    /// <inheritdoc/>
     public override Uuid ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
         Parse(ref reader);
 
+    /// <inheritdoc/>
     public override void WriteAsPropertyName(Utf8JsonWriter writer, Uuid value, JsonSerializerOptions options) =>
         writer.WritePropertyName(value.ToString());
 

@@ -180,6 +180,7 @@ public sealed record Property<T> : Valued<T>
 {
     private Func<Node, T?>? _initial;
 
+    /// <param name="name">It starts with the module's name and a dot.</param>
     public Property(string name) : base(name) { }
 
     /// <summary>What it holds if nothing was ever written. Of this and <see cref="InitialFrom"/>, the one set last applies.</summary>
@@ -202,8 +203,10 @@ public sealed record Property<T> : Valued<T>
 /// <summary>Values by key, a string of 1 to 255 characters. Each is a fact of its own.</summary>
 public sealed record Map<T> : Valued<T>
 {
+    /// <param name="name">It starts with the module's name and a dot.</param>
     public Map(string name) : base(name) { }
 
+    /// <summary>The largest number of elements that it holds.</summary>
     public int MaxCount { get; init; } = Bounds.Count;
 
     internal override bool HasElements => true;

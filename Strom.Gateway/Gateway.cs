@@ -32,9 +32,12 @@ public sealed class Gateway : IAsyncDisposable
     private HashSet<Uuid> _admitted = [];   // accounts with connections admitted since the watcher last looked
     private Task _watching = Task.CompletedTask;
 
+    /// <summary>A Gateway for the engine. It admits clients from <see cref="Start"/>.</summary>
     public Gateway(Engine engine, GatewaySettings? settings = null) => (Engine, Settings) = (engine, settings ?? new());
 
+    /// <summary>The engine whose clients it serves.</summary>
     public Engine Engine { get; }
+    /// <summary>Its settings.</summary>
     public GatewaySettings Settings { get; }
 
     /// <summary>Whether the Gateway admits clients: from <see cref="Start"/> until <see cref="StopAsync"/>.</summary>
@@ -89,6 +92,7 @@ public sealed class Gateway : IAsyncDisposable
         await _watching.ConfigureAwait(false);
     }
 
+    /// <summary>Stops it, as <see cref="StopAsync"/> does.</summary>
     public ValueTask DisposeAsync() => new(StopAsync());
 
     // ---- the connections of accounts (G3, G10) ----
@@ -353,6 +357,7 @@ public sealed class Gateway : IAsyncDisposable
     }
 }
 
+/// <summary>Serves a Gateway in an ASP.NET Core application that does not use <c>Strom.Hosting</c>.</summary>
 public static class GatewayExtensions
 {
     /// <summary>

@@ -6,6 +6,9 @@
     <RootNamespace>Strom</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Runs a Strom server in an ASP.NET Core application: setting it up, starting and stopping it, action handlers and services with dependency injection, and backups.</Description>
   </PropertyGroup>
 
   <ItemGroup>

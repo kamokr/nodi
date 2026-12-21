@@ -12,6 +12,7 @@ public sealed class Server(IStore? store = null)
         [Core.SetPassword.Name] = c => c.Engine.SignIns.SetAsync(c), [Core.ChangePassword.Name] = c => c.Engine.SignIns.ChangeAsync(c),
     };
 
+    /// <summary>The clock that the server reads, for commits, tokens and records.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
     /// <summary>For how many commits a follower delivers only what they have changed, and every signal. A follower that is further behind compares everything, and has missed signals (D2).</summary>
@@ -41,6 +42,7 @@ public sealed class Server(IStore? store = null)
         return this;
     }
 
+    /// <summary>The handler of an action. A module with an action that has no handler does not fit (M3).</summary>
     public Server Handle(NodeAction action, Func<ActionContext, Task> handler)
     {
         _handlers.Add(action.Name, handler);

@@ -41,6 +41,7 @@ public sealed class Schema
     /// <summary>Strom's own, and those that fit.</summary>
     public IReadOnlyList<Module> Modules { get; }
 
+    /// <summary>The modules that do not fit, and why (M3).</summary>
     public IReadOnlyList<NotLoaded> NotLoaded { get; }
 
     /// <summary>Takes the modules that fit. A module that does not fit is left out, and so is every module that uses what it declares (M3).</summary>
@@ -78,13 +79,17 @@ public sealed class Schema
 
     // ---- by name: clients send and receive names as text ----
 
+    /// <summary>The type with this name. Null: no loaded module declares it.</summary>
     public NodeType? FindType(string name) => FindMembers(name)?.Type;
 
     /// <summary>The property as one of the types has it: its shape and its type of value are the same everywhere (W2).</summary>
     public Property? FindProperty(string name) => _properties.GetValueOrDefault(name);
 
+    /// <summary>The action with this name. Null: no loaded module declares it.</summary>
     public NodeAction? FindAction(string name) => _actions.GetValueOrDefault(name);
+    /// <summary>The signal with this name. Null: no loaded module declares it.</summary>
     public Signal? FindSignal(string name) => _signals.GetValueOrDefault(name);
+    /// <summary>The permission with this name. Null: no loaded module declares it.</summary>
     public Permission? FindPermission(string name) => _permissions.GetValueOrDefault(name);
 
     // ---- for the kernel ----

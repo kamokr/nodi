@@ -35,10 +35,15 @@ public sealed record SignedIn(string Token, DateTimeOffset Expires);
 /// <summary>How a sign-in attempt ended (L7).</summary>
 public enum SignInOutcome
 {
+    /// <summary>The account signed in.</summary>
     SignedIn,
+    /// <summary>No account has the login.</summary>
     NoSuchLogin,
+    /// <summary>The account has no password.</summary>
     NoPassword,
+    /// <summary>The account is disabled.</summary>
     Disabled,
+    /// <summary>The password is wrong.</summary>
     WrongPassword,
 
     /// <summary>A count throttled it (L5).</summary>
@@ -48,6 +53,7 @@ public enum SignInOutcome
 /// <summary>What failed sign-ins are counted for (L5).</summary>
 public enum SignInCount
 {
+    /// <summary>One login from one IP address.</summary>
     LoginAndAddress,
 
     /// <summary>Across the logins for which the IP address is not known.</summary>

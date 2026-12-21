@@ -28,24 +28,33 @@ public sealed class Writes
         return node;
     }
 
+    /// <summary>Sets a property that holds one value.</summary>
+    /// <param name="value">Null: it holds nothing any more.</param>
     public void Set<T>(Uuid node, Property<T> property, T? value) => SetJson(node, property.Name, value is null ? null : Wire.Json(value));
 
+    /// <summary>Sets a reference.</summary>
+    /// <param name="target">Null: it no longer refers to a node.</param>
     public void Set(Uuid node, Ref reference, Uuid? target) => SetJson(node, reference.Name, target is { IsEmpty: false } id ? Wire.Json(id.ToString()) : null);
 
     /// <summary>Empties a property that holds one value.</summary>
     public void Clear(Uuid node, Property property) => SetJson(node, property.Name, null);
 
+    /// <summary>Puts an element in a map, or replaces the element with the same key.</summary>
     public void Put<T>(Uuid node, Map<T> map, string key, T value) => PutJson(node, map.Name, key, Wire.Json(value), null, null);
 
     /// <summary>Puts a node in a list: at the end, or before or after a node that the list contains. A node that the list already contains is moved.</summary>
     public void Put(Uuid node, Refs list, Uuid target, Uuid? before = null, Uuid? after = null) => PutJson(node, list.Name, target.ToString(), null, before, after);
 
+    /// <summary>Puts a node in a list with a value of its own, or replaces its value if the list already contains it.</summary>
     public void Put<T>(Uuid node, Refs<T> list, Uuid target, T value) => PutJson(node, list.Name, target.ToString(), Wire.Json(value), null, null);
 
+    /// <summary>Removes the element with this key from a map.</summary>
     public void Remove<T>(Uuid node, Map<T> map, string key) => RemoveKey(node, map.Name, key);
 
+    /// <summary>Removes a node from a list.</summary>
     public void Remove(Uuid node, Refs list, Uuid target) => RemoveKey(node, list.Name, target.ToString());
 
+    /// <summary>Removes a node from a list.</summary>
     public void Remove<T>(Uuid node, Refs<T> list, Uuid target) => RemoveKey(node, list.Name, target.ToString());
 
     /// <summary>Deletes a node and everything under it (N4).</summary>
@@ -54,13 +63,19 @@ public sealed class Writes
     /// <summary>Refuses the commit unless the property holds what the user saw: for a secret, only whether there is one.</summary>
     public void Expect<T>(Uuid node, Property<T> property, T? seen) => ExpectJson(node, property.Name, null, seen is null ? null : Wire.Json(seen));
 
+    /// <summary>Refuses the commit unless the reference refers to the node that the user saw.</summary>
+    /// <param name="seen">Null: to none.</param>
     public void Expect(Uuid node, Ref reference, Uuid? seen) => ExpectJson(node, reference.Name, null, seen is { IsEmpty: false } id ? Wire.Json(id.ToString()) : null);
 
+    /// <summary>Refuses the commit unless the element with this key holds what the user saw.</summary>
+    /// <param name="seen">Null: there was no such element.</param>
     public void Expect<T>(Uuid node, Map<T> map, string key, T? seen) => ExpectJson(node, map.Name, key, seen is null ? null : Wire.Json(seen));
 
     /// <summary>Refuses the commit unless the list contains the node, or does not, as the user saw. The order is not compared.</summary>
     public void Expect(Uuid node, Refs list, Uuid target, bool named) => ExpectJson(node, list.Name, target.ToString(), named ? "true" : "false");
 
+    /// <summary>Refuses the commit unless the list holds for the node what the user saw.</summary>
+    /// <param name="seen">Null: the list did not contain the node.</param>
     public void Expect<T>(Uuid node, Refs<T> list, Uuid target, T? seen) => ExpectJson(node, list.Name, target.ToString(), seen is null ? null : Wire.Json(seen));
 
     /// <summary>Refuses the commit unless the property holds no value and no element.</summary>
@@ -87,6 +102,8 @@ public sealed class Writes
     /// <exception cref="ArgumentException">It is not JSON.</exception>
     public void Put(Uuid node, string property, string key, string? json, Uuid? before = null, Uuid? after = null) => PutJson(node, property, key, Checked(json), before, after);
 
+    /// <summary>Removes an element of the property with this name.</summary>
+    /// <param name="key">The key of an element of a map, or the id of the node that an element of a list refers to.</param>
     public void Remove(Uuid node, string property, string key) => RemoveKey(node, property, key);
 
     /// <param name="key">The key of an element. Null: for a property that holds one value.</param>

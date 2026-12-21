@@ -4,6 +4,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>The kernel of Strom: a tree of typed nodes held in memory, with modules, roles and accounts, views, rules, scopes, actions and followers.</Description>
   </PropertyGroup>
 
   <ItemGroup>

@@ -11,6 +11,7 @@ public sealed class Values : Holder
     private readonly Func<Uuid, Node?> _find;
     private readonly Dictionary<string, Property> _declared = [];   // of what it holds, so that it can be serialized as JSON
 
+    /// <summary>Values that hold nothing yet.</summary>
     public Values() : this(null, null) { }
 
     internal Values(NodeFacts? facts = null, Func<Uuid, Node?>? find = null) => (Facts, _find) = (facts ?? NodeFacts.None, find ?? (_ => null));
@@ -153,13 +154,19 @@ public sealed class Values : Holder
 
     private static Problem NoValue(Property property) => Refusals.NoValue(property);
 
+    /// <summary>Sets a property that holds one value, and returns these values.</summary>
+    /// <param name="value">Null: it holds nothing.</param>
     public Values Set<T>(Property<T> property, T? value) => With(property, default, value is null ? Held.Nothing : property.Hold(value));
+    /// <summary>Sets a reference, and returns these values.</summary>
+    /// <param name="target">Null: it refers to no node.</param>
     public Values Set(Ref reference, Uuid? target) => With(reference, default, target is { IsEmpty: false } id ? new Held(id) : Held.Nothing);
+    /// <summary>Puts an element in a map, and returns these values.</summary>
     public Values Put<T>(Map<T> map, string key, T value) => With(map, KeyIn(map, key), map.Hold(value));
 
     /// <summary>At the end.</summary>
     public Values Put(Refs list, Uuid target) => With(list, target, new Held(RankIn(this, list, target)));
 
+    /// <summary>Puts a node in a list with a value of its own, and returns these values.</summary>
     public Values Put<T>(Refs<T> list, Uuid target, T value) => With(list, target, list.Hold(value));
 
     /// <summary>A key that a map can have, or <see cref="Why.Invalid"/>.</summary>
