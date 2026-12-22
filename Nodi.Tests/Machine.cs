@@ -5,7 +5,7 @@ namespace Nodi.Tests;
 /// <summary>
 /// How many times slower than the test machine the machine that runs the tests may be: the environment variable <c>NODI_TIME_FACTOR</c>,
 /// such as 5 on CI, and 1 where it is not set. A test that depends on the machine's speed gives it that many times more time: it waits longer,
-/// lets what must still be running run longer, and allows more on top of the times that the documents state. What it checks stays the same.
+/// lets what must still be running run longer, takes more samples, and allows more on top of the times that the documents state. What it checks stays the same.
 /// </summary>
 internal static class Machine
 {

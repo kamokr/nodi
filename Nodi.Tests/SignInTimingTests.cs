@@ -27,11 +27,13 @@ public sealed class SignInTimingTests
             ("an account without a password", "tom", Passphrase, false),
         ];
         var times = kinds.Select(_ => new List<double>()).ToArray();
-        for (var round = 0; round <= 20; round++)   // the first warms up
+        var rounds = Machine.More(20);   // more on a slower machine, whose medians are less steady
+        for (var round = 0; round <= rounds; round++)   // the first warms up
         {
+            t.Time.Now += TimeSpan.FromMinutes(16);   // so that the failures of the last round no longer count for their logins (L5)
             for (var k = 0; k < kinds.Length; k++)   // interleaved, so that what slows the machine slows each kind equally
             {
-                var address = IPAddress.Parse($"10.0.{round}.{k}");   // a new one each time, so that no count throttles
+                var address = IPAddress.Parse($"10.{round / 256}.{round % 256}.{k}");   // a new one each time, so that no count of an address throttles
                 var watch = Stopwatch.StartNew();
                 var signsIn = await SignsIn(t.Engine.SignInAsync(kinds[k].Login, kinds[k].Password, address));
                 var elapsed = watch.Elapsed.TotalMilliseconds;
