@@ -133,7 +133,7 @@ public sealed class ConcurrencyTests
             }
         };
         var one = Task.Run(() => t.Do(null, s => s.Set(Id("ra"), Port, 1)));
-        await waiting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await waiting.Task.WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));
         var others = Enumerable.Range(2, 5).Select(port => Task.Run(() => t.Do(null, s => s.Set(Id("rb"), Port, port)))).ToList();
         await Task.Delay(100);
         Assert.IsFalse(others.Any(o => o.IsCompleted));

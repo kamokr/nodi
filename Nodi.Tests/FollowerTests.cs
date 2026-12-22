@@ -204,7 +204,7 @@ public sealed class FollowerTests
     public async Task Messages_come_as_soon_as_something_is_different_and_not_before()
     {
         var t = await StartAsync();
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var stop = new CancellationTokenSource(Machine.More(TimeSpan.FromSeconds(30)));
         var follower = t.Follow("olga");
         await using var messages = follower.ReadAllAsync(stop.Token).GetAsyncEnumerator();
         Assert.IsTrue(await messages.MoveNextAsync());

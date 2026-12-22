@@ -208,11 +208,12 @@ public sealed class SessionTests
 
     private static async Task Until(Func<bool> condition, string what)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        var limit = Machine.More(TimeSpan.FromSeconds(10));
+        var deadline = DateTime.UtcNow + limit;
         while (!condition())
         {
             if (DateTime.UtcNow > deadline)
-                Assert.Fail($"Not {what} within 10 seconds.");
+                Assert.Fail($"Not {what} within {limit.TotalSeconds:F0} seconds.");
             await Task.Delay(10);
         }
     }

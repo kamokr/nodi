@@ -190,8 +190,8 @@ public sealed class SchemaTests
             var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             boss.Lost += (_, _) => lost.TrySetResult();
             Assert.IsTrue(proxy.DropOne(new Random(1)));
-            await lost.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            await boss.FormAsync(_ => { }).WaitAsync(TimeSpan.FromSeconds(10));   // waits for the new connection and its copy
+            await lost.Task.WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));
+            await boss.FormAsync(_ => { }).WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));   // waits for the new connection and its copy
         }
     }
 
@@ -201,7 +201,7 @@ public sealed class SchemaTests
     public async Task Change_messages_that_arrive_before_the_description_wait_for_it()
     {
         await using var other = await StandIn.StartAsync((_, id) => [Change(5, "first"), Change(6, "second"), Answer(id, CctvDescription), Change(7, "third")]);
-        await using var client = await NodiClient.ConnectAsync(other.Server, "a token").WaitAsync(TimeSpan.FromSeconds(10));
+        await using var client = await NodiClient.ConnectAsync(other.Server, "a token").WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));
         await ProtocolTests.WaitAsync(() => client.Sequence == 7);
         Assert.AreEqual("third", client.Copy.Get(Core.RootId).Get(Core.Name));
         Assert.IsNotNull(client.Copy.Schema.FindType("Cctv.Recorder"));
@@ -218,7 +218,7 @@ public sealed class SchemaTests
         })
         {
             await using var other = await StandIn.StartAsync((_, id) => [Change(5, "first"), answer(id)]);
-            var failed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => NodiClient.ConnectAsync(other.Server, "a token").WaitAsync(TimeSpan.FromSeconds(10)));
+            var failed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => NodiClient.ConnectAsync(other.Server, "a token").WaitAsync(Machine.More(TimeSpan.FromSeconds(10))));
             StringAssert.StartsWith(failed.Message, "The server's description of its modules could not be read");
             StringAssert.Contains(failed.Message, reason);
             await ProtocolTests.WaitAsync(() => other.Open == 0);
@@ -226,23 +226,23 @@ public sealed class SchemaTests
         }
 
         await using var ended = await StandIn.StartAsync((_, _) => ["4401"]);   // the token expires in the meantime
-        Assert.AreEqual("Nodi.NotSignedIn", (await Fails(Why.Forbidden, () => NodiClient.ConnectAsync(ended.Server, "a token").WaitAsync(TimeSpan.FromSeconds(10)))).Name);
+        Assert.AreEqual("Nodi.NotSignedIn", (await Fails(Why.Forbidden, () => NodiClient.ConnectAsync(ended.Server, "a token").WaitAsync(Machine.More(TimeSpan.FromSeconds(10))))).Name);
         await using var stopping = await StandIn.StartAsync((_, _) => ["1001"]);
-        Assert.AreEqual(WebSocketCloseStatus.EndpointUnavailable, (await Assert.ThrowsExactlyAsync<ConnectionLost>(() => NodiClient.ConnectAsync(stopping.Server, "a token").WaitAsync(TimeSpan.FromSeconds(10)))).CloseStatus);
+        Assert.AreEqual(WebSocketCloseStatus.EndpointUnavailable, (await Assert.ThrowsExactlyAsync<ConnectionLost>(() => NodiClient.ConnectAsync(stopping.Server, "a token").WaitAsync(Machine.More(TimeSpan.FromSeconds(10))))).CloseStatus);
     }
 
     [TestMethod]
     public async Task A_connection_that_connects_again_stops_if_the_description_cannot_be_read()
     {
         await using var other = await StandIn.StartAsync((connection, id) => [Answer(id, connection == 1 ? CctvDescription : "{}"), Change(5, "first")]);
-        await using var client = await NodiClient.ConnectAsync(other.Server, "a token").WaitAsync(TimeSpan.FromSeconds(10));
+        await using var client = await NodiClient.ConnectAsync(other.Server, "a token").WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));
         var signInAgain = 0;
         var stopped = new ConcurrentQueue<Exception>();
         client.SignInAgain += (_, _) => signInAgain++;
         client.Stopped += (_, why) => stopped.Enqueue(why);
         other.DropAll();
         await ProtocolTests.WaitAsync(() => other.Connections == 2);
-        var failed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => client.FormAsync(_ => { }).WaitAsync(TimeSpan.FromSeconds(10)));
+        var failed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => client.FormAsync(_ => { }).WaitAsync(Machine.More(TimeSpan.FromSeconds(10))));
         await Task.Delay(200);
         Assert.AreEqual((2, 0, 0), (other.Connections, other.Open, signInAgain), "it connected once more");
         Assert.IsTrue(stopped.ToArray() is [var why] && ReferenceEquals(why, failed), "Stopped is raised once, with the reason that every later request fails with");

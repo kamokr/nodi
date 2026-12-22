@@ -140,7 +140,7 @@ internal sealed class RawClient : IAsyncDisposable
         {
             if (_socket.State == WebSocketState.Open)
             {
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using var timeout = new CancellationTokenSource(Machine.More(TimeSpan.FromSeconds(5)));
                 await _socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token);
             }
         }

@@ -249,7 +249,7 @@ public sealed class AuditTests
         await UntilAsync(() => time.HasTimerAt(time.Now + Hour), "the first deletion has ended");
         Volatile.Write(ref blocks, true);
         time.Now += TimeSpan.FromDays(40);
-        await deletes.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await deletes.Task.WaitAsync(Machine.More(TimeSpan.FromSeconds(30)));
         var stopping = Task.Run(() => app.StopAsync());
         await UntilAsync(() => Texts(installation, LogLevel.Warning, "The deletion of old records did not end within the time limit.") == 1, "the operator is told");
         Assert.IsFalse(stopping.IsCompleted, "the store closes after the transaction");

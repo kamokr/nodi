@@ -178,7 +178,7 @@ public sealed class FactTests
         var saved = new TaskCompletionSource();
         t.Store.Saving = async _ => { saved.SetResult(); await saving.Task; };
         var commit = t.Do(null, s => s.Set(Id("ra"), Port, 1));
-        await saved.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await saved.Task.WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));
         Assert.AreEqual(8000, t.Read().Get(Id("ra")).Get(Port));
         saving.SetResult();
         await commit;

@@ -43,7 +43,7 @@ public sealed class StopTests
             await engine.DoAsync(s => s.Set(Core.RootId, Work.Now, 1));
         Assert.IsFalse(running.IsCompleted);
         await Assert.ThrowsExactlyAsync<RestartNeededException>(() => engine.DoAsync(s => s.Set(Core.RootId, Work.Done, 1)));
-        await Assert.ThrowsExactlyAsync<RestartNeededException>(() => running.WaitAsync(TimeSpan.FromSeconds(20)), "RunAsync throws, so the process ends with an exit code other than 0");
+        await Assert.ThrowsExactlyAsync<RestartNeededException>(() => running.WaitAsync(Machine.More(TimeSpan.FromSeconds(20))), "RunAsync throws, so the process ends with an exit code other than 0");
         Assert.IsTrue(installation.Log.Any(l => l.Level == LogLevel.Error && l.Text.StartsWith("The server stops: ", StringComparison.Ordinal)));
 
         await using var again = await installation.StartAsync();
@@ -73,7 +73,7 @@ public sealed class StopTests
             failing = true;
             await Assert.ThrowsExactlyAsync<IOException>(() => engine.DoAsync(s => s.Set(Core.RootId, Work.Number, 1)));
             await Assert.ThrowsExactlyAsync<RestartNeededException>(() => engine.DoAsync(s => s.Set(Core.RootId, Work.Number, 2)));
-            await Assert.ThrowsExactlyAsync<RestartNeededException>(() => app.WaitForShutdownAsync().WaitAsync(TimeSpan.FromSeconds(20)));
+            await Assert.ThrowsExactlyAsync<RestartNeededException>(() => app.WaitForShutdownAsync().WaitAsync(Machine.More(TimeSpan.FromSeconds(20))));
         }
         else
         {
@@ -177,7 +177,7 @@ public sealed class StopTests
         var lost = new TaskCompletionSource<WebSocketCloseStatus?>();
         client.Lost += (_, status) => lost.TrySetResult(status);
         await app.DisposeAsync();
-        Assert.AreEqual(WebSocketCloseStatus.EndpointUnavailable, await lost.Task.WaitAsync(TimeSpan.FromSeconds(5)), "1001");
+        Assert.AreEqual(WebSocketCloseStatus.EndpointUnavailable, await lost.Task.WaitAsync(Machine.More(TimeSpan.FromSeconds(5))), "1001");
         Assert.AreEqual("3", installation.InDatabase("SELECT Json FROM Facts WHERE Property = 'Work.Done'"));
         using (new FileStream(installation.Database + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
@@ -237,9 +237,9 @@ public sealed class StopTests
             try
             {
                 var errors = process.StandardError.ReadToEndAsync();
-                Assert.AreEqual("started", await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)));
+                Assert.AreEqual("started", await process.StandardOutput.ReadLineAsync().WaitAsync(Machine.More(TimeSpan.FromSeconds(30))));
                 await process.StandardInput.WriteLineAsync(command);
-                await process.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(30)).Token);
+                await process.WaitForExitAsync(new CancellationTokenSource(Machine.More(TimeSpan.FromSeconds(30))).Token);
                 if (command == "stop")
                     Assert.AreEqual(0, process.ExitCode, await errors);
                 else

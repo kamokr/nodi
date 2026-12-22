@@ -38,7 +38,7 @@ jobs:
       - name: Test
         env:
           NODI_SLOW_DISK: 1    # the runner's disk is slower than the one that Persistence was measured on
-          NODI_TIME_FACTOR: 3  # and its two shared cores run the tests up to three times slower than the test machine
+          NODI_TIME_FACTOR: 5  # and its two shared cores run the tests up to four times slower than the test machine
         run: dotnet test Nodi.slnx --no-build --filter "TestCategory!=Benchmark" --logger trx --results-directory TestResults
 
       - name: Upload the test results

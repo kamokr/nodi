@@ -250,7 +250,7 @@ public sealed class EndpointTests
         Assert.AreEqual("cancelled Nodi.Cancelled", (await ada.AnswerAsync(1)).Refusal(), "a running request whose commit had not started");
         Assert.IsEmpty(await ada.ClosedAsync());
         Assert.AreEqual(WebSocketCloseStatus.EndpointUnavailable, ada.CloseStatus);
-        await stopping.WaitAsync(TimeSpan.FromSeconds(10));
+        await stopping.WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));
         Assert.AreEqual(0, host.Gateway.Connections);
     }
 

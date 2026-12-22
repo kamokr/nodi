@@ -220,9 +220,9 @@ public sealed class ActionTests
             }));
         using var cancel = new CancellationTokenSource();
         var call = t.Engine.InvokeAsync(Id("olga"), Id("A"), wait, cancelled: cancel.Token);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await started.Task.WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));
         cancel.Cancel();
-        await Assert.ThrowsAsync<OperationCanceledException>(() => call.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => call.WaitAsync(Machine.More(TimeSpan.FromSeconds(10))));
         Assert.IsEmpty(t.Faults);
         Assert.IsEmpty(t.Read().Get(Id("a1")).Get(Core.Tags));
     }

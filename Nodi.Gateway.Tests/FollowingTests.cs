@@ -53,7 +53,7 @@ public sealed class FollowingTests
             }
             var last = await test.Do(null, s => s.Set(Core.RootId, Core.Name, "the end"));   // which all of them see
             Keep();
-            using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
+            using (var stop = new CancellationTokenSource(Machine.More(TimeSpan.FromSeconds(30))))
             {
                 foreach (var client in clients)
                 {

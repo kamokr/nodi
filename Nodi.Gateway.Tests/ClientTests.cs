@@ -93,7 +93,7 @@ public sealed class ClientTests
         olga.Lost += (_, _) => Interlocked.Increment(ref lost);
 
         await test.SetPassword("boss", "olga");
-        var why = await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var why = await stopped.Task.WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));
         var failed = await Assert.ThrowsExactlyAsync<ConnectionLost>(() => olga.FormAsync(_ => { }));
         Assert.AreEqual((WebSocketCloseStatus)4401, failed.CloseStatus);
         Assert.AreSame(why, failed, "every later request fails with the reason that Stopped gave");
@@ -106,7 +106,7 @@ public sealed class ClientTests
     public async Task After_4400_the_library_raises_Stopped_and_does_not_connect_again_but_closing_a_connection_raises_nothing()
     {
         await using var other = await StandIn.StartAsync((_, id) => [StandIn.Answer(id, StandIn.CctvDescription), StandIn.Change(5, "first")]);
-        await using var client = await NodiClient.ConnectAsync(other.Server, "a token").WaitAsync(TimeSpan.FromSeconds(10));
+        await using var client = await NodiClient.ConnectAsync(other.Server, "a token").WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));
         var (events, stopped) = (new ConcurrentQueue<string>(), new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously));
         client.SignInAgain += (_, _) => events.Enqueue("SignInAgain");
         client.Lost += (_, _) => events.Enqueue("Lost");
@@ -115,13 +115,13 @@ public sealed class ClientTests
             events.Enqueue("Stopped");
             stopped.TrySetResult(why);
         };
-        var closed = await NodiClient.ConnectAsync(other.Server, "a token").WaitAsync(TimeSpan.FromSeconds(10));
+        var closed = await NodiClient.ConnectAsync(other.Server, "a token").WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));
         var closedEvents = 0;
         closed.Stopped += (_, _) => Interlocked.Increment(ref closedEvents);
         await closed.DisposeAsync();
 
         await other.CloseAllAsync((WebSocketCloseStatus)4400);
-        var why = await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var why = await stopped.Task.WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));
         var failed = await Assert.ThrowsExactlyAsync<ConnectionLost>(() => client.FormAsync(_ => { }));
         Assert.AreEqual((WebSocketCloseStatus)4400, failed.CloseStatus);
         Assert.AreSame(why, failed, "every later request fails with the reason that Stopped gave");
@@ -144,8 +144,8 @@ public sealed class ClientTests
         Assert.IsFalse(lost.Task.IsCompleted, "a connection whose pings are answered");
 
         proxy.StallAll();
-        Assert.IsNull(await lost.Task.WaitAsync(TimeSpan.FromSeconds(5)), "no close frame arrived");
-        await olga.FormAsync(_ => { }).WaitAsync(TimeSpan.FromSeconds(10));   // made while the library reconnects: it waits for the new connection and its copy
+        Assert.IsNull(await lost.Task.WaitAsync(Machine.More(TimeSpan.FromSeconds(5))), "no close frame arrived");
+        await olga.FormAsync(_ => { }).WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));   // made while the library reconnects: it waits for the new connection and its copy
         Assert.IsNotNull(olga.Copy.Find(Id("A")));
         await test.Do(null, s => s.Set(Id("A"), Core.Name, "Site A again"));
         await ProtocolTests.WaitAsync(() => olga.Copy.Find(Id("A"))?.Get(Core.Name) == "Site A again");
@@ -168,9 +168,9 @@ public sealed class ClientTests
 
         proxy.StallAll();
         var deleted = await test.Do(null, s => s.Delete(Id("a1")));   // its change message never arrives
-        await lost.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await lost.Task.WaitAsync(Machine.More(TimeSpan.FromSeconds(5)));
         Assert.IsNotNull(olga.Copy.Find(Id("a1")), "the old copy is retained in the meantime");
-        await olga.FormAsync(_ => { }).WaitAsync(TimeSpan.FromSeconds(10));   // once the library has reconnected
+        await olga.FormAsync(_ => { }).WaitAsync(Machine.More(TimeSpan.FromSeconds(10)));   // once the library has reconnected
         Assert.IsNull(olga.Copy.Find(Id("a1")));
         Assert.IsNotNull(olga.Copy.Find(Id("a2")));
         Assert.IsGreaterThanOrEqualTo(deleted, olga.Sequence);
