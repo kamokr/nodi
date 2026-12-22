@@ -508,6 +508,21 @@ A refusal has a reason, a name for translation, an English text, and the subject
 
 The reasons are checked in this order: first whether anything the scope has read has changed, then whether the account may do what it asks, and then the rules. Reasons that belong to the transport, such as a cancelled call, are specified in the transport's document.
 
+**Problems with what a request writes or sends** carry the names and subjects in this table. A client can therefore give each of them a text of its own, with the display names, limits and rules in the [description](strom_type_descriptions.md).
+
+| Name | Reason | Node | Property | The problem |
+|---|---|---|---|---|
+| `Strom.Required`, `Strom.Min`, `Strom.Max`, `Strom.MaxLength`, `Strom.Pattern`, `Strom.Choices`, `Strom.MaxCount` | `Invalid` | The node, or none for arguments, results and payloads | The property | The rule that the property's setting of the same name sets would become worse (R2) |
+| The name of a rule | `Invalid` | The node | None | The rule would become worse (R2) |
+| `Strom.NoValue` | `Invalid` | None | The property | What was sent for the property is not a value of its type (W9), does not read back unchanged (W10), or does not fit the property's shape |
+| `Strom.TooLong` | `Invalid` | None | The property | The value's JSON text takes more than 64 KiB (W10) |
+| `Strom.NoKey` | `Invalid` | None | The map | A key is not a string of 1 to 255 characters, or contains an unpaired surrogate |
+| `Strom.WrongTarget` | `Invalid` | The node that holds the reference, or none for arguments | The reference | It refers to a node of a type that its `To` does not list (N5) |
+| `Strom.Essential` | `Invalid` | The node | The reference | The reference would be empty or refer to a node that does not exist, but the node cannot exist without the node it refers to (N2) |
+| `Strom.WouldNotExist` | `Invalid` | The node | None | A node that the commit creates would not exist after it (N2), for example because one of its essential references is empty |
+| `Strom.NotAsSeen` | `Conflict` | The node | The property | The property, or one element of it, does not hold what `Expect` names |
+| `Strom.NotInList` | `Conflict` | The node | The list | The node next to which an element is to be inserted is not in the list |
+
 **Faults of a module** are reported to `OnFault`, and stop nothing else. If a handler throws an exception that is not a `Refused`, refuses with a name that is not formed as M1 specifies or that does not start with the name of a loaded module, or returns results that do not match their declarations, the caller receives `Failed`, which says only that something went wrong. If a formula for an initial value throws, the property receives no initial value, so the next startup tries the formula again. A rule that throws counts as broken as badly as possible: where it held before, the commit is refused (`Invalid`), and at startup it is accepted like any other broken rule (R2).
 
 ---
@@ -599,6 +614,7 @@ The kernel is tested against the laws themselves, with random commits, in additi
 | Followers for accounts and for the server, some of them far behind, produce messages at random times, while random commits change the world and the accounts' access. | The copy equals the view read anew (D1), and is read the same way |
 | After every commit, all rules are computed again. | The kernel has checked every rule that the commit affects, and none is worse (R2) |
 | Nothing, an empty string, an empty secret and an empty array are written to required properties and passed as required arguments. | Each is refused as `Strom.Required`, and a string of spaces is not (the setting `Required`) |
+| Each problem in the table under [Errors](#errors) is caused by a write, a creation, a delete or the arguments of an action. | It carries the name, the reason, the node and the property that the table gives |
 | An attacker takes over every account they can, and writes and deletes at random through all of them. | None of these accounts can ever do more than the first could (A3) |
 | Scopes that read and write the same nodes overlap at random. | The result is that of the same work done one scope after another (S1 to S3) |
 | An account makes the same searches, commits and action calls in two worlds that differ only in what it does not see. | It receives the same results (V1), except for refusals by rules and by A3 |
