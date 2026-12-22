@@ -6,7 +6,10 @@ namespace Nodi.GuiConsole;
 /// </summary>
 internal static class Offers
 {
-    public const string Anyone = "Nodi.Anyone", Nobody = "Nodi.Nobody", Audit = "Nodi.Audit", May = "Nodi.May";
+    /// <summary>The fact that lists what the account may do on a node (V5). The kernel's own name for it is internal.</summary>
+    public const string May = "Nodi.May";
+
+    private static readonly string Anyone = Permission.Anyone.Name, Nobody = Permission.Nobody.Name, Audit = Core.Audit.Name;
 
     /// <summary>Whether the account holds the permission on the node: it is <c>Nodi.Anyone</c>, or <c>Nodi.May</c> lists it there (V5). No account holds <c>Nodi.Nobody</c> (V4).</summary>
     public static bool Holds(Node node, string permission) => permission == Anyone || node.May.Any(p => p.Name == permission);

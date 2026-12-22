@@ -98,7 +98,7 @@ internal sealed class CreationForm : ValuesForm
         var own = facts.Where(f => f.Node == id).ToList();
         var may = own.Where(f => f.Property == Offers.May && f.Key is not null).Select(f => f.Key!).ToHashSet();
         return [.. type.Properties
-            .Where(p => p.Write is { } write && (write == Offers.Anyone || may.Contains(write)))
+            .Where(p => p.Write is { } write && (write == Permission.Anyone.Name || may.Contains(write)))
             .Select(p => Field.ForFacts(copy, p, [.. own.Where(f => f.Property == p.Name)]))];
     }
 
