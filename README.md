@@ -17,6 +17,8 @@ This is version 0.1.0, the first release. Until 1.0, a minor version can change 
 
 All packages target .NET 10.
 
+`Strom.GuiConsole` is released on its own, with a version of its own. It is a generic console for any Strom server, as WinUI 3 views that a Windows application embeds, and its [README](Strom.GuiConsole/README.md) describes it. [Strom.GuiConsole.App](Strom.GuiConsole.App) shows the console in a window of its own, `StromConsole`.
+
 ## Installing
 
 The packages are published to GitHub Packages, which needs a personal access token (classic) with the `read:packages` scope, even to read them. Add the feed once:
@@ -29,6 +31,20 @@ Then reference a package as usual:
 
 ```shell
 dotnet add package Strom.Hosting --version 0.1.0
+```
+
+A package on nuget.org could have the same name as one of Strom's. To take Strom's packages from this feed only, map them to it in a `nuget.config`, next to the solution or in your user profile:
+
+```xml
+<packageSourceMapping>
+  <packageSource key="strom">
+    <package pattern="Strom" />
+    <package pattern="Strom.*" />
+  </packageSource>
+  <packageSource key="nuget.org">
+    <package pattern="*" />
+  </packageSource>
+</packageSourceMapping>
 ```
 
 ## A first module, server and client
@@ -109,6 +125,8 @@ cd examples/Cctv.Client       # in another terminal
 dotnet run -- https://localhost:5001 admin
 ```
 
+On Windows, the console shows the same server: run `dotnet run --project Strom.GuiConsole.App` from the repository's root, and sign in to `https://localhost:5001`.
+
 ## Documentation
 
 The documents in [doc](doc) are the specification: the kernel implements what they say, and the tests check their laws.
@@ -128,6 +146,8 @@ The [roadmap](doc/docs_roadmap.md) records what is still open, and the [style gu
 
 ## Building and testing
 
+The solution builds on Windows only, because the console and its app use WinUI 3.
+
 ```shell
 dotnet build Strom.slnx
 dotnet test Strom.slnx --filter "TestCategory!=Benchmark"
@@ -136,3 +156,12 @@ dotnet test Strom.slnx --filter "TestCategory!=Benchmark"
 The benchmark of followers runs with `--filter TestCategory=Benchmark`, and takes about four minutes. Some tests measure times that the documents state; on a slow disk, set the environment variable `STROM_SLOW_DISK`.
 
 The access laws are also stated and proved in Isabelle/HOL, in [proof/Strom_Access.thy](proof/Strom_Access.thy). With Isabelle2026 installed, `isabelle build -D proof` checks the proofs.
+
+## Releasing
+
+A tag publishes packages to GitHub Packages, through the workflow [publish.yml](.github/workflows/publish.yml), once the tests pass:
+
+- `v0.1.0` publishes the six Strom packages, whose version is in [Directory.Build.props](Directory.Build.props).
+- `console-v0.1.0` publishes `Strom.GuiConsole`, whose version is in [its project file](Strom.GuiConsole/Strom.GuiConsole.csproj). It depends on the version of `Strom.Client` in the same commit, so that version is published first.
+
+If the tag's version is not the version that the projects state, nothing is published. A published version cannot be replaced: a change needs a new version.

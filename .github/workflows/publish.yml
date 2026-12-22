@@ -1,0 +1,95 @@
+name: Publish
+
+# A tag publishes packages to GitHub Packages, after the tests pass:
+#   v0.1.0          Strom's six packages, at the version in Directory.Build.props
+#   console-v0.1.0  Strom.GuiConsole, at the version in its project file
+# The tag's version must be the version that the projects state.
+on:
+  push:
+    tags:
+      - 'v*'
+      - 'console-v*'
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Test, pack and publish
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Choose the packages
+        id: packages
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ($env:TAG -like 'console-v*') {
+            $version = $env:TAG.Substring('console-v'.Length)
+            $projects = @('Strom.GuiConsole/Strom.GuiConsole.csproj')
+          } else {
+            $version = $env:TAG.Substring('v'.Length)
+            $projects = @(
+              'Strom.Uuid/Strom.Uuid.csproj',
+              'Strom/Strom.csproj',
+              'Strom.Sqlite/Strom.Sqlite.csproj',
+              'Strom.Gateway/Strom.Gateway.csproj',
+              'Strom.Client/Strom.Client.csproj',
+              'Strom.Hosting/Strom.Hosting.csproj')
+          }
+          foreach ($project in $projects) {
+            $stated = "$(dotnet msbuild $project -getProperty:Version)".Trim()
+            if ($stated -ne $version) { throw "The tag $env:TAG is version $version, but $project states $stated." }
+          }
+          "projects=$($projects -join ';')" >> $env:GITHUB_OUTPUT
+
+      - name: Restore
+        run: dotnet restore Strom.slnx
+
+      - name: Build
+        run: dotnet build Strom.slnx --no-restore --configuration Release
+
+      - name: Test
+        env:
+          STROM_SLOW_DISK: 1   # the runner's disk is slower than the one that Persistence was measured on
+        run: dotnet test Strom.slnx --no-build --configuration Release --filter "TestCategory!=Benchmark"
+
+      # The packages hold exactly what was tested.
+      - name: Pack
+        shell: pwsh
+        env:
+          PROJECTS: ${{ steps.packages.outputs.projects }}
+        run: |
+          foreach ($project in $env:PROJECTS -split ';') {
+            dotnet pack $project --no-build --configuration Release --output packages
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Keep the packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: packages
+
+      # A run that is started again skips the packages that it already published.
+      - name: Publish
+        shell: pwsh
+        env:
+          FEED: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: dotnet nuget push "packages/*.nupkg" --source $env:FEED --api-key $env:TOKEN --skip-duplicate
