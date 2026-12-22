@@ -101,6 +101,29 @@ public sealed class ActionTests
     }
 
     [TestMethod]
+    public async Task A_handler_serializes_its_arguments_with_the_initial_values_of_those_that_the_caller_left_out()
+    {
+        var from = new Property<string>("X.From") { InitialFrom = n => n.Get(Core.Name) };
+        var days = new Property<int>("X.Days");
+        var shown = new Refs("X.Shown") { To = () => [Channel] };
+        var pin = new Property<Secret>("X.Pin");
+        var ask = new NodeAction("X.Ask", LiveView) { Arguments = [from, days, shown, pin] };
+        string? received = null;
+        var t = await StartAsync(s => s
+            .Load(new Module("X") { Extensions = [new Extension(Recorder) { Read = LiveView, Manage = Management, Actions = [ask] }] })
+            .Handle(ask, c =>
+            {
+                received = c.Arguments.ToJson();
+                return Task.CompletedTask;
+            }));
+        await t.Invoke("boss", "ra", ask, v => v.Set(days, 3).Put(shown, Id("a2")).Put(shown, Id("a1")).Set(pin, new Secret("1234")));
+
+        var back = Values.FromJson(received!, ask.Arguments);
+        Assert.AreEqual(("Recorder 1", 3, "a2 a1", "1234"), (back.Get(from), back.Get(days), Names(back.Get(shown)), back.Get(pin)!.Value), received);
+        Assert.HasCount(4, System.Text.Json.Nodes.JsonNode.Parse(received!)!.AsObject(), received);
+    }
+
+    [TestMethod]
     public async Task A_form_for_an_action_shows_the_initial_values_of_its_arguments_and_all_that_is_wrong_with_them()
     {
         var ran = 0;

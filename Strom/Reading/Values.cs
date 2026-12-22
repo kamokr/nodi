@@ -16,6 +16,14 @@ public sealed class Values : Holder
 
     internal Values(NodeFacts? facts = null, Func<Uuid, Node?>? find = null) => (Facts, _find) = (facts ?? NodeFacts.None, find ?? (_ => null));
 
+    /// <summary>Facts with the properties that they were given with, so that they can be serialized.</summary>
+    internal Values(NodeFacts facts, IEnumerable<Property> declared, Func<Uuid, Node?> find) : this(facts, find)
+    {
+        var held = facts.All.Select(f => f.Property).ToHashSet();
+        foreach (var property in declared.Where(p => held.Contains(p.Name)))
+            _declared.TryAdd(property.Name, property);
+    }
+
     internal NodeFacts Facts { get; private set; }
 
     // ---- as JSON: a values object, with a member for each property, by its name ----

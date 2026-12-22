@@ -9,7 +9,7 @@ public sealed class ActionContext
     {
         (_node, Engine, Caller, Cancelled) = (node, engine, caller, cancelled);
         Scope = new Scope(engine, caller, action.AsServer) { IsOfAction = true, Invoked = new ActionCall(action.Name, node), Request = request };
-        Arguments = new Values(arguments, id => Scope.Find(id));
+        Arguments = new Values(arguments, action.Arguments, id => Scope.Find(id));
         Results = new Values(find: id => Scope.Find(id));
     }
 

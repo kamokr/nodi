@@ -28,23 +28,18 @@ internal static class Asks
         .Handle(Ask, c =>
         {
             var (arguments, results) = (c.Arguments, c.Results);
-            var got = new JsonObject();
+            received.Value = arguments.ToJson();
             if (arguments.Has(From))
-                got[From.Name] = results.Set(From, arguments.Get(From)).Get(From);
+                results.Set(From, arguments.Get(From));
             if (arguments.Has(Days))
-                got[Days.Name] = results.Set(Days, arguments.Get(Days)).Get(Days);
-            got[Shown.Name] = new JsonArray([.. arguments.Get(Shown).Select(id => (JsonNode)id.ToString())]);
+                results.Set(Days, arguments.Get(Days));
             foreach (var id in arguments.Get(Shown))
                 results.Put(Shown, id);
-            got[Near.Name] = results.Set(Near, arguments.Get(Near)).Get(Near)?.ToString();
-            got[Delays.Name] = new JsonObject([.. arguments.Get(Delays).Select(e => KeyValuePair.Create(e.Key, (JsonNode?)e.Value))]);
+            results.Set(Near, arguments.Get(Near));
             foreach (var (key, value) in arguments.Get(Delays))
                 results.Put(Delays, key, value);
-            got[Pin.Name] = arguments.Get(Pin)?.Value;
-            got[Placed.Name] = new JsonObject([.. arguments.Get(Placed).Select(e => KeyValuePair.Create(e.Key.ToString(), (JsonNode?)e.Value))]);
             foreach (var (id, value) in arguments.Get(Placed))
                 results.Put(Placed, id, value);
-            received.Value = got.ToJsonString();
             return Task.CompletedTask;
         });
 }
