@@ -122,7 +122,7 @@ public sealed class ConsoleSession : ObservableObject, IAsyncDisposable
         }
         connection.Lost += OnLost;
         connection.Changed += OnChanged;
-        connection.SignInAgain += OnSignInAgain;
+        connection.Stopped += OnStopped;
         Connection = connection;
         State = SessionState.Connected;
         return true;
@@ -174,7 +174,7 @@ public sealed class ConsoleSession : ObservableObject, IAsyncDisposable
             return;
         connection.Lost -= OnLost;
         connection.Changed -= OnChanged;
-        connection.SignInAgain -= OnSignInAgain;
+        connection.Stopped -= OnStopped;
         Connection = null;
         await connection.DisposeAsync();
     }
@@ -195,13 +195,16 @@ public sealed class ConsoleSession : ObservableObject, IAsyncDisposable
         Changed?.Invoke(this, new CopyChangedEventArgs(change, newCopy));
     });
 
-    /// <summary>The server closed the connection because the token is no longer valid, and only the user has the password.</summary>
-    private void OnSignInAgain(object? sender, EventArgs e) => OnContext(async () =>
+    /// <summary>
+    /// The connection has stopped for good: because the token is no longer valid, and only the user has the password; or for a reason
+    /// that connecting again would not mend. The session is signed out, and says why.
+    /// </summary>
+    private void OnStopped(object? sender, Exception why) => OnContext(async () =>
     {
         if (sender != Connection)
             return;
         await CloseAsync();
-        (Message, RetryAt) = (Strings.SessionEnded, null);
+        (Message, RetryAt) = (why is ConnectionLost { CloseStatus: (WebSocketCloseStatus)4401 } ? Strings.SessionEnded : string.Format(Strings.ConnectionStopped, why.Message), null);
         State = SessionState.SignedOut;
     });
 

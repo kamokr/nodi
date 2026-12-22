@@ -30,6 +30,7 @@
     <Compile Include="..\Strom.Tests\Randomly.cs" Link="Kernel\Randomly.cs" />
     <Compile Include="..\Strom.Tests\TestServer.cs" Link="Kernel\TestServer.cs" />
     <Compile Include="..\Strom.Gateway.Tests\GatewayHost.cs" Link="Gateway\GatewayHost.cs" />
+    <Compile Include="..\Strom.Gateway.Tests\StandIn.cs" Link="Gateway\StandIn.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using static Strom.Tests.StandIn;
 using static Strom.Tests.TestServer;
 
 namespace Strom.Tests;
@@ -196,18 +197,10 @@ public sealed class SchemaTests
 
     // ---- what a server may do that a Gateway never does ----
 
-    private static readonly string Described = Schema.Of(Cctv.Module).ToJson();
-
-    private static string Change(long sequence, string name) => $$"""
-        {"op": "change", "sequence": {{sequence}}, "gone": [], "facts": [["{{Core.RootId}}", "Strom.Type", null, "Strom.Root"], ["{{Core.RootId}}", "Strom.Name", null, "{{name}}"]], "signals": [], "signals_lost": false}
-        """;
-
-    private static string Answer(long id, string description) => $$"""{"id": {{id}}, "description": {{description}}}""";
-
     [TestMethod]
     public async Task Change_messages_that_arrive_before_the_description_wait_for_it()
     {
-        await using var other = await StandIn.StartAsync((_, id) => [Change(5, "first"), Change(6, "second"), Answer(id, Described), Change(7, "third")]);
+        await using var other = await StandIn.StartAsync((_, id) => [Change(5, "first"), Change(6, "second"), Answer(id, CctvDescription), Change(7, "third")]);
         await using var client = await StromClient.ConnectAsync(other.Server, "a token").WaitAsync(TimeSpan.FromSeconds(10));
         await ProtocolTests.WaitAsync(() => client.Sequence == 7);
         Assert.AreEqual("third", client.Copy.Get(Core.RootId).Get(Core.Name));
@@ -221,7 +214,7 @@ public sealed class SchemaTests
         {
             (id => $$"""{"id": {{id}}, "refused": [{"why": "malformed", "name": "Strom.Malformed", "text": "There is no such operation."}]}""", "There is no such operation."),
             (id => $$"""{"id": {{id}}, "refused": [{"why": "forbidden", "name": "Strom.Forbidden", "text": "Not for you."}]}""", "Not for you."),
-            (id => $$"""{"id": {{id}}}""", ""), (id => Answer(id, "{}"), "not the description"), (id => Answer(id, Described.Replace("\"under\"", "\"above\"")), "not the description"),
+            (id => $$"""{"id": {{id}}}""", ""), (id => Answer(id, "{}"), "not the description"), (id => Answer(id, CctvDescription.Replace("\"under\"", "\"above\"")), "not the description"),
         })
         {
             await using var other = await StandIn.StartAsync((_, id) => [Change(5, "first"), answer(id)]);
@@ -241,86 +234,18 @@ public sealed class SchemaTests
     [TestMethod]
     public async Task A_connection_that_connects_again_stops_if_the_description_cannot_be_read()
     {
-        await using var other = await StandIn.StartAsync((connection, id) => [Answer(id, connection == 1 ? Described : "{}"), Change(5, "first")]);
+        await using var other = await StandIn.StartAsync((connection, id) => [Answer(id, connection == 1 ? CctvDescription : "{}"), Change(5, "first")]);
         await using var client = await StromClient.ConnectAsync(other.Server, "a token").WaitAsync(TimeSpan.FromSeconds(10));
         var signInAgain = 0;
+        var stopped = new ConcurrentQueue<Exception>();
         client.SignInAgain += (_, _) => signInAgain++;
+        client.Stopped += (_, why) => stopped.Enqueue(why);
         other.DropAll();
         await ProtocolTests.WaitAsync(() => other.Connections == 2);
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => client.FormAsync(_ => { }).WaitAsync(TimeSpan.FromSeconds(10)));
+        var failed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => client.FormAsync(_ => { }).WaitAsync(TimeSpan.FromSeconds(10)));
         await Task.Delay(200);
         Assert.AreEqual((2, 0, 0), (other.Connections, other.Open, signInAgain), "it connected once more");
+        Assert.IsTrue(stopped.ToArray() is [var why] && ReferenceEquals(why, failed), "Stopped is raised once, with the reason that every later request fails with");
         Assert.AreEqual("first", client.Copy.Get(Core.RootId).Get(Core.Name), "the old copy is retained");
-    }
-
-    /// <summary>A server that answers <c>hello</c> as a Gateway does, and <c>describe</c> as a test says.</summary>
-    private sealed class StandIn : IAsyncDisposable
-    {
-        private readonly ConcurrentDictionary<HttpContext, bool> _open = [];
-        private WebApplication _app = null!;
-        private int _connections;
-
-        public StromServer Server { get; private set; } = null!;
-        public int Connections => Volatile.Read(ref _connections);
-        public int Open => _open.Count;
-
-        /// <param name="describe">The messages that it sends when connection number n, from 1, requests the description with this id. Digits are a close code.</param>
-        public static async Task<StandIn> StartAsync(Func<int, long, string[]> describe)
-        {
-            var builder = WebApplication.CreateSlimBuilder();
-            builder.WebHost.UseKestrel(k => k.Listen(IPAddress.Loopback, 0));
-            builder.Logging.ClearProviders();
-            builder.Services.Configure<Microsoft.Extensions.Hosting.HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromMilliseconds(100));
-            var standIn = new StandIn { _app = builder.Build() };
-            standIn._app.UseWebSockets();
-            standIn._app.Run(context => standIn.ServeAsync(context, describe));
-            await standIn._app.StartAsync();
-            var address = standIn._app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
-            standIn.Server = new StromServer(new Uri(address + "/")) { ReconnectDelay = TimeSpan.FromMilliseconds(20), Compression = false };
-            return standIn;
-        }
-
-        public void DropAll()
-        {
-            foreach (var context in _open.Keys)
-                context.Abort();
-        }
-
-        private async Task ServeAsync(HttpContext context, Func<int, long, string[]> describe)
-        {
-            var connection = Interlocked.Increment(ref _connections);
-            using var socket = await context.WebSockets.AcceptWebSocketAsync();
-            _open[context] = true;
-            try
-            {
-                var buffer = new byte[64 * 1024];
-                while (await socket.ReceiveAsync(buffer, CancellationToken.None) is { MessageType: WebSocketMessageType.Text } received)
-                {
-                    using var request = JsonDocument.Parse(buffer.AsMemory(0, received.Count));
-                    var id = request.RootElement.GetProperty("id").GetInt64();
-                    foreach (var message in request.RootElement.GetProperty("op").GetString() switch
-                    {
-                        "hello" => [$$"""{"id": {{id}}, "account": "{{Id("olga")}}", "expires_in": 28800}"""],
-                        "describe" => describe(connection, id),
-                        _ => [$$"""{"id": {{id}}}"""],
-                    })
-                    {
-                        if (int.TryParse(message, out var code))
-                            await socket.CloseOutputAsync((WebSocketCloseStatus)code, null, CancellationToken.None);
-                        else
-                            await socket.SendAsync(Encoding.UTF8.GetBytes(message), WebSocketMessageType.Text, true, CancellationToken.None);
-                    }
-                }
-            }
-            catch (Exception e) when (e is WebSocketException or OperationCanceledException or IOException)
-            {
-            }
-            finally
-            {
-                _open.TryRemove(context, out _);
-            }
-        }
-
-        public async ValueTask DisposeAsync() => await _app.DisposeAsync();
     }
 }

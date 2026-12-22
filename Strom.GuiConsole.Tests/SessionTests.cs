@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using Strom.GuiConsole;
 
 namespace Strom.Tests;
@@ -108,6 +109,21 @@ public sealed class SessionTests
         await Until(() => session.State == SessionState.Connected && Volatile.Read(ref copies) > 0, "connected again");
         Assert.AreEqual("Reconnecting Connected", Joined(states));
         Assert.IsNotNull(session.Connection!.Copy.Find(TestServer.Id("ra")), "the new copy holds the account's view");
+    }
+
+    [TestMethod]
+    public async Task A_connection_that_stops_for_another_reason_signs_the_session_out_and_says_why()
+    {
+        await using var other = await StandIn.StartAsync((_, id) => [StandIn.Answer(id, StandIn.CctvDescription), StandIn.Change(5, "first")]);
+        await using var session = new ConsoleSession();
+        Assert.IsTrue(await session.SignInAsync(other.Server, "olga", TestServer.Passphrase), session.Message);
+
+        await other.CloseAllAsync((WebSocketCloseStatus)4400);
+
+        await Until(() => session.State == SessionState.SignedOut, "signed out");
+        StringAssert.StartsWith(session.Message, string.Format(Strings.ConnectionStopped, ""));
+        StringAssert.Contains(session.Message, "4400");
+        Assert.IsNull(session.Connection);
     }
 
     [TestMethod]

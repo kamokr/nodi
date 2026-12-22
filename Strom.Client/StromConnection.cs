@@ -23,6 +23,7 @@ public sealed class StromConnection : IAsyncDisposable
     private Link? _link;                  // null while reconnecting
     private TaskCompletionSource<Link> _ready = NewReady();
     private Exception? _stopped;          // why it accepts no more requests
+    private int _ended;                   // 1 once Stopped has been raised
     private ITimer? _renewal, _pings;
 
     private StromConnection(StromServer server, string token) => (_server, _token) = (server, token);
@@ -47,6 +48,13 @@ public sealed class StromConnection : IAsyncDisposable
 
     /// <summary>Raised after the server has closed the connection because the token is no longer valid (4401). The connection stops: only the application has the password.</summary>
     public event EventHandler? SignInAgain;
+
+    /// <summary>
+    /// Raised once when the connection stops for a reason other than <see cref="DisposeAsync"/>: close code 4401, after <see cref="SignInAgain"/>;
+    /// close code 4400, because the library itself sent what the Gateway refused; or a description that cannot be read when it connects again.
+    /// Every later request fails with the exception that it gives.
+    /// </summary>
+    public event EventHandler<Exception>? Stopped;
 
     /// <summary>Raised after the connection is lost, before it reconnects. For tests and status displays.</summary>
     public event EventHandler<WebSocketCloseStatus?>? Lost;
@@ -459,9 +467,7 @@ public sealed class StromConnection : IAsyncDisposable
         }
         if (!again)
         {
-            Stop(stopped ?? new ObjectDisposedException(nameof(StromConnection)));
-            if (signInAgain)
-                SignInAgain?.Invoke(this, EventArgs.Empty);
+            End(stopped ?? new ObjectDisposedException(nameof(StromConnection)), signInAgain);
             return;
         }
         Lost?.Invoke(this, status);
@@ -488,13 +494,12 @@ public sealed class StromConnection : IAsyncDisposable
             }
             catch (Refused)   // the token is no longer valid
             {
-                Stop(new ConnectionLost((WebSocketCloseStatus)4401, "The token is no longer valid: sign in again."));
-                SignInAgain?.Invoke(this, EventArgs.Empty);
+                End(new ConnectionLost((WebSocketCloseStatus)4401, "The token is no longer valid: sign in again."), signInAgain: true);
                 return;
             }
-            catch (InvalidOperationException e)
+            catch (InvalidOperationException e)   // the description cannot be read
             {
-                Stop(e);
+                End(e, signInAgain: false);
                 return;
             }
             catch (Exception) when (!_disposed.IsCancellationRequested)
@@ -521,6 +526,20 @@ public sealed class StromConnection : IAsyncDisposable
             }
             return;
         }
+    }
+
+    /// <summary>Stops, and says so once, unless the application has closed the connection meanwhile.</summary>
+    private void End(Exception why, bool signInAgain)
+    {
+        Stop(why);
+        Exception stopped;
+        lock (_lock)
+            stopped = _stopped!;
+        if (stopped is ObjectDisposedException || Interlocked.Exchange(ref _ended, 1) == 1)
+            return;
+        if (signInAgain)
+            SignInAgain?.Invoke(this, EventArgs.Empty);
+        Stopped?.Invoke(this, stopped);
     }
 
     private void Stop(Exception why)

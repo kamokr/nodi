@@ -78,22 +78,56 @@ public sealed class ClientTests
     }
 
     [TestMethod]
-    public async Task After_4401_the_library_raises_SignInAgain_and_stops()
+    public async Task After_4401_the_library_raises_SignInAgain_then_Stopped_and_stops()
     {
         var test = await TestServer.StartAsync();
         await using var host = await GatewayHost.StartAsync(test.Engine);
         await using var olga = await StromClient.ConnectAsync(host.Server(), await test.Token("olga"));
-        var (signInAgain, lost) = (new TaskCompletionSource(), 0);
-        olga.SignInAgain += (_, _) => signInAgain.TrySetResult();
+        var (events, lost, stopped) = (new ConcurrentQueue<string>(), 0, new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously));
+        olga.SignInAgain += (_, _) => events.Enqueue("SignInAgain");
+        olga.Stopped += (_, why) =>
+        {
+            events.Enqueue("Stopped");
+            stopped.TrySetResult(why);
+        };
         olga.Lost += (_, _) => Interlocked.Increment(ref lost);
 
         await test.SetPassword("boss", "olga");
-        await signInAgain.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var stopped = await Assert.ThrowsExactlyAsync<ConnectionLost>(() => olga.FormAsync(_ => { }));
-        Assert.AreEqual((WebSocketCloseStatus)4401, stopped.CloseStatus);
+        var why = await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var failed = await Assert.ThrowsExactlyAsync<ConnectionLost>(() => olga.FormAsync(_ => { }));
+        Assert.AreEqual((WebSocketCloseStatus)4401, failed.CloseStatus);
+        Assert.AreSame(why, failed, "every later request fails with the reason that Stopped gave");
         await Task.Delay(200);
         Assert.AreEqual(0, host.Gateway.Connections, "it reconnected");
-        Assert.AreEqual(0, lost);
+        Assert.AreEqual((0, "SignInAgain Stopped"), (lost, string.Join(" ", events)));
+    }
+
+    [TestMethod]
+    public async Task After_4400_the_library_raises_Stopped_and_does_not_connect_again_but_closing_a_connection_raises_nothing()
+    {
+        await using var other = await StandIn.StartAsync((_, id) => [StandIn.Answer(id, StandIn.CctvDescription), StandIn.Change(5, "first")]);
+        await using var client = await StromClient.ConnectAsync(other.Server, "a token").WaitAsync(TimeSpan.FromSeconds(10));
+        var (events, stopped) = (new ConcurrentQueue<string>(), new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously));
+        client.SignInAgain += (_, _) => events.Enqueue("SignInAgain");
+        client.Lost += (_, _) => events.Enqueue("Lost");
+        client.Stopped += (_, why) =>
+        {
+            events.Enqueue("Stopped");
+            stopped.TrySetResult(why);
+        };
+        var closed = await StromClient.ConnectAsync(other.Server, "a token").WaitAsync(TimeSpan.FromSeconds(10));
+        var closedEvents = 0;
+        closed.Stopped += (_, _) => Interlocked.Increment(ref closedEvents);
+        await closed.DisposeAsync();
+
+        await other.CloseAllAsync((WebSocketCloseStatus)4400);
+        var why = await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var failed = await Assert.ThrowsExactlyAsync<ConnectionLost>(() => client.FormAsync(_ => { }));
+        Assert.AreEqual((WebSocketCloseStatus)4400, failed.CloseStatus);
+        Assert.AreSame(why, failed, "every later request fails with the reason that Stopped gave");
+        await Task.Delay(200);
+        Assert.AreEqual((2, "Stopped"), (other.Connections, string.Join(" ", events)), "it connected again");
+        Assert.AreEqual(0, closedEvents, "the application closed that connection itself");
     }
 
     [TestMethod]
