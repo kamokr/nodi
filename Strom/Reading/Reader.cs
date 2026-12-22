@@ -23,6 +23,9 @@ public abstract class Reader
     /// <summary>What the reading account may do. Null: the server reads, and it may do everything.</summary>
     internal virtual Access? Access => null;
 
+    /// <summary>Whether a node shows what the reading account may do on it (V5): not where the server reads, for which no such facts exist.</summary>
+    internal virtual bool ShowsMay => Access is not null;
+
     /// <summary>Called with every cell that is read.</summary>
     internal virtual void Note(Cell cell) { }
 

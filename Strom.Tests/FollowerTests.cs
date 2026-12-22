@@ -140,8 +140,15 @@ public sealed class FollowerTests
                 // as the core says, without the follower's walk: every node there is, as the view finds it
                 var view = t.Engine.Read(account);
                 var expected = world.Nodes.Select(n => view.Find(n.Key)).OfType<Node>().SelectMany(n => n.Facts()).Select(Randomly.Text).ToList();
-                var sent = t.Engine.Follow(account).Next()!.Facts.Select(Randomly.Text).ToList();
+                var change = t.Engine.Follow(account).Next()!;
+                var sent = change.Facts.Select(Randomly.Text).ToList();
                 CollectionAssert.AreEquivalent(expected, sent, $"seed {seed}, {Randomly.Who(account)}");
+
+                // a copy that applies it gives back the same facts, Strom.May included
+                var copy = t.NewCopy();
+                copy.Apply(change);
+                var held = copy.Read();
+                CollectionAssert.AreEquivalent(sent, held.World.Nodes.Select(n => held.Get(n.Key)).SelectMany(n => n.Facts()).Select(Randomly.Text).ToList(), $"seed {seed}, {Randomly.Who(account)}: the copy");
                 compared++;
             }
         }

@@ -135,7 +135,7 @@ public sealed class NodeDetailsTests
         Assert.IsNotEmpty(may);
         CollectionAssert.AreEquivalent(node.May.Select(p => p.Name).ToList(), may.Select(f => f.Key).ToList());
         Assert.IsTrue(may.All(f => f.Node == node.Id && f.Json == "true"));
-        Assert.HasCount(node.Facts().Count() + may.Count, facts, "and every fact of the node, once");
+        CollectionAssert.AreEqual(node.Facts().ToList(), facts.ToList(), "every fact of the node, once, as a change message carries them");
     }
 
     [TestMethod]

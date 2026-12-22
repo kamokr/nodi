@@ -21,7 +21,7 @@ internal sealed record NodeDetails(Uuid Id, string Label, string TypeName, strin
         if (copy.Find(id) is not { } node)
             return null;
         var type = Description.Of(copy.Schema).FindType(node.Type.Name);
-        var facts = FactsOf(node);
+        var facts = node.Facts();   // as change messages carry them, Strom.May included
         var byProperty = facts.ToLookup(f => f.Property);
         var rows = type?.Properties.Select(p => RowOf(copy, node, p, [.. byProperty[p.Name]])).ToList() ?? [];
         return new NodeDetails(id, NodeTree.LabelOf(node), node.Type.Name, type?.DisplayName ?? node.Type.DisplayName, rows, facts);
@@ -55,20 +55,6 @@ internal sealed record NodeDetails(Uuid Id, string Label, string TypeName, strin
                 var value = facts.FirstOrDefault(f => f.Key is null)?.Json;
                 return new PropertyRow(property, true, value is null ? "" : ValueText.Of(value, property.ValueType), []);
         }
-    }
-
-    /// <summary>
-    /// What the copy holds of the node, as change messages carry it. <c>Node.Facts()</c> leaves out <c>Strom.May</c> where the reader
-    /// is a client's copy, which holds it nonetheless, so it is added here, after the parent as a follower sends it.
-    /// </summary>
-    private static List<Fact> FactsOf(Node node)
-    {
-        List<Fact> facts = [.. node.Facts()];
-        if (facts.Any(f => f.Property == Offers.May))
-            return facts;
-        var at = facts.FindLastIndex(f => f.Property is "Strom.Type" or "Strom.Parent") + 1;
-        facts.InsertRange(at, node.May.Select(p => new Fact(node.Id, Offers.May, p.Name, "true")));
-        return facts;
     }
 
     private static Uuid IdOf(string json) => Uuid.Parse(JsonSerializer.Deserialize<string>(json)!);

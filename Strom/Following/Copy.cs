@@ -31,6 +31,7 @@ public sealed class Copy(Schema schema)
         internal override Existence Existence { get; } = new(schema, world);
         internal override bool Contains(Uuid id) => MembersOf(id) is not null;
         internal override Held? Shown(Property declared, Key key, Held? held) => held;
+        internal override bool ShowsMay => true;   // the Strom.May facts that it was sent, of which a copy of what the server sees has none
         internal override IReadOnlyCollection<Permission> MayOn(Node node) => [.. World.Find(node.Id)!.Elements(EveryNode.May).Keys.Select(p => Schema.FindPermission(p.Text!)).OfType<Permission>()];
     }
 }

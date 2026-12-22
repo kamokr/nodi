@@ -38,7 +38,7 @@ public sealed class Node : Holder, IEquatable<Node>
         yield return new(Cell.Fact(Id, EveryNode.Type), facts[EveryNode.Type]);
         if (facts[EveryNode.Parent] is { } parent)
             yield return new(Cell.Fact(Id, EveryNode.Parent), parent);
-        foreach (var permission in withMay && _reader.Access is not null ? May : [])
+        foreach (var permission in withMay && _reader.ShowsMay ? May : [])
             yield return new(Cell.Fact(Id, EveryNode.May, permission.Name), Held.True);
         foreach (var property in Members.Properties)
         {
