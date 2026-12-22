@@ -1,4 +1,4 @@
-session Strom = HOL +
+session Nodi = HOL +
   options [document = false]
   theories
-    Strom_Access
+    Nodi_Access

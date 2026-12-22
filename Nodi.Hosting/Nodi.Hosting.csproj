@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Running a server (doc/nodi_running.md): setting it up, starting and stopping it, its services and its backups. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Nodi</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Runs a Nodi server in an ASP.NET Core application: setting it up, starting and stopping it, action handlers and services with dependency injection, and backups.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- For the exit code that a Windows service reports (H7). -->
+  <ItemGroup>
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Nodi\Nodi.csproj" />
+    <ProjectReference Include="..\Nodi.Gateway\Nodi.Gateway.csproj" />
+    <ProjectReference Include="..\Nodi.Sqlite\Nodi.Sqlite.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nodi.Hosting.Tests" />
+  </ItemGroup>
+
+</Project>

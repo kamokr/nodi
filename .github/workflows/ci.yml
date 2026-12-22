@@ -30,15 +30,15 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Restore
-        run: dotnet restore Strom.slnx
+        run: dotnet restore Nodi.slnx
 
       - name: Build
-        run: dotnet build Strom.slnx --no-restore
+        run: dotnet build Nodi.slnx --no-restore
 
       - name: Test
         env:
-          STROM_SLOW_DISK: 1   # the runner's disk is slower than the one that Persistence was measured on
-        run: dotnet test Strom.slnx --no-build --filter "TestCategory!=Benchmark" --logger trx --results-directory TestResults
+          NODI_SLOW_DISK: 1    # the runner's disk is slower than the one that Persistence was measured on
+        run: dotnet test Nodi.slnx --no-build --filter "TestCategory!=Benchmark" --logger trx --results-directory TestResults
 
       - name: Upload the test results
         if: ${{ !cancelled() }}

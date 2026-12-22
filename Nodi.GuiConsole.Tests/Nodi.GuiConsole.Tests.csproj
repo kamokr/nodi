@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The console's model, against a server and a Gateway in the same process. No test opens a window. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- CsWinRT1032: trimming with WinRT, which a test project does not do, finds the collection expressions of the kernel's test files. -->
+    <NoWarn>$(NoWarn);CsWinRT1032</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" Version="4.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Nodi.GuiConsole\Nodi.GuiConsole.csproj" />
+    <ProjectReference Include="..\Nodi.Gateway\Nodi.Gateway.csproj" />
+  </ItemGroup>
+
+  <!-- The sample module, its tree and random writes, as the kernel's tests have them, and the Gateway's host for tests. -->
+  <ItemGroup>
+    <Compile Include="..\Nodi.Tests\Cctv.cs" Link="Kernel\Cctv.cs" />
+    <Compile Include="..\Nodi.Tests\MemoryStore.cs" Link="Kernel\MemoryStore.cs" />
+    <Compile Include="..\Nodi.Tests\Randomly.cs" Link="Kernel\Randomly.cs" />
+    <Compile Include="..\Nodi.Tests\TestServer.cs" Link="Kernel\TestServer.cs" />
+    <Compile Include="..\Nodi.Gateway.Tests\GatewayHost.cs" Link="Gateway\GatewayHost.cs" />
+    <Compile Include="..\Nodi.Gateway.Tests\StandIn.cs" Link="Gateway\StandIn.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+  </ItemGroup>
+
+</Project>

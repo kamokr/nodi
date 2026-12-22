@@ -5,8 +5,8 @@
     <Version>0.1.0</Version>
     <Authors>Kamil Okrasa</Authors>
     <Copyright>Copyright © 2026 Kamil Okrasa</Copyright>
-    <PackageProjectUrl>https://github.com/kamokr/strom</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/kamokr/strom</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/kamokr/nodi</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/kamokr/nodi</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageTags>tree;nodes;access-control;rbac;websocket;sqlite;audit</PackageTags>

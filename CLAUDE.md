@@ -1,6 +1,6 @@
-# Strom
+# Nodi
 
-Strom is a .NET framework for systems modelled as a tree of typed nodes. The documents in `doc/` are its specification: `doc/strom_core_reference.md` holds the core laws, and the other documents build on it. `doc/docs_roadmap.md` tracks what is still to be decided.
+Nodi is a .NET framework for systems modelled as a tree of typed nodes. The documents in `doc/` are its specification: `doc/nodi_core_reference.md` holds the core laws, and the other documents build on it. `doc/docs_roadmap.md` tracks what is still to be decided.
 
 ## Working on the specification
 
@@ -11,7 +11,7 @@ Strom is a .NET framework for systems modelled as a tree of typed nodes. The doc
 
 ## Writing and editing documents
 
-All writing in `doc/` follows [doc/strom_style_guide.md](doc/strom_style_guide.md). Read it before writing or editing a document.
+All writing in `doc/` follows [doc/nodi_style_guide.md](doc/nodi_style_guide.md). Read it before writing or editing a document.
 
 An editorial pass works through a document in order, one unit at a time: a paragraph, a law, a list item, a table cell, a heading or a code comment. Do not skip units, and do not rewrite several at once.
 

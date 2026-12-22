@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Run on its own, the assembly is the server that the tests stop in another process (Program.cs). -->
+    <GenerateProgramFile>false</GenerateProgramFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" Version="4.0.2" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Nodi.Hosting\Nodi.Hosting.csproj" />
+    <ProjectReference Include="..\Nodi.Client\Nodi.Client.csproj" />
+  </ItemGroup>
+
+  <!-- The clock that a test advances, as the kernel's tests have it, and the folder and the old files of the store's tests. -->
+  <ItemGroup>
+    <Compile Include="..\Nodi.Tests\Cctv.cs" Link="Kernel\Cctv.cs" />
+    <Compile Include="..\Nodi.Tests\MemoryStore.cs" Link="Kernel\MemoryStore.cs" />
+    <Compile Include="..\Nodi.Tests\TestServer.cs" Link="Kernel\TestServer.cs" />
+    <Compile Include="..\Nodi.Sqlite.Tests\Folder.cs" Link="Store\Folder.cs" />
+    <Compile Include="..\Nodi.Sqlite.Tests\OldFile.cs" Link="Store\OldFile.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+  </ItemGroup>
+
+</Project>

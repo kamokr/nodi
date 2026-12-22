@@ -1,0 +1,32 @@
+<Solution>
+  <Folder Name="/doc/">
+    <File Path="doc/nodi_audit.md" />
+    <File Path="doc/nodi_core_reference.md" />
+    <File Path="doc/nodi_gateway.md" />
+    <File Path="doc/nodi_persistence.md" />
+    <File Path="doc/nodi_running.md" />
+    <File Path="doc/nodi_sign_in.md" />
+    <File Path="doc/nodi_type_descriptions.md" />
+    <File Path="doc/nodi_values_and_names.md" />
+  </Folder>
+  <Folder Name="/examples/">
+    <Project Path="examples/Cctv.Client/Cctv.Client.csproj" />
+    <Project Path="examples/Cctv.Module/Cctv.Module.csproj" />
+    <Project Path="examples/Cctv.Server/Cctv.Server.csproj" />
+  </Folder>
+  <Project Path="Nodi/Nodi.csproj" />
+  <Project Path="Nodi.Client/Nodi.Client.csproj" />
+  <Project Path="Nodi.Gateway/Nodi.Gateway.csproj" />
+  <Project Path="Nodi.Gateway.Tests/Nodi.Gateway.Tests.csproj" />
+  <Project Path="Nodi.GuiConsole/Nodi.GuiConsole.csproj" />
+  <Project Path="Nodi.GuiConsole.App/Nodi.GuiConsole.App.csproj">
+    <Platform Project="x64" />
+  </Project>
+  <Project Path="Nodi.GuiConsole.Tests/Nodi.GuiConsole.Tests.csproj" />
+  <Project Path="Nodi.Hosting/Nodi.Hosting.csproj" />
+  <Project Path="Nodi.Hosting.Tests/Nodi.Hosting.Tests.csproj" />
+  <Project Path="Nodi.Sqlite/Nodi.Sqlite.csproj" />
+  <Project Path="Nodi.Sqlite.Tests/Nodi.Sqlite.Tests.csproj" />
+  <Project Path="Nodi.Tests/Nodi.Tests.csproj" />
+  <Project Path="Nodi.Uuid/Nodi.Uuid.csproj" />
+</Solution>

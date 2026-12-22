@@ -1,14 +1,14 @@
 using Examples;
-using Strom;
+using Nodi;
 
 // With the example server running:  dotnet run -- https://localhost:5001 admin
-var server = new StromServer(new Uri(args.ElementAtOrDefault(0) ?? "https://localhost:5001"));
+var server = new NodiServer(new Uri(args.ElementAtOrDefault(0) ?? "https://localhost:5001"));
 var login = args.ElementAtOrDefault(1) ?? "admin";
 Console.Write($"Password of {login}: ");
 var password = Console.ReadLine() ?? "";
 
-var signedIn = await StromClient.SignInAsync(server, login, password);
-await using var connection = await StromClient.ConnectAsync(server, signedIn.Token);   // completes once the copy holds the account's whole view
+var signedIn = await NodiClient.SignInAsync(server, login, password);
+await using var connection = await NodiClient.ConnectAsync(server, signedIn.Token);    // completes once the copy holds the account's whole view
 Reader copy() => connection.Copy;
 
 // The copy applies each change message, and then raises Changed.

@@ -1,8 +1,8 @@
 name: Publish
 
 # A tag publishes packages to GitHub Packages, after the tests pass:
-#   v0.1.0          Strom's six packages, at the version in Directory.Build.props
-#   console-v0.1.0  Strom.GuiConsole, at the version in its project file
+#   v0.1.0          Nodi's six packages, at the version in Directory.Build.props
+#   console-v0.1.0  Nodi.GuiConsole, at the version in its project file
 # The tag's version must be the version that the projects state.
 on:
   push:
@@ -41,16 +41,16 @@ jobs:
         run: |
           if ($env:TAG -like 'console-v*') {
             $version = $env:TAG.Substring('console-v'.Length)
-            $projects = @('Strom.GuiConsole/Strom.GuiConsole.csproj')
+            $projects = @('Nodi.GuiConsole/Nodi.GuiConsole.csproj')
           } else {
             $version = $env:TAG.Substring('v'.Length)
             $projects = @(
-              'Strom.Uuid/Strom.Uuid.csproj',
-              'Strom/Strom.csproj',
-              'Strom.Sqlite/Strom.Sqlite.csproj',
-              'Strom.Gateway/Strom.Gateway.csproj',
-              'Strom.Client/Strom.Client.csproj',
-              'Strom.Hosting/Strom.Hosting.csproj')
+              'Nodi.Uuid/Nodi.Uuid.csproj',
+              'Nodi/Nodi.csproj',
+              'Nodi.Sqlite/Nodi.Sqlite.csproj',
+              'Nodi.Gateway/Nodi.Gateway.csproj',
+              'Nodi.Client/Nodi.Client.csproj',
+              'Nodi.Hosting/Nodi.Hosting.csproj')
           }
           foreach ($project in $projects) {
             $stated = "$(dotnet msbuild $project -getProperty:Version)".Trim()
@@ -59,15 +59,15 @@ jobs:
           "projects=$($projects -join ';')" >> $env:GITHUB_OUTPUT
 
       - name: Restore
-        run: dotnet restore Strom.slnx
+        run: dotnet restore Nodi.slnx
 
       - name: Build
-        run: dotnet build Strom.slnx --no-restore --configuration Release
+        run: dotnet build Nodi.slnx --no-restore --configuration Release
 
       - name: Test
         env:
-          STROM_SLOW_DISK: 1   # the runner's disk is slower than the one that Persistence was measured on
-        run: dotnet test Strom.slnx --no-build --configuration Release --filter "TestCategory!=Benchmark"
+          NODI_SLOW_DISK: 1    # the runner's disk is slower than the one that Persistence was measured on
+        run: dotnet test Nodi.slnx --no-build --configuration Release --filter "TestCategory!=Benchmark"
 
       # The packages hold exactly what was tested.
       - name: Pack

@@ -1,4 +1,4 @@
-using Strom;
+using Nodi;
 
 namespace Examples;
 
@@ -6,7 +6,7 @@ namespace Examples;
 public enum RecorderState { Unknown, Online, Offline }
 
 /// <summary>
-/// A module for video recorders and their channels, after the example in doc/strom_core_reference.md.
+/// A module for video recorders and their channels, after the example in doc/nodi_core_reference.md.
 /// The server loads it, and clients use the same declarations to read their copies and to write.
 /// </summary>
 public static class Cctv

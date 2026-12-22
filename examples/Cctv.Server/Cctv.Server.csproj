@@ -8,9 +8,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-  <!-- Outside this repository: <PackageReference Include="Strom.Hosting" Version="0.1.0" /> -->
+  <!-- Outside this repository: <PackageReference Include="Nodi.Hosting" Version="0.1.0" /> -->
   <ItemGroup>
-    <ProjectReference Include="..\..\Strom.Hosting\Strom.Hosting.csproj" />
+    <ProjectReference Include="..\..\Nodi.Hosting\Nodi.Hosting.csproj" />
     <ProjectReference Include="..\Cctv.Module\Cctv.Module.csproj" />
   </ItemGroup>
 

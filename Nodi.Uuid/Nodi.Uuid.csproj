@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Depends on nothing but .NET, so that a process that only passes ids does not reference the rest of Nodi. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Nodi</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Nodi's 128-bit ids, written as 22 characters of base 58. Depends on nothing but .NET, so a process that only passes ids needs nothing else of Nodi.</Description>
+  </PropertyGroup>
+
+</Project>

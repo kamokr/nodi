@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Nodi.GuiConsole.SignInView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Nodi.GuiConsole">
+
+    <!-- Signing in to a server: its address, a login and a password. -->
+    <Grid>
+        <StackPanel Width="360" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock Text="{x:Bind local:Strings.SignIn}" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+            <InfoBar x:Name="ProblemBar" Severity="Error" IsClosable="False" IsOpen="False"/>
+            <TextBox x:Name="ServerBox" Header="{x:Bind local:Strings.Server}" PlaceholderText="{x:Bind local:Strings.ServerPlaceholder}"
+                     InputScope="Url" IsSpellCheckEnabled="False" KeyDown="OnKeyDown"/>
+            <TextBox x:Name="LoginBox" Header="{x:Bind local:Strings.Login}" IsSpellCheckEnabled="False" KeyDown="OnKeyDown"/>
+            <PasswordBox x:Name="PasswordBox" Header="{x:Bind local:Strings.Password}" KeyDown="OnKeyDown"/>
+            <Button x:Name="SignInButton" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="OnSignIn">
+                <Grid>
+                    <TextBlock x:Name="SignInText" Text="{x:Bind local:Strings.SignIn}"/>
+                    <ProgressRing x:Name="Busy" IsActive="False" Width="16" Height="16"/>
+                </Grid>
+            </Button>
+        </StackPanel>
+    </Grid>
+</UserControl>

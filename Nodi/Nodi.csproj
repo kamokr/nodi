@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>The kernel of Nodi: a tree of typed nodes held in memory, with modules, roles and accounts, views, rules, scopes, actions and followers.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Nodi.Uuid\Nodi.Uuid.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nodi.Tests" />
+    <InternalsVisibleTo Include="Nodi.Sqlite.Tests" />
+    <InternalsVisibleTo Include="Nodi.Gateway.Tests" />
+    <InternalsVisibleTo Include="Nodi.Hosting.Tests" />
+    <InternalsVisibleTo Include="Nodi.GuiConsole.Tests" />
+  </ItemGroup>
+
+</Project>
