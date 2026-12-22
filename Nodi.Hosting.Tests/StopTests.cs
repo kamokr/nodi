@@ -193,9 +193,8 @@ public sealed class StopTests
         using var taken = new TcpListener(IPAddress.Loopback, 0);
         taken.Start();
         await using var app = installation.Build(s => s.AddWork().Run<Stubborn>(), stopIn: TimeSpan.FromSeconds(1), url: $"http://127.0.0.1:{((IPEndPoint)taken.LocalEndpoint).Port}");
-        var starting = Stopwatch.StartNew();
         await Assert.ThrowsExactlyAsync<IOException>(() => app.RunAsync());
-        Assert.IsLessThan(TimeSpan.FromSeconds(1) + Machine.More(TimeSpan.FromSeconds(2.5)), starting.Elapsed);
+        Assert.DoesNotContain("stubborn commits", installation.Events, "the server waited for the service that ignores its cancellation");
         await UntilAsync(() => installation.Events.Contains("stubborn refused"), "it tries to commit");
     }
 
@@ -207,10 +206,9 @@ public sealed class StopTests
         await using var client = await ConnectAsync(app);
         var working = client.InvokeAsync(Core.RootId, Work.Do, v => v.Set(Work.Milliseconds, Machine.More(4000)).Set(Work.Stubborn, true));
         await UntilAsync(() => installation.Events.Contains("handler runs"), "the handler");
-        var stopping = Stopwatch.StartNew();
         await app.StopAsync();
         await app.DisposeAsync();   // as RunAsync does
-        Assert.IsLessThan(TimeSpan.FromSeconds(2) + Machine.More(TimeSpan.FromSeconds(1.5)), stopping.Elapsed);
+        Assert.IsFalse(installation.Events.Contains("handler disposed") || installation.Events.Contains("stubborn commits"), "the server waited for the handler or the service that ignores its cancellation");
         Assert.IsTrue(installation.Log.Any(l => l.Level == LogLevel.Warning && l.Text.Contains("The services did not end within the time limit", StringComparison.Ordinal)));
         await using (var store = await SqliteStore.OpenAsync(installation.Database, KeyFile.Read(installation.KeyFile)))   // the file is released
         {
