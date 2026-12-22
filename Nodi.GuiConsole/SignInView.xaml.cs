@@ -6,12 +6,15 @@ using Microsoft.UI.Xaml.Input;
 
 namespace Nodi.GuiConsole;
 
-/// <summary>Signs a session in: the address of the server, a login and a password. It shows the session's address and login when it has them.</summary>
+/// <summary>Signs a session in: the server's host name or IP address and its port, a login and a password. It shows the host and port of the session's address, and its login, when it has them.</summary>
 public sealed partial class SignInView : UserControl
 {
     /// <summary>The session that it signs in.</summary>
     public static readonly DependencyProperty SessionProperty = DependencyProperty.Register(nameof(Session), typeof(ConsoleSession), typeof(SignInView),
         new PropertyMetadata(null, (view, e) => ((SignInView)view).OnSessionChanged((ConsoleSession?)e.OldValue, (ConsoleSession?)e.NewValue)));
+
+    /// <summary>The port that the view shows until the session has an address: that of the example server.</summary>
+    private const string DefaultPort = "5001";
 
     private readonly DispatcherQueueTimer _countdown;
     private string? _problem;   // what the view itself found wrong with what was typed
@@ -20,6 +23,7 @@ public sealed partial class SignInView : UserControl
     public SignInView()
     {
         InitializeComponent();
+        PortBox.Text = DefaultPort;
         _countdown = DispatcherQueue.CreateTimer();
         _countdown.Interval = TimeSpan.FromSeconds(1);
         _countdown.Tick += (_, _) => ShowProblem();
@@ -67,7 +71,7 @@ public sealed partial class SignInView : UserControl
     private void ShowAddressAndLogin()
     {
         if (Session?.Address is { } address)
-            ServerBox.Text = address.ToString();
+            (HostBox.Text, PortBox.Text) = ConsoleSession.FieldsOf(address);
         if (Session?.Login is { } login)
             LoginBox.Text = login;
     }
@@ -75,7 +79,7 @@ public sealed partial class SignInView : UserControl
     private void ShowState()
     {
         var busy = Session?.State == SessionState.SigningIn;
-        ServerBox.IsEnabled = LoginBox.IsEnabled = PasswordBox.IsEnabled = !busy;
+        HostBox.IsEnabled = PortBox.IsEnabled = LoginBox.IsEnabled = PasswordBox.IsEnabled = !busy;
         Busy.IsActive = busy;
         SignInText.Opacity = busy ? 0 : 1;
         ShowProblem();
@@ -100,7 +104,7 @@ public sealed partial class SignInView : UserControl
 
     private void FocusFirstEmpty()
     {
-        var empty = ServerBox.Text.Length == 0 ? ServerBox : LoginBox.Text.Length == 0 ? LoginBox : (Control)PasswordBox;
+        var empty = HostBox.Text.Length == 0 ? HostBox : PortBox.Text.Length == 0 ? PortBox : LoginBox.Text.Length == 0 ? LoginBox : (Control)PasswordBox;
         empty.Focus(FocusState.Programmatic);
     }
 
@@ -109,7 +113,9 @@ public sealed partial class SignInView : UserControl
         if (e.Key != Windows.System.VirtualKey.Enter)
             return;
         e.Handled = true;
-        if (ReferenceEquals(sender, ServerBox))
+        if (ReferenceEquals(sender, HostBox))
+            PortBox.Focus(FocusState.Keyboard);
+        else if (ReferenceEquals(sender, PortBox))
             LoginBox.Focus(FocusState.Keyboard);
         else if (ReferenceEquals(sender, LoginBox))
             PasswordBox.Focus(FocusState.Keyboard);
@@ -123,12 +129,15 @@ public sealed partial class SignInView : UserControl
     {
         if (Session is not { State: SessionState.SignedOut } session || !SignInButton.IsEnabled)
             return;
-        var address = ConsoleSession.AddressOf(ServerBox.Text);
-        _problem = address is null ? Strings.EnterAddress : LoginBox.Text.Length == 0 ? Strings.EnterLogin : null;
-        if (_problem is not null)
+        var address = ConsoleSession.AddressOf(HostBox.Text, PortBox.Text);
+        (_problem, var wrong) = ConsoleSession.HostOf(HostBox.Text) is null ? (Strings.EnterHost, HostBox)
+            : ConsoleSession.PortOf(PortBox.Text) is null ? (Strings.EnterPort, PortBox)
+            : LoginBox.Text.Length == 0 ? (Strings.EnterLogin, LoginBox)
+            : ((string?)null, (Control?)null);
+        if (wrong is not null)
         {
             ShowProblem();
-            (address is null ? ServerBox : LoginBox).Focus(FocusState.Programmatic);
+            wrong.Focus(FocusState.Programmatic);
             return;
         }
         var password = PasswordBox.Password;

@@ -19,7 +19,10 @@
     <value>Server</value>
   </data>
   <data name="ServerPlaceholder" xml:space="preserve">
-    <value>https://nodi.example.com/</value>
+    <value>nodi.example.com or 192.168.1.10</value>
+  </data>
+  <data name="Port" xml:space="preserve">
+    <value>Port</value>
   </data>
   <data name="Login" xml:space="preserve">
     <value>Login</value>
@@ -27,8 +30,11 @@
   <data name="Password" xml:space="preserve">
     <value>Password</value>
   </data>
-  <data name="EnterAddress" xml:space="preserve">
-    <value>Enter the address of a server, such as https://nodi.example.com/.</value>
+  <data name="EnterHost" xml:space="preserve">
+    <value>Enter the host name or IP address of a server, such as nodi.example.com or 192.168.1.10.</value>
+  </data>
+  <data name="EnterPort" xml:space="preserve">
+    <value>Enter the port of the server, a number from 1 to 65535.</value>
   </data>
   <data name="EnterLogin" xml:space="preserve">
     <value>Enter your login.</value>

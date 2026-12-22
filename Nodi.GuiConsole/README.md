@@ -3,7 +3,7 @@
 A generic console for any [Nodi](https://github.com/kamokr/nodi) server, as WinUI 3 views that an application embeds. It needs no declarations of the server's modules: it takes them from the server's description, so it shows the nodes of every module, including modules that are written after it.
 
 - `ConsoleSession` signs an account in, and keeps its connection and its copy of the account's view.
-- `SignInView` asks for the address of the server, a login and a password.
+- `SignInView` asks for the server's host name or IP address and its port, a login and a password, and connects to `https://host:port/`.
 - `ConsoleView` shows the tree of nodes that the account sees, and lets the user edit their properties, invoke their actions, and create and delete nodes, as far as the account may. With `Filter`, the application can have the tree show only the ambits and either the roles or the accounts. With `MayInvoke` and `Invoke`, the application can offer an action in its own menus, such as changing the account's password.
 
 It targets .NET 10 and the Windows App SDK 1.8, and is released on its own, with a version of its own.

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.WebSockets;
 using System.Security.Authentication;
 using System.Text.Json;
@@ -139,22 +140,31 @@ public sealed class ConsoleSession : ObservableObject, IAsyncDisposable
     /// <summary>Signs out.</summary>
     public async ValueTask DisposeAsync() => await SignOutAsync();
 
-    /// <summary>The address that a user typed, as a server's address: with <c>https://</c> if it names no scheme, and ending with a slash, below which the Gateway's endpoints are.</summary>
-    /// <returns>Null: it is no HTTP or HTTPS address.</returns>
-    public static Uri? AddressOf(string? typed)
+    /// <summary>The address of a server from the host and the port that a user typed: <c>https://</c>, the host and the port, and a slash, below which the Gateway's endpoints are. The Gateway serves clients only over HTTPS (G1).</summary>
+    /// <param name="host">A host name or an IP address. An IPv6 address can be typed with or without brackets.</param>
+    /// <param name="port">A number from 1 to 65535.</param>
+    /// <returns>Null: the host is no host name or IP address, or the port is no such number.</returns>
+    public static Uri? AddressOf(string? host, string? port)
+        => HostOf(host) is { } name && PortOf(port) is { } number ? new UriBuilder(Uri.UriSchemeHttps, name, number, "/").Uri : null;
+
+    /// <summary>The host name or IP address that a user typed, without spaces around it and without the brackets of an IPv6 address.</summary>
+    /// <returns>Null: it is neither.</returns>
+    internal static string? HostOf(string? typed)
     {
-        var text = typed?.Trim();
-        if (string.IsNullOrEmpty(text))
-            return null;
-        if (!text.Contains("://", StringComparison.Ordinal))
-            text = "https://" + text;
-        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) || string.IsNullOrEmpty(uri.Host))
-            return null;
-        var builder = new UriBuilder(uri) { Query = "", Fragment = "" };
-        if (!builder.Path.EndsWith('/'))
-            builder.Path += "/";
-        return builder.Uri;
+        var host = typed?.Trim() ?? "";
+        if (host.Length > 2 && host[0] == '[' && host[^1] == ']')
+            host = host[1..^1];
+        return Uri.CheckHostName(host) is UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6 ? host : null;
     }
+
+    /// <summary>The port that a user typed: digits only, from 1 to 65535.</summary>
+    /// <returns>Null: it is no such number.</returns>
+    internal static int? PortOf(string? typed)
+        => int.TryParse(typed?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is >= 1 and <= 65535 ? port : null;
+
+    /// <summary>The host and the port of a server's address, as the sign-in view shows them.</summary>
+    internal static (string Host, string Port) FieldsOf(Uri address)
+        => (address.HostNameType == UriHostNameType.IPv6 ? address.Host.Trim('[', ']') : address.Host, address.Port.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>What to tell the user about a failed attempt.</summary>
     private static string MessageOf(Exception e) => e switch

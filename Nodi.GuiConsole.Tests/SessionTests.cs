@@ -174,18 +174,41 @@ public sealed class SessionTests
     }
 
     [TestMethod]
-    [DataRow("nodi.example.com", "https://nodi.example.com/")]
-    [DataRow("nodi.example.com:5001", "https://nodi.example.com:5001/")]
-    [DataRow("http://localhost:5001", "http://localhost:5001/")]
-    [DataRow("https://nodi.example.com/console", "https://nodi.example.com/console/")]
-    [DataRow("  https://nodi.example.com/console/?a=1#b  ", "https://nodi.example.com/console/")]
-    [DataRow("", null)]
-    [DataRow("   ", null)]
-    [DataRow(null, null)]
-    [DataRow("ftp://nodi.example.com/", null)]
-    [DataRow("https://", null)]
-    public void A_typed_address_becomes_the_address_of_a_server(string? typed, string? address)
-        => Assert.AreEqual(address, ConsoleSession.AddressOf(typed)?.ToString());
+    [DataRow("nodi.example.com", "443", "https://nodi.example.com/")]
+    [DataRow("nodi.example.com", "5001", "https://nodi.example.com:5001/")]
+    [DataRow("  localhost ", " 1 ", "https://localhost:1/")]
+    [DataRow("192.168.1.10", "65535", "https://192.168.1.10:65535/")]
+    [DataRow("::1", "5001", "https://[::1]:5001/")]
+    [DataRow("[fe80::1]", "8443", "https://[fe80::1]:8443/")]
+    [DataRow("", "443", null)]
+    [DataRow("   ", "443", null)]
+    [DataRow(null, "443", null)]
+    [DataRow("[]", "443", null)]
+    [DataRow("https://nodi.example.com", "443", null)]
+    [DataRow("nodi.example.com:5001", "443", null)]
+    [DataRow("nodi.example.com/console", "443", null)]
+    [DataRow("nodi example.com", "443", null)]
+    [DataRow("nodi.example.com", "", null)]
+    [DataRow("nodi.example.com", null, null)]
+    [DataRow("nodi.example.com", "0", null)]
+    [DataRow("nodi.example.com", "65536", null)]
+    [DataRow("nodi.example.com", "-1", null)]
+    [DataRow("nodi.example.com", "+443", null)]
+    [DataRow("nodi.example.com", "4 43", null)]
+    [DataRow("nodi.example.com", "https", null)]
+    public void A_typed_host_and_port_become_the_address_of_a_server(string? host, string? port, string? address)
+        => Assert.AreEqual(address, ConsoleSession.AddressOf(host, port)?.ToString());
+
+    [TestMethod]
+    [DataRow("https://nodi.example.com/", "nodi.example.com", "443")]
+    [DataRow("https://nodi.example.com:5001/", "nodi.example.com", "5001")]
+    [DataRow("https://192.168.1.10:8443/", "192.168.1.10", "8443")]
+    [DataRow("https://[::1]:5001/", "::1", "5001")]
+    public void The_sign_in_view_shows_an_address_as_the_host_and_port_that_make_it(string address, string host, string port)
+    {
+        Assert.AreEqual((host, port), ConsoleSession.FieldsOf(new Uri(address)));
+        Assert.AreEqual(address, ConsoleSession.AddressOf(host, port)?.ToString());
+    }
 
     /// <summary>The states that a session goes through from now on.</summary>
     private static List<SessionState> StatesOf(ConsoleSession session)

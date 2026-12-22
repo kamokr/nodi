@@ -107,7 +107,7 @@ cd examples/Cctv.Client       # in another terminal
 dotnet run -- https://localhost:5001 admin
 ```
 
-On Windows, the console shows the same server: run `dotnet run --project Nodi.GuiConsole.App` from the repository's root, and sign in to `https://localhost:5001`.
+On Windows, the console shows the same server: run `dotnet run --project Nodi.GuiConsole.App` from the repository's root, and sign in to the server `localhost` on port 5001.
 
 ## Documentation
 

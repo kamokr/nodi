@@ -24,7 +24,7 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(new SizeInt32(1280, 800));
 
         var settings = AppSettings.Load();
-        _session.Address = ConsoleSession.AddressOf(settings.Address);
+        _session.Address = Uri.TryCreate(settings.Address, UriKind.Absolute, out var address) ? address : null;
         _session.Login = settings.Login;
         SignInPanel.Session = _session;
         ConsolePanel.Session = _session;
