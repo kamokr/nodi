@@ -46,7 +46,7 @@ public sealed class TokenKeyTests
         }
         using (var db = Open(backup))
             Assert.AreEqual(0L, Scalar(db, "SELECT count(*) FROM Store WHERE Name = 'Tokens'"));
-        Assert.IsFalse(Read(backup).AsSpan().IndexOf(SealedTokenKey(path)) >= 0, "not even where it was deleted");
+        Assert.AreEqual(-1, Read(backup).AsSpan().IndexOf(SealedTokenKey(path)), "not even where it was deleted");
 
         File.Copy(backup, path, overwrite: true);   // restored, as P8 says
         File.Delete(path + "-wal");
