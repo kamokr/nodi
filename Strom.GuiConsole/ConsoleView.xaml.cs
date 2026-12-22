@@ -15,6 +15,10 @@ public sealed partial class ConsoleView : UserControl
     public static readonly DependencyProperty SessionProperty = DependencyProperty.Register(nameof(Session), typeof(ConsoleSession), typeof(ConsoleView),
         new PropertyMetadata(null, (view, e) => ((ConsoleView)view).OnSessionChanged((ConsoleSession?)e.OldValue, (ConsoleSession?)e.NewValue)));
 
+    /// <summary>Which nodes the tree shows.</summary>
+    public static readonly DependencyProperty FilterProperty = DependencyProperty.Register(nameof(Filter), typeof(TreeFilter), typeof(ConsoleView),
+        new PropertyMetadata(TreeFilter.All, (view, _) => ((ConsoleView)view).OnFilterChanged()));
+
     /// <summary>How long change messages are collected before the view shows them, so that a burst of them costs one update.</summary>
     private static readonly TimeSpan Coalescing = TimeSpan.FromMilliseconds(100);
 
@@ -52,6 +56,16 @@ public sealed partial class ConsoleView : UserControl
     {
         get => (ConsoleSession?)GetValue(SessionProperty);
         set => SetValue(SessionProperty, value);
+    }
+
+    /// <summary>
+    /// Which nodes the tree shows: every node, or only the root, the ambits and either the roles or the accounts. The details of the selected node
+    /// stay when the filter hides it. When the user follows a link to a node that the filter hides, the view sets it to <see cref="TreeFilter.All"/>.
+    /// </summary>
+    public TreeFilter Filter
+    {
+        get => (TreeFilter)GetValue(FilterProperty);
+        set => SetValue(FilterProperty, value);
     }
 
     /// <summary>The copy as it is now, which can be ahead of the tree's by the change messages that are still being collected.</summary>
@@ -102,7 +116,7 @@ public sealed partial class ConsoleView : UserControl
             Tree.ItemsSource = null;
             return;
         }
-        _tree = new NodeTree(connection.Copy);
+        _tree = new NodeTree(connection.Copy) { Filter = Filter };
         Tree.ItemsSource = _tree.Roots;
         foreach (var root in _tree.Roots)
         {
@@ -169,16 +183,33 @@ public sealed partial class ConsoleView : UserControl
             _updating.Stop();
             ApplyPending();   // the node may be new
         }
-        if (_tree?.Reveal(id) is not { } item)
+        if (_tree is null || _tree.Copy.Find(id) is null)
             return;
         ShowDetails(id);
-        // The tree has the node only once the nodes above it are laid out expanded.
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
-        {
-            Tree.UpdateLayout();
-            Select(item);
-            (Tree.ContainerFromItem(item) as UIElement)?.StartBringIntoView();
-        });
+        if (_tree.Reveal(id) is { } item)
+            ShowInTree(item);
+        else
+            Filter = TreeFilter.All;   // the filter hides it, and then the tree shows it as the selected node
+    }
+
+    /// <summary>Selects an item and scrolls to it, once the nodes above it are laid out expanded: the tree has the item only then.</summary>
+    private void ShowInTree(TreeItem item) => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+    {
+        Tree.UpdateLayout();
+        Select(item);
+        (Tree.ContainerFromItem(item) as UIElement)?.StartBringIntoView();
+    });
+
+    /// <summary>The tree shows the nodes that the filter lets it show, and among them the selected node, if it is one.</summary>
+    private void OnFilterChanged()
+    {
+        if (_tree is null)
+            return;
+        _tree.Filter = Filter;
+        if (_selected is { } id && _tree.Reveal(id) is { } item)
+            ShowInTree(item);
+        else
+            Select(null);
     }
 
     private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -356,7 +387,7 @@ public sealed partial class ConsoleView : UserControl
     }
 
     private EditorContext ContextOf(Reader copy) => new(
-        (property, text) => _tree?.Search(text, 20, n => Offers.MayReferTo(n, property)) ?? [],
+        (property, text) => _tree?.Search(text, 20, n => Offers.MayReferTo(n, property), all: true) ?? [],
         [.. Description.Of(copy.Schema).Permissions.Select(p => p.Name)]);
 
     /// <summary>The controls of a field, and below them what the server found about it, and what someone else has changed meanwhile.</summary>

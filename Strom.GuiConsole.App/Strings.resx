@@ -51,6 +51,12 @@
   <data name="Nodes" xml:space="preserve">
     <value>Nodes</value>
   </data>
+  <data name="Roles" xml:space="preserve">
+    <value>Roles</value>
+  </data>
+  <data name="Accounts" xml:space="preserve">
+    <value>Accounts</value>
+  </data>
   <data name="SignedOut" xml:space="preserve">
     <value>Signed out</value>
   </data>

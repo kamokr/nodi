@@ -97,9 +97,21 @@
                 OpenPaneLength="240"
                 Background="Transparent"
                 IsBackButtonVisible="Collapsed"
-                IsSettingsVisible="False">
+                IsSettingsVisible="False"
+                SelectionChanged="OnNavigationChanged">
+            <!-- Each item filters the console's tree. -->
             <NavigationView.MenuItems>
-                <NavigationViewItem Icon="AllApps" Content="{x:Bind local:Strings.Nodes}" Tag="nodes" IsSelected="True"/>
+                <NavigationViewItem x:Name="NodesItem" Icon="AllApps" Content="{x:Bind local:Strings.Nodes}" IsSelected="True"/>
+                <NavigationViewItem x:Name="RolesItem" Content="{x:Bind local:Strings.Roles}">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8D7;"/>
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="AccountsItem" Content="{x:Bind local:Strings.Accounts}">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE77B;"/>
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
             </NavigationView.MenuItems>
 
             <Grid Background="{StaticResource ContentSurfaceBrush}">

@@ -59,6 +59,19 @@ public sealed class TreeItem : ObservableObject
     public override string ToString() => Label;
 }
 
+/// <summary>Which nodes the tree shows. Roles and accounts are placed under the root and ambits, so a tree of ambits shows all of them.</summary>
+public enum TreeFilter
+{
+    /// <summary>Every node that the account sees.</summary>
+    All,
+
+    /// <summary>The root, the ambits and the roles.</summary>
+    Roles,
+
+    /// <summary>The root, the ambits and the accounts.</summary>
+    Accounts,
+}
+
 /// <summary>A node that a search found, with the labels of the nodes above it.</summary>
 internal sealed record Found(Uuid Id, string Label, string Path)
 {
@@ -66,7 +79,7 @@ internal sealed record Found(Uuid Id, string Label, string Path)
 }
 
 /// <summary>
-/// The tree of the nodes in a copy, which follows the copy: the root, and below each node that has been expanded its children,
+/// The tree of the nodes in a copy, which follows the copy: the root, and below each node that has been expanded the children that the filter shows,
 /// ordered by their type's place in the description and then by label.
 /// </summary>
 internal sealed class NodeTree
@@ -74,6 +87,7 @@ internal sealed class NodeTree
     private static readonly StringComparer Labels = StringComparer.Create(CultureInfo.CurrentCulture, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
 
     private readonly Dictionary<Uuid, TreeItem> _shown = [];
+    private TreeFilter _filter;
 
     public NodeTree(Reader copy)
     {
@@ -83,6 +97,20 @@ internal sealed class NodeTree
 
     /// <summary>The copy that the tree shows.</summary>
     public Reader Copy { get; private set; }
+
+    /// <summary>Which nodes the tree shows. When it changes, the items that remain keep their children and stay expanded.</summary>
+    public TreeFilter Filter
+    {
+        get => _filter;
+        set
+        {
+            if (_filter == value)
+                return;
+            _filter = value;
+            foreach (var root in Roots)
+                Refilter(root);
+        }
+    }
 
     /// <summary>The root, while the copy has one.</summary>
     public ObservableCollection<TreeItem> Roots { get; } = [];
@@ -139,9 +167,32 @@ internal sealed class NodeTree
             if (item.Realized)
                 Resync(item, node);
             else
-                item.HasUnrealizedChildren = node.Children.Any();
+                item.HasUnrealizedChildren = node.Children.Any(Shows);
         }
         return touched;
+    }
+
+    /// <summary>Whether the filter lets the tree show a node among its parent's children.</summary>
+    private bool Shows(Node node) => _filter switch
+    {
+        TreeFilter.Roles => node.Type.Name == Core.Ambit.Name || node.Type.Name == Core.Role.Name,
+        TreeFilter.Accounts => node.Type.Name == Core.Ambit.Name || node.Type.Name == Core.Account.Name,
+        _ => true,
+    };
+
+    /// <summary>Makes the children of an item, and those of the items below it that were made, the ones that the filter shows.</summary>
+    private void Refilter(TreeItem item)
+    {
+        if (Copy.Find(item.Id) is not { } node)
+            return;   // gone: the next update removes it
+        if (!item.Realized)
+        {
+            item.HasUnrealizedChildren = node.Children.Any(Shows);
+            return;
+        }
+        Resync(item, node);
+        foreach (var child in item.Children)
+            Refilter(child);
     }
 
     /// <summary>The root, if the copy has one: the copy of an account that is disabled is empty.</summary>
@@ -165,13 +216,15 @@ internal sealed class NodeTree
     }
 
     /// <summary>Expands the nodes above a node, so that the tree shows it.</summary>
-    /// <returns>Its item. Null: the copy does not have it.</returns>
+    /// <returns>Its item. Null: the copy does not have it, or the filter hides it or a node above it, and nothing is expanded.</returns>
     public TreeItem? Reveal(Uuid id)
     {
         List<Node> path = [];
         for (var node = Copy.Find(id); node is not null; node = node.Parent)
             path.Add(node);
         path.Reverse();
+        if (path.Skip(1).Any(n => !Shows(n)))
+            return null;
         TreeItem? item = null;
         foreach (var step in path)
         {
@@ -189,7 +242,8 @@ internal sealed class NodeTree
 
     /// <summary>The nodes whose labels contain the text, in the order of the tree, breadth first.</summary>
     /// <param name="only">Null: any node. Otherwise only the nodes that it accepts, and with no text, each of them.</param>
-    public IReadOnlyList<Found> Search(string text, int most, Func<Node, bool>? only = null)
+    /// <param name="all">Whether it finds the nodes that the filter hides too.</param>
+    public IReadOnlyList<Found> Search(string text, int most, Func<Node, bool>? only = null, bool all = false)
     {
         List<Found> found = [];
         if ((string.IsNullOrWhiteSpace(text) && only is null) || Copy.Find(Core.RootId) is not { } root)
@@ -202,7 +256,7 @@ internal sealed class NodeTree
             if ((only?.Invoke(at.Node) ?? true) && compare.IndexOf(label, wanted, CompareOptions.IgnoreCase) >= 0)
                 found.Add(new Found(at.Node.Id, label, at.Path));
             var path = at.Path.Length == 0 ? label : $"{at.Path} › {label}";
-            foreach (var child in Ordered(at.Node))
+            foreach (var child in Ordered(at.Node, all))
                 next.Enqueue((child.Node, path));
         }
         return found;
@@ -245,10 +299,11 @@ internal sealed class NodeTree
         item.HasUnrealizedChildren = false;
     }
 
-    private List<(Node Node, string Label)> Ordered(Node node)
+    /// <summary>The children of a node that the filter shows, or with <paramref name="all"/> each of them, in the order of the tree.</summary>
+    private List<(Node Node, string Label)> Ordered(Node node, bool all = false)
     {
         var description = Description.Of(Copy.Schema);
-        return [.. node.Children.Select(c => (Node: c, Label: LabelOf(c)))
+        return [.. node.Children.Where(c => all || Shows(c)).Select(c => (Node: c, Label: LabelOf(c)))
             .OrderBy(c => description.OrderOf(c.Node.Type.Name))
             .ThenBy(c => c.Label, Labels)
             .ThenBy(c => c.Node.Id.ToString(), StringComparer.Ordinal)];
@@ -256,7 +311,7 @@ internal sealed class NodeTree
 
     private TreeItem ItemOf(Node node, string label)
     {
-        var item = new TreeItem(node.Id, node.Type.Name, label) { HasUnrealizedChildren = node.Children.Any() };
+        var item = new TreeItem(node.Id, node.Type.Name, label) { HasUnrealizedChildren = node.Children.Any(Shows) };
         _shown[node.Id] = item;
         return item;
     }

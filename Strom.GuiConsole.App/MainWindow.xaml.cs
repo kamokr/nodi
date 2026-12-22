@@ -28,6 +28,7 @@ public sealed partial class MainWindow : Window
         _session.Login = settings.Login;
         SignInPanel.Session = _session;
         ConsolePanel.Session = _session;
+        ConsolePanel.RegisterPropertyChangedCallback(ConsoleView.FilterProperty, (_, _) => ShowFilter());
         _session.PropertyChanged += OnSessionChanged;
         ShowState();
         Closed += (_, _) => _ = _session.DisposeAsync();
@@ -70,6 +71,21 @@ public sealed partial class MainWindow : Window
             _ => "SystemFillColorNeutralBrush",
         }];
     }
+
+    private void OnNavigationChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (args.SelectedItem is not NavigationViewItem item)
+            return;
+        ConsolePanel.Filter = item == RolesItem ? TreeFilter.Roles : item == AccountsItem ? TreeFilter.Accounts : TreeFilter.All;
+    }
+
+    /// <summary>The item of the console's filter is selected, also when the console changes it itself.</summary>
+    private void ShowFilter() => Navigation.SelectedItem = ConsolePanel.Filter switch
+    {
+        TreeFilter.Roles => RolesItem,
+        TreeFilter.Accounts => AccountsItem,
+        _ => NodesItem,
+    };
 
     /// <summary>The caption buttons keep their place, and the menu and the buttons of the title bar take clicks.</summary>
     private void SetTitleBarRegions()

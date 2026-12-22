@@ -81,7 +81,9 @@ public sealed class NodeTreeTests
                     for (var n = random.Next(4); n > 0; n--)
                     {
                         var nodes = Randomly.Nodes(f.Copy);
-                        if (random.Next(3) == 0)
+                        if (random.Next(8) == 0)
+                            f.Tree.Filter = (TreeFilter)random.Next(3);
+                        else if (random.Next(3) == 0)
                             f.Tree.Reveal(Randomly.Pick(random, nodes));
                         else if (Randomly.Pick(random, Shown(f.Tree).Where(i => i.HasUnrealizedChildren)) is { } item)
                         {
@@ -95,16 +97,18 @@ public sealed class NodeTreeTests
         Assert.IsGreaterThan(lowerBound: 600, value: compared);
     }
 
-    /// <summary>The tree shows what the copy holds, in its order, and a tree made anew and expanded in the same places is the same.</summary>
+    /// <summary>The tree shows what the copy holds and the filter lets it show, in its order, and a tree made anew with the same filter and expanded in the same places is the same.</summary>
     private static void AssertMatches(NodeTree tree, Reader copy, string details)
     {
-        var fresh = new NodeTree(copy);
+        details = $"{details}, filter {tree.Filter}";
+        var fresh = new NodeTree(copy) { Filter = tree.Filter };
         Compare(tree.Roots, fresh.Roots);
         var shown = Shown(tree).Select(i => i.Id).ToHashSet();
         foreach (var id in Randomly.Nodes(copy))
         {
             Assert.AreEqual(shown.Contains(id), tree.Find(id) is not null, $"{details}: {NameOf(id)}");
-            Assert.IsNotNull(fresh.Reveal(id), $"{details}: every node of a copy is below the root (V2): {NameOf(id)}");
+            Assert.AreEqual(Passes(copy, id, tree.Filter), fresh.Reveal(id) is not null,
+                $"{details}: every node of a copy is below the root (V2), so the tree can show it if the filter lets it show the node and those above it: {NameOf(id)}");
         }
         foreach (var id in shown)
             Assert.IsNotNull(copy.Find(id), $"{details}: shows {NameOf(id)}, which is gone");
@@ -132,6 +136,21 @@ public sealed class NodeTreeTests
         }
 
         static string Describe(IEnumerable<TreeItem> items) => string.Join(", ", items.Select(i => $"{NameOf(i.Id)} {i.Label} {i.Type}"));
+    }
+
+    /// <summary>Whether the filter lets the tree show the node and each node above it but the root.</summary>
+    private static bool Passes(Reader copy, Uuid id, TreeFilter filter)
+    {
+        string[] types = filter switch
+        {
+            TreeFilter.Roles => [Core.Ambit.Name, Core.Role.Name],
+            TreeFilter.Accounts => [Core.Ambit.Name, Core.Account.Name],
+            _ => [],
+        };
+        for (var node = copy.Get(id); node.Parent is not null; node = node.Parent)
+            if (filter != TreeFilter.All && !types.Contains(node.Type.Name))
+                return false;
+        return true;
     }
 
     private static IEnumerable<TreeItem> Shown(NodeTree tree)
@@ -216,6 +235,57 @@ public sealed class NodeTreeTests
             Assert.IsTrue(tree.Find(above) is { Realized: true, IsExpanded: true }, NameOf(above));
         Assert.IsFalse(channel!.IsExpanded);
         Assert.IsNull(tree.Reveal(Id("nowhere")));
+    }
+
+    [TestMethod]
+    public async Task A_filter_shows_only_the_ambits_and_the_roles_or_the_accounts()
+    {
+        var test = await TestServer.StartAsync();
+        var tree = new Followed(test, "boss").Tree;
+        tree.Filter = TreeFilter.Roles;
+
+        var root = tree.Roots.Single();
+        tree.Expand(root);
+        Assert.AreEqual("north super", Names(root.Children.Select(c => c.Id)));
+        Assert.IsNotNull(tree.Reveal(Id("admin")));
+        Assert.AreEqual("A B guard technician", Names(tree.Find(Id("north"))!.Children.Select(c => c.Id)));
+        Assert.AreEqual("admin manager operator", Names(tree.Find(Id("A"))!.Children.Select(c => c.Id)));
+        Assert.IsFalse(tree.Find(Id("B"))!.HasUnrealizedChildren, "it has only a recorder");
+
+        Assert.IsNull(tree.Reveal(Id("olga")));
+        Assert.IsNull(tree.Reveal(Id("b1")));
+        Assert.IsFalse(tree.Find(Id("B"))!.Realized, "a node that the filter hides expands nothing");
+
+        Assert.AreEqual("north technician admin manager", Names(tree.Search("n", 10).Select(f => f.Id)));
+        Assert.IsEmpty(tree.Search("Channel", 10));
+        Assert.AreEqual("a1 a2 b1 b2", Names(tree.Search("Channel", 10, all: true).Select(f => f.Id)), "as a reference may name any node");
+    }
+
+    [TestMethod]
+    public async Task The_items_that_remain_when_the_filter_changes_stay_expanded()
+    {
+        var test = await TestServer.StartAsync();
+        var tree = new Followed(test, "boss").Tree;
+        tree.Reveal(Id("a1"));
+        var (north, site) = (tree.Find(Id("north"))!, tree.Find(Id("A"))!);
+
+        tree.Filter = TreeFilter.Accounts;
+
+        Assert.AreEqual("north boss", Names(tree.Roots[0].Children.Select(c => c.Id)));
+        Assert.AreSame(north, tree.Find(Id("north")));
+        Assert.AreSame(site, tree.Find(Id("A")));
+        Assert.IsTrue(north.IsExpanded && site.IsExpanded);
+        Assert.AreEqual("A B gus tom", Names(north.Children.Select(c => c.Id)));
+        Assert.AreEqual("ada max olga", Names(site.Children.Select(c => c.Id)));
+        Assert.IsNull(tree.Find(Id("ra")));
+        Assert.IsNull(tree.Find(Id("a1")));
+
+        tree.Filter = TreeFilter.All;
+
+        Assert.AreSame(site, tree.Find(Id("A")));
+        Assert.IsTrue(site.IsExpanded);
+        Assert.IsTrue(tree.Find(Id("ra")) is { Realized: false, IsExpanded: false, HasUnrealizedChildren: true }, "made anew");
+        Assert.IsNull(tree.Find(Id("a1")));
     }
 
     [TestMethod]

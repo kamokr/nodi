@@ -4,6 +4,6 @@ A generic console for any [Strom](https://github.com/kamokr/strom) server, as Wi
 
 - `ConsoleSession` signs an account in, and keeps its connection and its copy of the account's view.
 - `SignInView` asks for the address of the server, a login and a password.
-- `ConsoleView` shows the tree of nodes that the account sees, and lets the user edit their properties, invoke their actions, and create and delete nodes, as far as the account may. With `MayInvoke` and `Invoke`, the application can offer an action in its own menus, such as changing the account's password.
+- `ConsoleView` shows the tree of nodes that the account sees, and lets the user edit their properties, invoke their actions, and create and delete nodes, as far as the account may. With `Filter`, the application can have the tree show only the ambits and either the roles or the accounts. With `MayInvoke` and `Invoke`, the application can offer an action in its own menus, such as changing the account's password.
 
 It targets .NET 10 and the Windows App SDK 1.8, and is released on its own, with a version of its own.
