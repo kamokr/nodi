@@ -177,6 +177,8 @@ Like any other request, `describe` is accepted only after `hello` (G3). Its answ
 
 A generic client shows its copy, and the description tells it what each fact is: the display name of its property, its shape and its value type. What the client can offer its user follows from the description and from `Strom.May` in the copy. An account holds a permission on a node in its copy if `Strom.May` lists the permission there (V5), or if the permission is `Strom.Anyone`. No account holds `Strom.Nobody` (V4).
 
+A generic client shows a node by its label. The label is the node's `Strom.Name` if the node's type has that property and the name is not empty, and otherwise the display name of the node's type. Every account that sees a node reads its name, because the `read` of `Strom.Name` is `Strom.Anyone`.
+
 | The client can offer | If |
 |---|---|
 | Editing a property of a node | The account holds the property's `write` on the node. An essential reference can be changed but not cleared (N4). |
