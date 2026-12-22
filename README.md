@@ -1,3 +1,5 @@
+![image](doc/logo.svg)
+
 # Nodi
 
 **Nodi** (Latin for "nodes") is a .NET framework for systems that are modelled as a tree of typed nodes. A module declares the types of nodes, their properties, permissions, rules and actions. The server holds the whole tree in memory, stores every commit in SQLite, and decides for each account what it sees and what it may do. Clients connect over a secure WebSocket and keep a copy of their account's view, which the server keeps up to date after every commit.
