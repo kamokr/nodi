@@ -87,9 +87,16 @@ jobs:
           path: packages
 
       # A run that is started again skips the packages that it already published.
+      # Each package is pushed by its full path: on Windows, dotnet nuget push does not expand "packages/*.nupkg".
       - name: Publish
         shell: pwsh
         env:
           FEED: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: dotnet nuget push "packages/*.nupkg" --source $env:FEED --api-key $env:TOKEN --skip-duplicate
+        run: |
+          $packages = @(Get-ChildItem packages -Filter *.nupkg)
+          if ($packages.Count -eq 0) { throw 'There are no packages to publish.' }
+          foreach ($package in $packages) {
+            dotnet nuget push $package.FullName --source $env:FEED --api-key $env:TOKEN --skip-duplicate
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
