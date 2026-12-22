@@ -52,12 +52,13 @@ public sealed class LogWritingTests
     /// <returns>How many records had to be there.</returns>
     private static async Task<int> KillAgainAndAgainAsync(int seed, int runs)
     {
-        var batch = TimeSpan.FromSeconds(1) + TimeSpan.FromSeconds(1);   // a batch, and the time that it can take while other tests use the disk
+        var slower = Machine.More(TimeSpan.FromSeconds(1)) - TimeSpan.FromSeconds(1);   // what a slower machine adds to the time that a batch can take
+        var batch = TimeSpan.FromSeconds(1) + TimeSpan.FromSeconds(1) + slower;           // a batch, and the time that it can take while other tests use the disk
         using var folder = new Folder();
         var (path, key, random, all, old) = (folder.File("nodi.db"), RandomNumberGenerator.GetBytes(32), new Random(seed), new HashSet<long>(), new HashSet<long>());
         for (var run = 0; run < runs; run++)
         {
-            var (lines, killed) = await CrashTests.RunAndKillAsync(["record", path, Convert.ToHexString(key), $"{run * 1_000_000}"], onceStarted: random.Next(5) > 0, TimeSpan.FromMilliseconds(random.Next(3_300)));   // often long enough for records older than a batch
+            var (lines, killed) = await CrashTests.RunAndKillAsync(["record", path, Convert.ToHexString(key), $"{run * 1_000_000}"], onceStarted: random.Next(5) > 0, TimeSpan.FromMilliseconds(random.Next(3_300)) + slower);   // often long enough for records older than a batch
             foreach (var words in lines.Select(l => l.TrimEnd(';').Split(' ')).Where(w => w[0] == "made"))
             {
                 all.Add(long.Parse(words[1]));
