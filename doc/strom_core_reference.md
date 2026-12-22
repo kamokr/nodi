@@ -65,7 +65,7 @@ Its settings specify everything else:
 | `Read`, `Write` | All | The permission that reads it, and the one that writes it. No other permission does. | The type's `Read` and `Manage` |
 | `Initial`, `InitialFrom` | `Property<T>`, `Ref` | The initial value: a constant, or a value computed from the node. In that computation, `node.Old<T>(name)` reads what the node holds in a property that its type no longer declares. | None |
 | `Memory` | All | F4 | It is stored |
-| `Required` | All | A [rule](#rules): the property is not empty | Not required |
+| `Required` | All | A [rule](#rules): the property is not empty. A property is empty if it holds nothing, a string or secret without characters, or an array without elements. A property that holds several elements is empty if it holds none. | Not required |
 | `Min`, `Max`, `MaxLength`, `Pattern`, `Choices` | `Property<T>`, `Map<T>`, `Refs<T>` | Rules about each value | None |
 | `MaxCount` | All that hold several elements | A rule: it holds no more elements than this | 10 000 |
 | `To` | References | The types of the nodes it can refer to | Any |
@@ -598,6 +598,7 @@ The kernel is tested against the laws themselves, with random commits, in additi
 |---|---|
 | Followers for accounts and for the server, some of them far behind, produce messages at random times, while random commits change the world and the accounts' access. | The copy equals the view read anew (D1), and is read the same way |
 | After every commit, all rules are computed again. | The kernel has checked every rule that the commit affects, and none is worse (R2) |
+| Nothing, an empty string, an empty secret and an empty array are written to required properties and passed as required arguments. | Each is refused as `Strom.Required`, and a string of spaces is not (the setting `Required`) |
 | An attacker takes over every account they can, and writes and deletes at random through all of them. | None of these accounts can ever do more than the first could (A3) |
 | Scopes that read and write the same nodes overlap at random. | The result is that of the same work done one scope after another (S1 to S3) |
 | An account makes the same searches, commits and action calls in two worlds that differ only in what it does not see. | It receives the same results (V1), except for refusals by rules and by A3 |
