@@ -30,7 +30,7 @@ public sealed class EditorTests
             await setup.Connection.WriteAsync(w =>
             {
                 foreach (var property in properties)
-                    w.Set(Id("box"), property.Name, (property.Choices is { } choices ? JsonNode.Parse(Randomly.Pick(random, choices))! : RandomValues.AnyOf(property.ValueType!, [], random)).ToJsonString());
+                    w.Set(Id("box"), property.Name, ValueFor(property));
             });
             foreach (var property in properties)
             {
@@ -42,6 +42,16 @@ public sealed class EditorTests
             Assert.IsFalse(new EditSession(setup.Copy, Id("box")).IsDirty, "so the fields of an edit start clean");
         }
         Assert.AreEqual(20 * properties.Count, compared);
+
+        string ValueFor(GuiConsole.PropertyInfo property)
+        {
+            while (true)
+            {
+                var json = (property.Choices is { } choices ? JsonNode.Parse(Randomly.Pick(random, choices))! : RandomValues.AnyOf(property.ValueType!, [], random)).ToJsonString();
+                if (!property.Required || json is not ("\"\"" or "[]"))   // a required property is not empty
+                    return json;
+            }
+        }
     }
 
     [TestMethod]

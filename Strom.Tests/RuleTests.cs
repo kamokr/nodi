@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using static Strom.Tests.Cctv;
 using static Strom.Tests.TestServer;
 
@@ -113,6 +114,50 @@ public sealed class RuleTests
         await t.Fails(Why.Invalid, null, s => s.Clear(Id("ra"), Host));
         await t.Fails(Why.Invalid, null, s => s.Set(Id("ra"), Host, null));
         await t.Fails(Why.Invalid, "tom", s => s.Clear(Id("a1"), Core.Name));
+    }
+
+    [TestMethod]
+    public async Task Required_refuses_nothing_and_an_empty_string_secret_or_array_in_a_property_or_an_argument_but_not_a_string_of_spaces()
+    {
+        var text = new Property<string>("X.Text") { Required = true };
+        var key = new Property<Secret>("X.Key") { Required = true };
+        var list = new Property<ImmutableArray<int>>("X.List") { Required = true };
+        var given = new NodeType("X.Given") { Under = () => [Core.Ambit], Manage = Management, Properties = [Core.Name, text, key, list] };
+        var check = new NodeAction("X.Check", LiveView) { Arguments = [text, key, list] };
+        var ran = 0;
+        var t = await StartAsync(s => s
+            .Load(new Module("X") { Types = [given], Extensions = [new Extension(Core.Ambit) { Read = LiveView, Manage = Management, Actions = [check] }] })
+            .Handle(check, _ =>
+            {
+                ran++;
+                return Task.CompletedTask;
+            }));
+        Action<Values> spaces = v => v.Set(text, " ").Set(key, new Secret(" ")).Set(list, [0]);
+        await t.Do(null, s => s.Create(given, Id("A"), v => { v.Set(Core.Name, "g"); spaces(v); }, Id("g")));
+        await t.Invoke("olga", "A", check, spaces);
+        Assert.AreEqual(1, ran);
+
+        (Action<Values> Made, Action<Scope> Written)[] empty =
+        [
+            (v => v.Set(text, ""), s => s.Set(Id("g"), text, "")),
+            (v => v.Set(key, new Secret("")), s => s.Set(Id("g"), key, new Secret(""))),
+            (v => v.Set(list, []), s => s.Set(Id("g"), list, [])),
+            (v => v.Set(text, null), s => s.Clear(Id("g"), text)),
+            (v => v.Set(key, null), s => s.Clear(Id("g"), key)),
+        ];
+        foreach (var ((made, written), index) in empty.Select((e, index) => (e, index)))
+        {
+            string[] problems =
+            [
+                Shown(await t.Fails(Why.Invalid, null, s => s.Create(given, Id("A"), v => { v.Set(Core.Name, "h"); spaces(v); made(v); }))),
+                Shown(await Fails(Why.Invalid, () => t.Invoke("olga", "A", check, v => { spaces(v); made(v); }))),
+                Shown(await t.Fails(Why.Invalid, null, written)),
+            ];
+            Assert.IsTrue(problems.All(p => p is "Strom.Required"), $"{index}: {string.Join(" | ", problems)}");
+        }
+        Assert.AreEqual(1, ran);
+
+        static string Shown(Refused refused) => refused.Problems is [{ Name: var name }] ? name : refused.Message;
     }
 
     [TestMethod]

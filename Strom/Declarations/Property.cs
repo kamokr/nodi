@@ -25,7 +25,7 @@ public abstract record Property
     /// <summary>What it holds is not stored.</summary>
     public bool Memory { get; init; }
 
-    /// <summary>It holds something.</summary>
+    /// <summary>It is not empty: it holds something other than an empty string, secret or array, or at least one element.</summary>
     public bool Required { get; init; }
 
     /// <summary>Its name.</summary>
@@ -60,7 +60,10 @@ public abstract record Property
     }
 
     private protected virtual IEnumerable<Limit> DeclareLimits()
-        => Required ? [new Limit("Strom.Required", true, $"{Name} is needed.", h => h.Has(this) ? 0 : 1)] : [];
+        => Required ? [new Limit("Strom.Required", true, $"{Name} is needed.", h => IsEmptyIn(h) ? 1 : 0)] : [];
+
+    /// <summary>Whether it is empty in what holds it, as <see cref="Required"/> means it: it holds nothing, or no elements.</summary>
+    private protected virtual bool IsEmptyIn(Holder holder) => !holder.Has(this);
 
     /// <summary>What is wrong with its settings themselves (M3).</summary>
     internal virtual IEnumerable<string> Problems() => [];

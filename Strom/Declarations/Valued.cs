@@ -198,6 +198,10 @@ public sealed record Property<T> : Valued<T>
     internal override Held? InitialOf(Node node) => _initial is { } initial && initial(node) is { } value ? Hold(value) : null;
     internal override Key KeyOf(string? key) => default;
     private protected override IEnumerable<T> ValuesOf(Holder holder) => holder.TryGet(this, out var value) ? [value] : [];
+
+    /// <summary>Also a string or secret without characters, or an array without elements: one JSON text each (W8). A withheld secret is not empty.</summary>
+    private protected override bool IsEmptyIn(Holder holder)
+        => holder.HeldIn(this) is not { } held || (ValueTypes.HasLength(typeof(T)) && held.Json is "\"\"" or "[]");
 }
 
 /// <summary>Values by key, a string of 1 to 255 characters. Each is a fact of its own.</summary>
