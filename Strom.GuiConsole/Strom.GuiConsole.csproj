@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Strom.GuiConsole: a generic console for any Strom server, as WinUI 3 views that an application embeds. It is released on its own, with a version of its own, not with Strom's six packages. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>Strom.GuiConsole</RootNamespace>
+    <UseWinUI>true</UseWinUI>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <Version>0.1.0</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- The compiled XAML and the resources go into the package, so that an application that references it can show the views. -->
+    <GenerateLibraryLayout>true</GenerateLibraryLayout>
+    <Description>A generic console for any Strom server, as WinUI 3 views that an application embeds: signing in, the tree of nodes that the account sees, editing their properties, and invoking their actions.</Description>
+    <PackageTags>strom;winui;console;tree;nodes</PackageTags>
+    <!-- CsWinRT1032: the model's collection expressions make lists that are never given to WinRT, which needs concrete types only where they are. -->
+    <NoWarn>$(NoWarn);CsWinRT1032</NoWarn>
+  </PropertyGroup>
+
+  <!-- The package has a README of its own, in place of Strom's. -->
+  <ItemGroup>
+    <None Remove="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\README.md'))" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.7705" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260209005" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Strom.Client\Strom.Client.csproj" />
+  </ItemGroup>
+
+  <!-- The texts of the views, in English. A translation is another file, such as Strings.pl.resx. -->
+  <ItemGroup>
+    <EmbeddedResource Update="Strings.resx" StronglyTypedLanguage="CSharp" StronglyTypedNamespace="Strom.GuiConsole" StronglyTypedClassName="Strings" StronglyTypedFileName="$(IntermediateOutputPath)Strings.g.cs" />
+  </ItemGroup>
+
+  <!-- The class Strings is generated with the resources, which the XAML compiler needs to see. -->
+  <Target Name="StringsBeforeXaml" BeforeTargets="MarkupCompilePass1" DependsOnTargets="PrepareResourceNames;ResGen" />
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Strom.GuiConsole.Tests" />
+  </ItemGroup>
+
+</Project>

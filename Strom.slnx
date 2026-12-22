@@ -18,6 +18,11 @@
   <Project Path="Strom.Client/Strom.Client.csproj" />
   <Project Path="Strom.Gateway/Strom.Gateway.csproj" />
   <Project Path="Strom.Gateway.Tests/Strom.Gateway.Tests.csproj" />
+  <Project Path="Strom.GuiConsole/Strom.GuiConsole.csproj" />
+  <Project Path="Strom.GuiConsole.App/Strom.GuiConsole.App.csproj">
+    <Platform Project="x64" />
+  </Project>
+  <Project Path="Strom.GuiConsole.Tests/Strom.GuiConsole.Tests.csproj" />
   <Project Path="Strom.Hosting/Strom.Hosting.csproj" />
   <Project Path="Strom.Hosting.Tests/Strom.Hosting.Tests.csproj" />
   <Project Path="Strom.Sqlite/Strom.Sqlite.csproj" />
