@@ -247,7 +247,7 @@ public sealed partial class ConsoleView : UserControl
         PropertyGrid.ColumnDefinitions.Clear();
         PropertyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MaxWidth = 260 });
         PropertyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var context = _editing is null || Copy is not { } copy ? null : ContextOf(copy);
+        var (context, texts) = _editing is { } editing && Copy is { } copy ? (ContextOf(copy), editing.TextsIn(copy)) : default;
         foreach (var row in details.Properties)
         {
             var field = _editing?.FieldOf(row.Property.Name);
@@ -256,8 +256,8 @@ public sealed partial class ConsoleView : UserControl
                 name.Margin = new Thickness(0, 6, 0, 0);   // in line with the first line of the field
             ToolTipService.SetToolTip(name, row.Property.Name);
             Add(PropertyGrid, name, 0);
-            if (field is not null && context is not null)
-                Add(PropertyGrid, FieldView(field, context), 1);
+            if (field is not null && context is not null && texts is not null)
+                Add(PropertyGrid, FieldView(field, context, texts), 1);
             else
                 Add(PropertyGrid, _shownValues[row.Property.Name] = new Border { Child = ValueOf(row) }, 1);
             PropertyGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -347,7 +347,7 @@ public sealed partial class ConsoleView : UserControl
             null => null,
             { IsGone: true } => (InfoBarSeverity.Error, Strings.EditGone),
             _ when _editMessage is { } given => given,
-            { Problems.Count: > 0 } editing => (InfoBarSeverity.Error, string.Join(" ", editing.Problems.Select(p => p.Text))),
+            { Problems.Count: > 0 } editing => (InfoBarSeverity.Error, Copy is { } copy ? editing.TextsIn(copy).TextOf(editing.Problems) : string.Join(" ", editing.Problems.Select(p => p.Text))),
             _ => null,
         };
         EditBar.IsOpen = message is not null;
@@ -360,13 +360,13 @@ public sealed partial class ConsoleView : UserControl
         [.. Description.Of(copy.Schema).Permissions.Select(p => p.Name)]);
 
     /// <summary>The controls of a field, and below them what the server found about it, and what someone else has changed meanwhile.</summary>
-    private static FrameworkElement FieldView(Field field, EditorContext context)
+    private static FrameworkElement FieldView(Field field, EditorContext context, ProblemTexts texts)
     {
         var problems = new TextBlock { Foreground = EditorViews.Critical, TextWrapping = TextWrapping.Wrap };
         var meanwhile = new TextBlock { Foreground = EditorViews.Caution, TextWrapping = TextWrapping.Wrap };
         void Show()
         {
-            problems.Text = string.Join(" ", field.Problems.Select(p => p.Text));
+            problems.Text = texts.TextOf(field.Problems);
             problems.Visibility = field.Problems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             meanwhile.Text = field.Meanwhile is { } now ? string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.ChangedMeanwhile, now) : "";
             meanwhile.Visibility = field.Meanwhile is null ? Visibility.Collapsed : Visibility.Visible;

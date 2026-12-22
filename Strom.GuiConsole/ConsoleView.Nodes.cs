@@ -34,9 +34,9 @@ public sealed partial class ConsoleView
             return;
         _invoking = true;
         OutcomeBar.IsOpen = false;
+        var id = Uuid.NewRandom();
         try
         {
-            var id = Uuid.NewRandom();
             var initial = await connection.FormAsync(w => w.Create(type.Name, parent, null, id));
             var form = new CreationForm(copy, parent, type, id, initial.Facts);
             var sent = await FillInAsync(form, copy, string.Format(CultureInfo.CurrentCulture, Strings.NewOf, type.DisplayName), Strings.Create, initial.Problems,
@@ -52,7 +52,7 @@ public sealed partial class ConsoleView
         }
         catch (Refused refused)
         {
-            ShowOutcome(InfoBarSeverity.Error, Strings.NotCreated, TextOf(refused));
+            ShowOutcome(InfoBarSeverity.Error, Strings.NotCreated, new ProblemTexts(copy) { Created = (id, type) }.TextOf(refused));
         }
         catch (Failed failed)
         {

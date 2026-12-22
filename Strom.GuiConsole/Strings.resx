@@ -258,4 +258,49 @@
   <data name="ConnectionStopped" xml:space="preserve">
     <value>The connection stopped: {0}</value>
   </data>
+  <data name="ProblemRequired" xml:space="preserve">
+    <value>{0} is needed.</value>
+  </data>
+  <data name="ProblemMin" xml:space="preserve">
+    <value>{0} is at least {1}.</value>
+  </data>
+  <data name="ProblemMax" xml:space="preserve">
+    <value>{0} is at most {1}.</value>
+  </data>
+  <data name="ProblemMaxLength" xml:space="preserve">
+    <value>{0} has at most {1} characters.</value>
+  </data>
+  <data name="ProblemMaxElements" xml:space="preserve">
+    <value>{0} has at most {1} elements.</value>
+  </data>
+  <data name="ProblemPattern" xml:space="preserve">
+    <value>{0} matches the pattern {1}.</value>
+  </data>
+  <data name="ProblemChoices" xml:space="preserve">
+    <value>{0} is one of {1}.</value>
+  </data>
+  <data name="ProblemRule" xml:space="preserve">
+    <value>{0} {1}.</value>
+  </data>
+  <data name="ProblemNoValue" xml:space="preserve">
+    <value>This is not a valid value for {0}.</value>
+  </data>
+  <data name="ProblemTooLong" xml:space="preserve">
+    <value>The value for {0} is larger than 64 KiB.</value>
+  </data>
+  <data name="ProblemNoKey" xml:space="preserve">
+    <value>A key in {0} has 1 to 255 characters.</value>
+  </data>
+  <data name="ProblemWrongTarget" xml:space="preserve">
+    <value>{0} cannot refer to a node of that type.</value>
+  </data>
+  <data name="ProblemEssential" xml:space="preserve">
+    <value>{0} cannot exist without the node that {1} refers to.</value>
+  </data>
+  <data name="ProblemWouldNotExist" xml:space="preserve">
+    <value>{0} would not exist.</value>
+  </data>
+  <data name="ProblemNotAsSeen" xml:space="preserve">
+    <value>{0} of {1} has changed since you saw it.</value>
+  </data>
 </root>

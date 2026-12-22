@@ -87,7 +87,8 @@ public sealed partial class ConsoleView
         }
         catch (Refused refused)
         {
-            ShowOutcome(InfoBarSeverity.Error, string.Format(CultureInfo.CurrentCulture, Strings.ActionRefused, action.DisplayName), TextOf(refused));
+            var texts = new ProblemTexts(copy) { FieldOf = p => p.Node is null && p.Property is { } name ? action.Arguments.FirstOrDefault(a => a.Name == name) : null };
+            ShowOutcome(InfoBarSeverity.Error, string.Format(CultureInfo.CurrentCulture, Strings.ActionRefused, action.DisplayName), texts.TextOf(refused));
         }
         catch (Failed failed)
         {
@@ -104,7 +105,8 @@ public sealed partial class ConsoleView
         }
     }
 
-    private static string TextOf(Refused refused) => refused.Problems.Count > 0 ? string.Join(" ", refused.Problems.Select(p => p.Text)) : refused.Message;
+    /// <summary>What the console says about a refusal, in its own texts where it has them.</summary>
+    private string TextOf(Refused refused) => Copy is { } copy ? new ProblemTexts(copy).TextOf(refused) : refused.Message;
 
     /// <summary>Whether a dialog is open, since a window shows one at a time.</summary>
     private bool IsDialogOpen() => XamlRoot is null || VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(p => p.Child is ContentDialog);
@@ -144,7 +146,8 @@ public sealed partial class ConsoleView
             bar.Message = text ?? "";
             bar.IsOpen = text is not null;
         }
-        void ShowProblems() => ShowBar(form.Problems.Count > 0 ? string.Join(" ", form.Problems.Select(p => p.Text)) : null);
+        var texts = form.TextsIn(copy);
+        void ShowProblems() => ShowBar(form.Problems.Count > 0 ? texts.TextOf(form.Problems) : null);
         ShowProblems();
         form.PropertyChanged += (_, e) =>
         {
@@ -161,7 +164,7 @@ public sealed partial class ConsoleView
             var name = new TextBlock { Text = field.Property.DisplayName, Foreground = Secondary, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
             ToolTipService.SetToolTip(name, field.Property.Name);
             Add(grid, name, 0);
-            Add(grid, FieldView(field, context), 1);
+            Add(grid, FieldView(field, context, texts), 1);
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         }
 

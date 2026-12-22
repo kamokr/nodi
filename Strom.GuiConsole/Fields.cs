@@ -529,6 +529,9 @@ internal sealed class EditSession : ObservableObject
     /// <summary>Why what the user entered cannot be sent. Null: it can.</summary>
     public string? Error => Fields.Select(f => f.Error is { } error ? $"{f.Property.DisplayName}: {error}" : null).FirstOrDefault(e => e is not null);
 
+    /// <summary>How the console says what the server found about the node.</summary>
+    public ProblemTexts TextsIn(Reader copy) => new(copy) { FieldOf = p => p.Node == Id && p.Property is { } name ? FieldOf(name)?.Property : null };
+
     /// <summary>What the server found that is not about one of the fields.</summary>
     public IReadOnlyList<Problem> Problems
     {

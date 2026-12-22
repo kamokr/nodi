@@ -103,6 +103,9 @@ internal sealed class CreationForm : ValuesForm
     }
 
     protected override bool IsAbout(Problem problem) => problem.Node is null || problem.Node == Id;
+
+    /// <summary>The new node is not in the copy yet, so the texts take its type from the form.</summary>
+    public override ProblemTexts TextsIn(Reader copy) => new(copy) { FieldOf = PropertyOfField, Created = (Id, Type) };
 }
 
 /// <summary>Values that the user fills in, each in a field, and that are sent as a values object: the arguments of an action, or the values of a new node.</summary>
@@ -154,6 +157,12 @@ internal abstract class ValuesForm : ObservableObject
 
     /// <summary>Whether a problem about a property is about these values, rather than about another node.</summary>
     protected virtual bool IsAbout(Problem problem) => true;
+
+    /// <summary>How the console says what the server found about these values.</summary>
+    public virtual ProblemTexts TextsIn(Reader copy) => new(copy) { FieldOf = PropertyOfField };
+
+    /// <summary>The property of the field that a problem is about. Null: it is about none of them.</summary>
+    protected PropertyInfo? PropertyOfField(Problem problem) => problem.Property is { } name && IsAbout(problem) ? FieldOf(name)?.Property : null;
 
     private void OnEdited()
     {
