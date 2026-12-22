@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-  <!-- Outside this repository: <PackageReference Include="Nodi.Client" Version="0.1.0" /> -->
+  <!-- Outside this repository: <PackageReference Include="Nodi.Client" Version="0.1.1" /> -->
   <ItemGroup>
     <ProjectReference Include="..\..\Nodi.Client\Nodi.Client.csproj" />
     <ProjectReference Include="..\Cctv.Module\Cctv.Module.csproj" />

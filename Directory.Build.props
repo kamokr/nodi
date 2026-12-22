@@ -1,17 +1,19 @@
 <Project>
 
-  <!-- What every package has. Only the six libraries are packed: each sets IsPackable, a description and its XML documentation. -->
+  <!-- What every package has. Only the six libraries and the console are packed: each sets IsPackable, a description and its XML documentation. -->
   <PropertyGroup>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Authors>Kamil Okrasa</Authors>
     <Copyright>Copyright © 2026 Kamil Okrasa</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/kamokr/nodi</PackageProjectUrl>
     <RepositoryUrl>https://github.com/kamokr/nodi</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
-    <PackageTags>tree;nodes;access-control;rbac;websocket;sqlite;audit</PackageTags>
+    <PackageTags>nodi;tree;nodes;access-control;rbac;websocket;sqlite;audit</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <!-- GitHub Packages takes no symbol packages, so the symbols are inside the assemblies. -->
+    <PackageIcon>icon.png</PackageIcon>
+    <!-- The symbols are inside the assemblies, so that a debugger finds them without a symbol server. -->
     <DebugType>embedded</DebugType>
     <IsPackable>false</IsPackable>
     <!-- CS1573: the parameters of a record are documented where their names do not say enough, not all of them. -->
@@ -25,6 +27,7 @@
   <!-- Items are evaluated after every property, so this sees the IsPackable of the project. -->
   <ItemGroup Condition="'$(IsPackable)' == 'true'">
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)doc\icon.png" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 
 </Project>

@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-  <!-- Outside this repository: <PackageReference Include="Nodi" Version="0.1.0" /> -->
+  <!-- Outside this repository: <PackageReference Include="Nodi" Version="0.1.1" /> -->
   <ItemGroup>
     <ProjectReference Include="..\..\Nodi\Nodi.csproj" />
   </ItemGroup>

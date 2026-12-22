@@ -4,7 +4,7 @@
 
 **Nodi** (Latin for "nodes") is a .NET framework for systems that are modelled as a tree of typed nodes. A module declares the types of nodes, their properties, permissions, rules and actions. The server holds the whole tree in memory, stores every commit in SQLite, and decides for each account what it sees and what it may do. Clients connect over a secure WebSocket and keep a copy of their account's view, which the server keeps up to date after every commit.
 
-This is version 0.1.0, the first release. Until 1.0, a minor version can change the public API.
+This is version 0.1.1, the first on nuget.org. Until 1.0, a minor version can change the public API.
 
 ## Packages
 
@@ -19,34 +19,14 @@ This is version 0.1.0, the first release. Until 1.0, a minor version can change 
 
 All packages target .NET 10.
 
-`Nodi.GuiConsole` is released on its own, with a version of its own. It is a generic console for any Nodi server, as WinUI 3 views that a Windows application embeds, and its [README](Nodi.GuiConsole/README.md) describes it. [Nodi.GuiConsole.App](Nodi.GuiConsole.App) shows the console in a window of its own, `NodiConsole`.
+`Nodi.GuiConsole` is released on its own, with a version of its own. It is a generic console for any Nodi server, as WinUI 3 views that a Windows application embeds, and its [README](https://github.com/kamokr/nodi/blob/master/Nodi.GuiConsole/README.md) describes it. [Nodi.GuiConsole.App](https://github.com/kamokr/nodi/tree/master/Nodi.GuiConsole.App) shows the console in a window of its own, `NodiConsole`.
 
 ## Installing
 
-The packages are published to GitHub Packages, which needs a personal access token (classic) with the `read:packages` scope, even to read them. Add the feed once:
+The packages are on nuget.org. Reference the one you need:
 
 ```shell
-dotnet nuget add source https://nuget.pkg.github.com/kamokr/index.json --name nodi --username <your GitHub login> --password <the token> --store-password-in-clear-text
-```
-
-Then reference a package as usual:
-
-```shell
-dotnet add package Nodi.Hosting --version 0.1.0
-```
-
-A package on nuget.org could have the same name as one of Nodi's. To take Nodi's packages from this feed only, map them to it in a `nuget.config`, next to the solution or in your user profile:
-
-```xml
-<packageSourceMapping>
-  <packageSource key="nodi">
-    <package pattern="Nodi" />
-    <package pattern="Nodi.*" />
-  </packageSource>
-  <packageSource key="nuget.org">
-    <package pattern="*" />
-  </packageSource>
-</packageSourceMapping>
+dotnet add package Nodi.Hosting
 ```
 
 ## A first module, server and client
@@ -110,11 +90,11 @@ await connection.WriteAsync(w => w.Create(Cctv.Recorder, site, v => v.Set(Core.N
 
 ## Examples
 
-The folder [examples](examples) holds a complete module, server and client, which build with the rest of the solution:
+The folder [examples](https://github.com/kamokr/nodi/tree/master/examples) holds a complete module, server and client, which build with the rest of the solution:
 
-- [Cctv.Module](examples/Cctv.Module/Cctv.cs) declares recorders and their channels, with permissions, a secret, a property that only the server writes, a property held in memory, and an action.
-- [Cctv.Server](examples/Cctv.Server/Program.cs) runs a server with the module. It has a handler for the action, created from the container for each invocation, and a service that follows the whole world and sets the state of each recorder.
-- [Cctv.Client](examples/Cctv.Client/Program.cs) signs in, creates an ambit, a recorder and its channels in one commit, invokes the action, and prints the states as the server sets them.
+- [Cctv.Module](https://github.com/kamokr/nodi/blob/master/examples/Cctv.Module/Cctv.cs) declares recorders and their channels, with permissions, a secret, a property that only the server writes, a property held in memory, and an action.
+- [Cctv.Server](https://github.com/kamokr/nodi/blob/master/examples/Cctv.Server/Program.cs) runs a server with the module. It has a handler for the action, created from the container for each invocation, and a service that follows the whole world and sets the state of each recorder.
+- [Cctv.Client](https://github.com/kamokr/nodi/blob/master/examples/Cctv.Client/Program.cs) signs in, creates an ambit, a recorder and its channels in one commit, invokes the action, and prints the states as the server sets them.
 
 The server listens on `https://localhost:5001` with the ASP.NET Core development certificate (`dotnet dev-certs https --trust`), and keeps its files in the folder `nodi-example`. To try them:
 
@@ -131,20 +111,20 @@ On Windows, the console shows the same server: run `dotnet run --project Nodi.Gu
 
 ## Documentation
 
-The documents in [doc](doc) are the specification: the kernel implements what they say, and the tests check their laws.
+The documents in [doc](https://github.com/kamokr/nodi/tree/master/doc) are the specification: the kernel implements what they say, and the tests check their laws.
 
 | Document | What it specifies |
 |---|---|
-| [Core reference](doc/nodi_core_reference.md) | Facts, nodes, views, rules, scopes, followers, roles and accounts, actions and signals, and modules |
-| [Values and names](doc/nodi_values_and_names.md) | How names, ids and values are serialized and compared |
-| [Persistence](doc/nodi_persistence.md) | The SQLite store, secrets on disk, and backups |
-| [Sign-in](doc/nodi_sign_in.md) | Passwords, tokens and throttling |
-| [Gateway](doc/nodi_gateway.md) | The protocol between clients and the server, and `Nodi.Client` |
-| [Type descriptions](doc/nodi_type_descriptions.md) | How a client learns what the server's modules declare |
-| [Running a server](doc/nodi_running.md) | Setting up, starting and stopping a server, handlers and services, and backups |
-| [Audit](doc/nodi_audit.md) | The audit log, and who reads it |
+| [Core reference](https://github.com/kamokr/nodi/blob/master/doc/nodi_core_reference.md) | Facts, nodes, views, rules, scopes, followers, roles and accounts, actions and signals, and modules |
+| [Values and names](https://github.com/kamokr/nodi/blob/master/doc/nodi_values_and_names.md) | How names, ids and values are serialized and compared |
+| [Persistence](https://github.com/kamokr/nodi/blob/master/doc/nodi_persistence.md) | The SQLite store, secrets on disk, and backups |
+| [Sign-in](https://github.com/kamokr/nodi/blob/master/doc/nodi_sign_in.md) | Passwords, tokens and throttling |
+| [Gateway](https://github.com/kamokr/nodi/blob/master/doc/nodi_gateway.md) | The protocol between clients and the server, and `Nodi.Client` |
+| [Type descriptions](https://github.com/kamokr/nodi/blob/master/doc/nodi_type_descriptions.md) | How a client learns what the server's modules declare |
+| [Running a server](https://github.com/kamokr/nodi/blob/master/doc/nodi_running.md) | Setting up, starting and stopping a server, handlers and services, and backups |
+| [Audit](https://github.com/kamokr/nodi/blob/master/doc/nodi_audit.md) | The audit log, and who reads it |
 
-The [roadmap](doc/docs_roadmap.md) records what is still open, and the [style guide](doc/nodi_style_guide.md) says how the documents are written.
+The [roadmap](https://github.com/kamokr/nodi/blob/master/doc/docs_roadmap.md) records what is still open, and the [style guide](https://github.com/kamokr/nodi/blob/master/doc/nodi_style_guide.md) says how the documents are written.
 
 ## Building and testing
 
@@ -157,13 +137,19 @@ dotnet test Nodi.slnx --filter "TestCategory!=Benchmark"
 
 The benchmark of followers runs with `--filter TestCategory=Benchmark`, and takes about four minutes. Some tests measure times that the documents state; on a slow disk, set the environment variable `NODI_SLOW_DISK`. On a machine that is slower or busier than the one the documents were measured on, set `NODI_TIME_FACTOR` to how many times slower it may be, such as 5 on CI: the tests that depend on the machine's speed then wait longer, allow more time and take more samples, and check the same things.
 
-The access laws are also stated and proved in Isabelle/HOL, in [proof/Nodi_Access.thy](proof/Nodi_Access.thy). With Isabelle2026 installed, `isabelle build -D proof` checks the proofs.
+The access laws are also stated and proved in Isabelle/HOL, in [proof/Nodi_Access.thy](https://github.com/kamokr/nodi/blob/master/proof/Nodi_Access.thy). With Isabelle2026 installed, `isabelle build -D proof` checks the proofs.
 
 ## Releasing
 
-A tag publishes packages to GitHub Packages, through the workflow [publish.yml](.github/workflows/publish.yml), once the tests pass:
+A tag publishes packages to nuget.org, through the workflow [publish.yml](https://github.com/kamokr/nodi/blob/master/.github/workflows/publish.yml), once the tests pass:
 
-- `v0.1.0` publishes the six Nodi packages, whose version is in [Directory.Build.props](Directory.Build.props).
-- `console-v0.1.0` publishes `Nodi.GuiConsole`, whose version is in [its project file](Nodi.GuiConsole/Nodi.GuiConsole.csproj). It depends on the version of `Nodi.Client` in the same commit, so that version is published first.
+- `v0.1.1` publishes the six Nodi packages, whose version is in [Directory.Build.props](https://github.com/kamokr/nodi/blob/master/Directory.Build.props).
+- `console-v0.1.1` publishes `Nodi.GuiConsole`, whose version is in [its project file](https://github.com/kamokr/nodi/blob/master/Nodi.GuiConsole/Nodi.GuiConsole.csproj). It depends on the version of `Nodi.Client` in the same commit, so that version is published first.
 
 If the tag's version is not the version that the projects state, nothing is published. A published version cannot be replaced: a change needs a new version.
+
+The workflow signs in to nuget.org with trusted publishing, so no API key is stored. The repository secret `NUGET_USER` holds the name of the nuget.org account that publishes, and that account has a trusted publishing policy for the repository `kamokr/nodi` and the workflow file `publish.yml`.
+
+## License
+
+Nodi is released under the [MIT License](https://github.com/kamokr/nodi/blob/master/LICENSE).

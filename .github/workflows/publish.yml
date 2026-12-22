@@ -1,9 +1,13 @@
 name: Publish
 
-# A tag publishes packages to GitHub Packages, after the tests pass:
-#   v0.1.0          Nodi's six packages, at the version in Directory.Build.props
-#   console-v0.1.0  Nodi.GuiConsole, at the version in its project file
+# A tag publishes packages to nuget.org, after the tests pass:
+#   v0.1.1          Nodi's six packages, at the version in Directory.Build.props
+#   console-v0.1.1  Nodi.GuiConsole, at the version in its project file
 # The tag's version must be the version that the projects state.
+#
+# The workflow signs in to nuget.org with trusted publishing: the nuget.org account that the
+# repository secret NUGET_USER names has a trusted publishing policy for this repository and
+# the workflow file publish.yml. No API key is stored.
 on:
   push:
     tags:
@@ -12,7 +16,7 @@ on:
 
 permissions:
   contents: read
-  packages: write
+  id-token: write   # the token that NuGet/login exchanges for a nuget.org API key
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -87,13 +91,20 @@ jobs:
           name: packages
           path: packages
 
+      # The API key that this gives is valid for an hour, so it is asked for after the tests.
+      - name: Sign in to nuget.org
+        id: nuget
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
       # A run that is started again skips the packages that it already published.
       # Each package is pushed by its full path: on Windows, dotnet nuget push does not expand "packages/*.nupkg".
       - name: Publish
         shell: pwsh
         env:
-          FEED: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FEED: https://api.nuget.org/v3/index.json
+          TOKEN: ${{ steps.nuget.outputs.NUGET_API_KEY }}
         run: |
           $packages = @(Get-ChildItem packages -Filter *.nupkg)
           if ($packages.Count -eq 0) { throw 'There are no packages to publish.' }
