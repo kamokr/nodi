@@ -71,7 +71,7 @@ public sealed class SignInTimingTests
         }
         var retryAfter = ((Refused)signIns[^1].Exception!.InnerException!).RetryAfter!.Value;
         TestContext.WriteLine($"The last of those that waited finished after {waited.TotalSeconds:F1} s; those refused were told to try again after {retryAfter.TotalSeconds:F1} s");
-        Assert.IsInRange(waited / 2, waited * 2, retryAfter, "about when the waiting ones finish");
+        Assert.IsInRange(waited / Machine.More(2.0), waited * Machine.More(2.0), retryAfter, "about when the waiting ones finish");
 
         var fromKnown = t.Records.Select(r => r.Address.Equals(known)).ToList();
         Assert.HasCount(102, fromKnown);
@@ -106,9 +106,9 @@ public sealed class SignInTimingTests
         }) * 1000 / checks).Last();
 
         TestContext.WriteLine($"A hash {hash:F1} ms, a sign-in {Median(signIns):F1} ms (the document: 68 ms); a check of a token {check:F2} µs (the document: 2 µs)");
-        Assert.IsLessThan(68.0 * 3, hash);
-        Assert.IsLessThan(68.0 * 3, Median(signIns));
-        Assert.IsLessThan(2.0 * 3, check);
+        Assert.IsLessThan(Machine.More(68.0 * 3), hash);
+        Assert.IsLessThan(Machine.More(68.0 * 3), Median(signIns));
+        Assert.IsLessThan(Machine.More(2.0 * 3), check);
     }
 
     /// <summary>A test server whose hashes, including olga's and max's, have as many iterations as a real server's.</summary>

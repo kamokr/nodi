@@ -139,7 +139,7 @@ public sealed class StopTests
                 }
             }
         }).ToList();
-        var working = clients[0].InvokeAsync(Core.RootId, Work.Do, v => v.Set(Work.Milliseconds, 60_000));   // which heeds that it is cancelled
+        var working = clients[0].InvokeAsync(Core.RootId, Work.Do, v => v.Set(Work.Milliseconds, Machine.More(60_000)));   // which heeds that it is cancelled
         await UntilAsync(() => confirmed.Count > 100 && installation.Events.Contains("handler runs"), "writes");
         await app.StopAsync();
         await Task.WhenAll(writing);
@@ -195,7 +195,7 @@ public sealed class StopTests
         await using var app = installation.Build(s => s.AddWork().Run<Stubborn>(), stopIn: TimeSpan.FromSeconds(1), url: $"http://127.0.0.1:{((IPEndPoint)taken.LocalEndpoint).Port}");
         var starting = Stopwatch.StartNew();
         await Assert.ThrowsExactlyAsync<IOException>(() => app.RunAsync());
-        Assert.IsLessThan(TimeSpan.FromSeconds(3.5), starting.Elapsed);
+        Assert.IsLessThan(TimeSpan.FromSeconds(1) + Machine.More(TimeSpan.FromSeconds(2.5)), starting.Elapsed);
         await UntilAsync(() => installation.Events.Contains("stubborn refused"), "it tries to commit");
     }
 
@@ -205,12 +205,12 @@ public sealed class StopTests
         using var installation = new Installation();
         await using var app = await installation.StartAsync(s => s.AddWork().Run<Stubborn>(), stopIn: TimeSpan.FromSeconds(2));
         await using var client = await ConnectAsync(app);
-        var working = client.InvokeAsync(Core.RootId, Work.Do, v => v.Set(Work.Milliseconds, 4000).Set(Work.Stubborn, true));
+        var working = client.InvokeAsync(Core.RootId, Work.Do, v => v.Set(Work.Milliseconds, Machine.More(4000)).Set(Work.Stubborn, true));
         await UntilAsync(() => installation.Events.Contains("handler runs"), "the handler");
         var stopping = Stopwatch.StartNew();
         await app.StopAsync();
         await app.DisposeAsync();   // as RunAsync does
-        Assert.IsLessThan(TimeSpan.FromSeconds(3.5), stopping.Elapsed);
+        Assert.IsLessThan(TimeSpan.FromSeconds(2) + Machine.More(TimeSpan.FromSeconds(1.5)), stopping.Elapsed);
         Assert.IsTrue(installation.Log.Any(l => l.Level == LogLevel.Warning && l.Text.Contains("The services did not end within the time limit", StringComparison.Ordinal)));
         await using (var store = await SqliteStore.OpenAsync(installation.Database, KeyFile.Read(installation.KeyFile)))   // the file is released
         {
@@ -366,7 +366,7 @@ public sealed class StopTests
         public async Task RunAsync(CancellationToken stopping)
         {
             await Task.Delay(Timeout.InfiniteTimeSpan, stopping).ContinueWith(_ => { }, TaskScheduler.Default);
-            await Task.Delay(TimeSpan.FromSeconds(4), CancellationToken.None);
+            await Task.Delay(Machine.More(TimeSpan.FromSeconds(4)), CancellationToken.None);
             events.Enqueue("stubborn commits");
             try
             {

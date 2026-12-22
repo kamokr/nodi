@@ -324,7 +324,7 @@ public sealed class EndpointTests
         var watch = System.Diagnostics.Stopwatch.StartNew();
         for (var id = 1; host.Gateway.Connections > 1; id++)
         {
-            Assert.IsLessThan(5_000, watch.ElapsedMilliseconds, "the silent connection is kept open");
+            Assert.IsLessThan(Machine.More(5_000), watch.ElapsedMilliseconds, "the silent connection is kept open");
             Assert.IsFalse((await alive.AskAsync(Signing.Ping(id))).TryGetProperty("refused", out _));
             await Task.Delay(50);
         }

@@ -35,7 +35,7 @@ public sealed class LogWritingTests
     private static async Task UntilAsync(Func<bool> condition, string what)
     {
         for (var waiting = Stopwatch.StartNew(); !condition(); await Task.Delay(10))
-            Assert.IsLessThan(TimeSpan.FromSeconds(30), waiting.Elapsed, what);
+            Assert.IsLessThan(Machine.More(TimeSpan.FromSeconds(30)), waiting.Elapsed, what);
     }
 
     // ---- E3 ----

@@ -26,6 +26,7 @@
   <ItemGroup>
     <Compile Include="..\Nodi.Tests\Cctv.cs" Link="Kernel\Cctv.cs" />
     <Compile Include="..\Nodi.Tests\MemoryStore.cs" Link="Kernel\MemoryStore.cs" />
+    <Compile Include="..\Nodi.Tests\Machine.cs" Link="Kernel\Machine.cs" />
     <Compile Include="..\Nodi.Tests\TestServer.cs" Link="Kernel\TestServer.cs" />
     <Compile Include="..\Nodi.Sqlite.Tests\Folder.cs" Link="Store\Folder.cs" />
     <Compile Include="..\Nodi.Sqlite.Tests\OldFile.cs" Link="Store\OldFile.cs" />

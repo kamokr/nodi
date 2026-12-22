@@ -32,7 +32,7 @@ internal sealed class Connected : IAsyncDisposable
     /// <summary>Waits until the copy shows what the server has done.</summary>
     public async Task UntilAsync(Func<Reader, bool> holds, string what)
     {
-        for (var i = 0; i < 500 && !holds(Copy); i++)
+        for (var i = 0; i < Machine.More(500) && !holds(Copy); i++)
             await Task.Delay(10);
         Assert.IsTrue(holds(Copy), what);
     }

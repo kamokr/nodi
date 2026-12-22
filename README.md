@@ -153,7 +153,7 @@ dotnet build Nodi.slnx
 dotnet test Nodi.slnx --filter "TestCategory!=Benchmark"
 ```
 
-The benchmark of followers runs with `--filter TestCategory=Benchmark`, and takes about four minutes. Some tests measure times that the documents state; on a slow disk, set the environment variable `NODI_SLOW_DISK`.
+The benchmark of followers runs with `--filter TestCategory=Benchmark`, and takes about four minutes. Some tests measure times that the documents state; on a slow disk, set the environment variable `NODI_SLOW_DISK`. On a machine that is slower or busier than the one the documents were measured on, set `NODI_TIME_FACTOR` to how many times slower it may be, such as 3 on CI: the tests that depend on the machine's speed then wait longer and allow more time, and check the same things.
 
 The access laws are also stated and proved in Isabelle/HOL, in [proof/Nodi_Access.thy](proof/Nodi_Access.thy). With Isabelle2026 installed, `isabelle build -D proof` checks the proofs.
 

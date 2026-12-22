@@ -159,7 +159,7 @@ public sealed class MeasureTests
         Near(131_000, all.Facts, "facts of everything");
         Near(7.7e6, all.Json, "bytes of everything");
         Near(0.85e6, all.Wire, "bytes of everything on the connection");
-        Assert.IsLessThanOrEqualTo(3 * 220, time, "the first message of everything");
+        Assert.IsLessThanOrEqualTo(Machine.More(3 * 220.0), time, "the first message of everything");
 
         // a client searches its copy, which finds what the kernel finds in the view
         await using var boss = await NodiClient.ConnectAsync(host.Server(), await test.Token("boss"));

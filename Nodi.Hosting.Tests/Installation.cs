@@ -103,8 +103,8 @@ internal sealed class Installation : IDisposable
     {
         for (var i = 0; !happened(); i++)
         {
-            if (i > 1500)
-                Assert.Fail($"It did not happen within 15 s: {what}");
+            if (i > Machine.More(1500))
+                Assert.Fail($"It did not happen within {Machine.More(15.0):F0} s: {what}");
             await Task.Delay(10);
         }
     }

@@ -117,12 +117,13 @@ public sealed class AuditTests
         using var installation = new Installation();
         var records = new ConcurrentQueue<RequestRecord>();
         installation.Settings = installation.Settings with { Gateway = installation.Settings.Gateway with { Recorded = records.Enqueue } };
+        var cancelled = Machine.More(60_000);   // the milliseconds of the one that is cancelled
         await using (var app = await installation.StartAsync(stopIn: TimeSpan.FromSeconds(2)))
         {
             await using var client = await ConnectAsync(app);
             var others = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => ConnectAsync(app)));
-            var stubborn = client.InvokeAsync(Core.RootId, Work.Do, v => v.Set(Work.Milliseconds, 4000).Set(Work.Stubborn, true));
-            var working = client.InvokeAsync(Core.RootId, Work.Do, v => v.Set(Work.Milliseconds, 60_000));   // which heeds that it is cancelled
+            var stubborn = client.InvokeAsync(Core.RootId, Work.Do, v => v.Set(Work.Milliseconds, Machine.More(4000)).Set(Work.Stubborn, true));
+            var working = client.InvokeAsync(Core.RootId, Work.Do, v => v.Set(Work.Milliseconds, cancelled));   // which heeds that it is cancelled
             var writing = others.Select(async other =>
             {
                 try
@@ -152,7 +153,7 @@ public sealed class AuditTests
         }
         await using var again = await installation.StartAsync();
         var ended = records.Where(r => !r.Request!.Contains("true", StringComparison.Ordinal)).Select(r => r.Request).ToList();
-        Assert.Contains(r => r!.Contains("60000", StringComparison.Ordinal), ended, "the one that was cancelled");
+        Assert.Contains(r => r!.Contains($"{cancelled}", StringComparison.Ordinal), ended, "the one that was cancelled");
         var made = (await LogOf(again)).Select(e => (e is CommitEntry { Request: { } r } ? r : (e as RequestEntry)?.Request)?.Json).Where(r => r is not null).ToList();
         CollectionAssert.AreEquivalent(ended, made);
         await again.StopAsync();

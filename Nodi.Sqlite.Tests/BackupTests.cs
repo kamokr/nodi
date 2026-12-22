@@ -56,7 +56,7 @@ public sealed class BackupTests
         await engine.DoAsync(Create);
         await engine.DoAsync(s =>
         {
-            for (var i = 0; i < 3000; i++)   // so that a copy takes a while
+            for (var i = 0; i < Machine.More(3000); i++)   // so that a copy takes a while
                 s.Create(Counter, Core.RootId, v => v.Set(Count, i));
         });
 
@@ -68,7 +68,7 @@ public sealed class BackupTests
                 counts[await engine.DoAsync(s => Set(s, count, count))] = count;
         });
         var (backups, whileCommitting) = (new List<string>(), 0);
-        while (backups.Count < 5 || whileCommitting == 0 && backups.Count < 50)
+        while (backups.Count < 5 || whileCommitting == 0 && backups.Count < Machine.More(50))
         {
             backups.Add(folder.File($"backup {backups.Count}.db"));
             var before = engine.Sequence;
