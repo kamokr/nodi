@@ -191,6 +191,17 @@ public sealed class NodeTests
     }
 
     [TestMethod]
+    public async Task A_reference_that_is_an_initial_value_needs_no_permission_of_the_creator()
+    {
+        var to = new Ref("X.To") { To = () => [Channel], Needs = Management, InitialFrom = _ => Id("a1") };
+        var pointer = new NodeType("X.Pointer") { Under = () => [Core.Ambit], Read = LiveView, Manage = LiveView, Properties = [Core.Name, to] };
+        var t = await StartAsync(s => s.Load(new Module("X") { Types = [pointer] }));
+        await t.Do("olga", s => s.Create(pointer, Id("A"), v => v.Set(Core.Name, "x"), Id("p")));
+        Assert.AreEqual(Id("a1"), t.Read("olga").Get(Id("p")).Get(to));
+        await t.Fails(Why.Forbidden, "olga", s => s.Create(pointer, Id("A"), v => v.Set(Core.Name, "x").Set(to, Id("a1")), Id("q")));   // but a write of the creator does
+    }
+
+    [TestMethod]
     public async Task Nodes_that_need_only_each_other_hold_each_other_up_and_go_together()
     {
         var t = await StartAsync();

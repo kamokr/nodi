@@ -52,6 +52,53 @@ public sealed class TakingOutTests
     }
 
     [TestMethod]
+    public async Task A_delete_also_takes_out_what_its_own_scope_has_written()
+    {
+        foreach (var isFirst in new[] { true, false })
+        {
+            var t = await StartAsync();
+            var s = t.Begin();
+            if (!isFirst)
+                s.Delete(Id("ra"));
+            s.Set(Id("ra"), Port, 8001);
+            s.Set(Id("a1"), State, RecorderState.Online);   // a1 is under ra
+            if (isFirst)
+                s.Delete(Id("ra"));
+            await s.CommitAsync();
+            Assert.IsNull(t.Read().World.Find(Id("ra")));
+            Assert.IsNull(t.Read().World.Find(Id("a1")));
+            Assert.IsFalse(t.Store.Facts.Any(f => f.Node == Id("ra") || f.Node == Id("a1")));
+        }
+    }
+
+    [TestMethod]
+    public async Task A_node_whose_essential_reference_the_scope_changes_stays_when_what_it_referred_to_is_deleted()
+    {
+        var t = await StartAsync();
+        await t.Do(null, s => s.Create(Bookmark, Id("B"), v => v.Set(Core.Name, "x").Set(Of, Id("a1")), Id("bm")));
+        var s = t.Begin();
+        s.Set(Id("bm"), Of, Id("b1"));
+        s.Delete(Id("a1"));
+        Assert.IsNotNull(s.Find(Id("bm")));
+        await s.CommitAsync();
+        Assert.AreEqual(Id("b1"), t.Read().Get(Id("bm")).Get(Of));
+    }
+
+    [TestMethod]
+    public async Task A_scope_that_creates_a_node_under_one_that_it_deletes_is_refused()
+    {
+        var t = await StartAsync();
+        foreach (var account in new[] { null, "tom" })
+        {
+            var under = await t.Fails(Why.NotFound, account, s => { s.Create(Channel, Id("ra"), v => v.Set(Core.Name, "new"), Id("a3")); s.Delete(Id("ra")); });
+            Assert.AreEqual((Id("ra"), $"There is no node {Id("ra")}."), (under.Problems[0].Node, under.Problems[0].Text));
+            var needing = await t.Fails(Why.NotFound, account, s => { s.Create(Bookmark, Id("B"), v => v.Set(Core.Name, "x").Set(Of, Id("a1")), Id("bm")); s.Delete(Id("a1")); });
+            Assert.AreEqual((Of.Name, $"There is no node {Id("a1")}."), (needing.Problems[0].Property, needing.Problems[0].Text));
+        }
+        Assert.IsTrue(t.Exists("ra") && t.Exists("a1"));
+    }
+
+    [TestMethod]
     public async Task A_node_created_again_with_the_id_of_a_deleted_one_is_as_it_was_to_a_scope_that_read_it_before()
     {
         var t = await StartAsync();

@@ -25,14 +25,15 @@ public sealed partial class Engine
     }
 
     /// <summary>N4: the nodes, what cannot exist without them, and the references to all of it, removed permanently.</summary>
+    /// <param name="created">Those that the commit creates. They are not removed: a commit that leaves one of them without what it needs is refused.</param>
     /// <returns>The writes that remove them, and the number of nodes.</returns>
-    private (List<Write> Writes, int Nodes) TakingOut(World world, IEnumerable<Uuid> nodes)
+    private (List<Write> Writes, int Nodes) TakingOut(World world, IEnumerable<Uuid> nodes, IReadOnlySet<Uuid>? created = null)
     {
         var gone = nodes.Where(id => world.Find(id) is not null).ToHashSet();
         for (var next = new Queue<Uuid>(gone); next.TryDequeue(out var id);)
         {
             var needing = world.Having(EveryNode.Parent, id).Concat(Schema.Essentials.SelectMany(p => world.Having(p, id).Where(n => Schema.Find(world.Find(n))?.Find(p) is Ref { Essential: true })));
-            foreach (var one in needing.Where(gone.Add))
+            foreach (var one in needing.Where(n => created?.Contains(n) is not true && gone.Add(n)))
                 next.Enqueue(one);
         }
 

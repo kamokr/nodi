@@ -100,13 +100,16 @@ public sealed partial class Engine
         if (scope.Created.Where(id => world.Find(id) is not null).Select(Refusals.IsTaken).ToList() is { Count: > 0 } taken)
             return new(taken);
 
-        // a delete removes what there is when it commits (N4). The root stays, which WhatCannotBe reports, so nothing is removed for it.
+        // a delete removes what there is when it commits, and what the scope itself has written (N4). The root stays, which WhatCannotBe reports, so nothing is removed for it.
         var writer = new WorldReader(Schema, world, scope.AsServer ? null : access);
-        var transition = new Transition(Schema, world,
-        [
-            .. scope.Writes.Where(w => w.Key != Cell.Fact(Core.RootId, EveryNode.Type)).Select(w => new Write(w.Key, w.Value)).Where(w => !TakesOutWhatIsNotThere(writer, w)),
-            .. TakingOut(world, scope.Deleted.Where(id => id != Core.RootId)).Writes,
-        ]);
+        List<Write> writes = [.. scope.Writes.Where(w => w.Key != Cell.Fact(Core.RootId, EveryNode.Type)).Select(w => new Write(w.Key, w.Value)).Where(w => !TakesOutWhatIsNotThere(writer, w))];
+        if (scope.Deleted.Where(id => id != Core.RootId).ToList() is { Count: > 0 } deleted)
+        {
+            var takenOut = TakingOut(world.Write(writes), deleted, scope.Created.ToHashSet()).Writes;
+            var cells = takenOut.Select(w => w.Cell).ToHashSet();
+            writes = [.. writes.Where(w => !cells.Contains(w.Cell)), .. takenOut];   // each cell once, so that what never was there does not count as removed
+        }
+        var transition = new Transition(Schema, world, writes);
         if (Authorize(scope, transition, access) is { Count: > 0 } notAllowed)
             return new(notAllowed);
 
