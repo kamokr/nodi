@@ -14,4 +14,7 @@ internal static class Bounds
 
     /// <summary>The greatest size, in bytes, of a value's JSON text.</summary>
     public const int ValueBytes = 64 * 1024;
+
+    /// <summary>The greatest size, in bytes, of a file, unless the property sets its own.</summary>
+    public const long FileBytes = 16 * 1024 * 1024;
 }

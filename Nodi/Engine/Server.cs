@@ -32,6 +32,9 @@ public sealed class Server(IStore? store = null)
     /// <summary>Tokens, and limits on sign-in attempts.</summary>
     public SignInSettings SignIn { get; init; } = new();
 
+    /// <summary>Limits on uploads, and how long an unused file is there.</summary>
+    public FileSettings Files { get; init; } = new();
+
     /// <summary>Called with the faults of modules: where each happened, and what was thrown. Faults stop nothing else.</summary>
     public Action<string, Exception> OnFault { get; init; } = (where, e) => Trace.TraceError($"A fault in {where}: {e}");
 

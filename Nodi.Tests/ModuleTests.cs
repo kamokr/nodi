@@ -12,6 +12,7 @@ namespace Nodi.Tests;
 internal sealed record OfDays(Days On);
 internal sealed record OfMaybes(ImmutableArray<int?> Numbers);
 internal sealed record OfSecret(Secret Pin);
+internal sealed record OfFile(FileRef? File);
 internal sealed record OfObject(object Any);
 [JsonConverter(typeof(AsText))] internal sealed record Converted(int X);
 internal sealed record OfConverted([property: JsonConverter(typeof(AsNumber))] string X);
@@ -112,6 +113,17 @@ public sealed class ModuleTests
             (With("M.T", [new Property<string>("M.A") { Choices = ["a", null!] }]), "Choices cannot be serialized as a value"),
             (With("M.T", [new Property<Secret>("M.Pin") { Choices = [new("1234")] }]), "Choices are not for secrets, because clients receive them"),
             (With("M.T", extension: new Extension(Core.Ambit) { Read = P, Manage = P, Properties = [new Property<int>("M.A") { Required = true }] }), "is required, but has no initial value"),
+            // files (Files' B2)
+            (With("M.T", [new Property<FileRef>("M.F") { Memory = true }]), "M.F: files are named by what is stored, and Memory is not"),
+            (With("M.T", [new Property<FileRef>("M.F") { Initial = Papers.Unknown }]), "Initial is not for files"),
+            (With("M.T", [new Map<FileRef>("M.F") { Choices = [Papers.Unknown] }]), "Choices are not for files"),
+            (With("M.T", [new Property<FileRef>("M.F") { Min = Papers.Unknown }]), "Min and Max are for numbers"),
+            (With("M.T", [new Property<FileRef>("M.F") { MaxLength = 3 }]), "MaxLength is for strings"),
+            (With("M.T", [new Property<FileRef>("M.F") { Accept = ["image/png", "Image/PNG"] }]), "Accept lists Image/PNG, which is neither"),
+            (With("M.T", [new Refs<FileRef>("M.F") { Accept = ["*/*"] }]), "Accept lists */*, which is neither"),
+            (With("M.T", [new Property<string>("M.A") { MaxSize = 9 }]), "MaxSize, Accept and AuditDownloads are for files, not for String"),
+            (With("M.T", [new Property<string>("M.A") { Accept = ["image/png"] }]), "MaxSize, Accept and AuditDownloads are for files"),
+            (With("M.T", [new Property<string>("M.A") { AuditDownloads = true }]), "MaxSize, Accept and AuditDownloads are for files"),
         })
             StringAssert.Contains(Problems(module), problem, Problems(module));
 
@@ -124,6 +136,21 @@ public sealed class ModuleTests
         var pin = new Property<Secret>("M.Pin");
         var open = new NodeAction("M.Open", P) { When = [pin.Is(new Secret("1234"))] };
         StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [new NodeType("M.T") { Under = () => [Core.Ambit], Manage = P, Properties = [pin], Actions = [open] }] }), "M.Open: depends on M.Pin, which holds secrets");
+
+        var file = new Property<FileRef>("M.F");
+        foreach (var (action, signal, isMemory, problem) in new (NodeAction?, Signal?, bool, string)[]
+        {
+            (new NodeAction("M.Act", P) { When = [file.Is(Papers.Unknown)] }, null, false, "M.Act: depends on M.F, which holds files"),
+            (new NodeAction("M.Act", P) { Results = [file] }, null, false, "M.F: holds files, and what an action returns names none"),
+            (null, new Signal("M.Sent", P) { Payload = [file] }, false, "M.F: holds files, and a signal names none"),
+            (null, null, true, "M.F: holds files, and a M.T, which is Memory, names none"),
+        })
+        {
+            var holding = new NodeType("M.T") { Under = () => [Core.Ambit], Manage = P, Memory = isMemory, Properties = [file], Actions = action is null ? [] : [action], Signals = signal is null ? [] : [signal] };
+            StringAssert.StartsWith(Problems(new Module("M") { Permissions = [P], Types = [holding] }), problem);
+        }
+        var ofPassing = new Module("N") { Extensions = [new Extension(passing) { Read = P, Manage = P, Properties = [new Property<FileRef>("N.F")] }] };
+        StringAssert.Contains(Problems(new Module("M") { Permissions = [P], Types = [passing] }, ofPassing), "N.F: holds files, and a M.Passing, which is Memory, names none");
     }
 
     [TestMethod]
@@ -132,7 +159,7 @@ public sealed class ModuleTests
         foreach (var property in new Property[]
         {
             new Property<int[]>("M.A"), new Property<int?>("M.A"), new Property<DateTime>("M.A"), new Property<Guid>("M.A"), new Property<char>("M.A"), new Property<NoRecord>("M.A"), new Property<NoRecordEither>("M.A"),
-            new Property<ImmutableArray<int?>>("M.A"), new Property<ImmutableArray<Secret>>("M.A"), new Property<ImmutableArray<object>>("M.A"), new Property<OfMaybes>("M.A"), new Property<OfSecret>("M.A"), new Property<OfObject>("M.A"),
+            new Property<ImmutableArray<int?>>("M.A"), new Property<ImmutableArray<Secret>>("M.A"), new Property<ImmutableArray<FileRef>>("M.A"), new Property<OfFile>("M.A"), new Property<ImmutableArray<object>>("M.A"), new Property<OfMaybes>("M.A"), new Property<OfSecret>("M.A"), new Property<OfObject>("M.A"),
             new Property<Days>("M.A"), new Property<OfDays>("M.A"), new Property<Converted>("M.A"), new Property<OfConverted>("M.A"), new Property<OfNumberAsText>("M.A"), new Property<NumbersAsText>("M.A"),
             new Property<OfTwoTypes>("M.A"), new Property<LeftOutIfNull>("M.A"), new Property<InAnotherOrder>("M.A"), new Property<TwiceOneName>("M.A"), new Property<OfThrowing>("M.A"),
             new Property<WithSetter>("M.A"), new Property<WithPrivateSetter>("M.A"), new Property<WithField>("M.A"), new Property<WithIgnoredSetter>("M.A"), new Property<WithInternalSetter>("M.A"), new Property<WithInternalObject>("M.A"), new Property<Writable>("M.A"),
@@ -143,7 +170,7 @@ public sealed class ModuleTests
         foreach (var property in new Property[]
         {
             new Property<Kind>("M.A"), new Property<Address>("M.A"), new Property<Tree>("M.A"), new Property<Area>("M.A"), new Property<Position>("M.A"), new Property<Span<int>>("M.A"), new Property<WithInternal>("M.A"),
-            new Property<OfMany>("M.A"), new Property<ImmutableArray<ImmutableArray<string>>>("M.A"), new Property<Secret>("M.A"), new Map<Secret>("M.A"), new Refs<TimeSpan>("M.A"),
+            new Property<OfMany>("M.A"), new Property<ImmutableArray<ImmutableArray<string>>>("M.A"), new Property<Secret>("M.A"), new Map<Secret>("M.A"), new Refs<TimeSpan>("M.A"), new Property<FileRef>("M.A"), new Map<FileRef>("M.A"), new Refs<FileRef>("M.A"),
         })
             Assert.AreEqual("", Problems(With("M.T", [property])), $"{property.ValueType}");
     }

@@ -37,6 +37,7 @@ internal sealed class TestServer
     public SignInSettings SignIn { get; }
     public TestTime Time { get; private init; } = new();
     public int LogLength { get; private init; } = 100_000;
+    public FileSettings Files { get; private init; } = new();
     public Engine Engine { get; private set; } = null!;
 
     /// <summary>The faults of modules, by where they occurred.</summary>
@@ -47,26 +48,26 @@ internal sealed class TestServer
 
     /// <param name="setup">What to load in addition.</param>
     /// <param name="signIn">Null: <see cref="Quick"/>.</param>
-    public static async Task<TestServer> StartAsync(Action<Server>? setup = null, int logLength = 100_000, SignInSettings? signIn = null)
+    public static async Task<TestServer> StartAsync(Action<Server>? setup = null, int logLength = 100_000, SignInSettings? signIn = null, FileSettings? files = null)
     {
-        var test = await StartEmptyAsync(s => { Cctv.LoadInto(s); setup?.Invoke(s); }, logLength: logLength, signIn: signIn);
+        var test = await StartEmptyAsync(s => { Cctv.LoadInto(s); setup?.Invoke(s); }, logLength: logLength, signIn: signIn, files: files);
         await test.Do(null, Fill);
         return test;
     }
 
     /// <summary>Only with what the store holds and <paramref name="setup"/> loads.</summary>
-    public static Task<TestServer> StartEmptyAsync(Action<Server>? setup = null, MemoryStore? store = null, int logLength = 100_000, SignInSettings? signIn = null)
-        => new TestServer(setup ?? (_ => { }), store ?? new(), signIn ?? Quick) { LogLength = logLength }.StartEngineAsync();
+    public static Task<TestServer> StartEmptyAsync(Action<Server>? setup = null, MemoryStore? store = null, int logLength = 100_000, SignInSettings? signIn = null, FileSettings? files = null)
+        => new TestServer(setup ?? (_ => { }), store ?? new(), signIn ?? Quick) { LogLength = logLength, Files = files ?? new() }.StartEngineAsync();
 
     /// <summary>Another one, with the same facts and time.</summary>
     /// <param name="setup">What it loads. Null: the same.</param>
     /// <param name="signIn">Null: the same, and so the same token key only where one was given.</param>
     public Task<TestServer> RestartAsync(Action<Server>? setup = null, int? logLength = null, SignInSettings? signIn = null)
-        => new TestServer(setup ?? _setup, Store.Copy(), signIn ?? SignIn) { Time = Time, LogLength = logLength ?? LogLength }.StartEngineAsync();
+        => new TestServer(setup ?? _setup, Store.Copy(), signIn ?? SignIn) { Time = Time, LogLength = logLength ?? LogLength, Files = Files }.StartEngineAsync();
 
     private async Task<TestServer> StartEngineAsync()
     {
-        var server = new Server(Store) { Time = Time, LogLength = LogLength, OnFault = (where, _) => Faults.Enqueue(where), SignIn = SignIn with { Recorded = Records.Enqueue } };
+        var server = new Server(Store) { Time = Time, LogLength = LogLength, Files = Files, OnFault = (where, _) => Faults.Enqueue(where), SignIn = SignIn with { Recorded = Records.Enqueue } };
         _setup(server);
         Assert.IsEmpty(server.NotLoaded, string.Join("\n", server.NotLoaded.SelectMany(n => n.Problems)));
         Engine = await server.StartAsync();

@@ -11,11 +11,13 @@ public sealed class ProblemTests
     private static readonly Property<string> Code = new("X.Code") { Pattern = "[a-z]+" };
     private static readonly Property<string> Size = new("X.Size") { Choices = ["s", "m"] };
     private static readonly Map<int> Marks = new("X.Marks") { MaxCount = 1 };
+    private static readonly Property<FileRef> Icon = new("X.Icon") { MaxSize = 5, Accept = ["image/*"] };
+    private static readonly Property<FileRef> Attached = new("X.Attached");
     private static readonly Ref To = new("X.To") { To = () => [Channel] };
     private static readonly Ref On = new("X.On") { To = () => [Recorder], Essential = true };
     private static readonly Refs Shown = new("X.Shown") { To = () => [Channel] };
-    private static readonly NodeType Thing = new("X.Thing") { Under = () => [Core.Ambit], Manage = Management, Properties = [Core.Name, Code, Size, Marks, To, On, Shown] };
-    private static readonly NodeAction Check = new("X.Check", LiveView) { Arguments = [Code, To] };
+    private static readonly NodeType Thing = new("X.Thing") { Under = () => [Core.Ambit], Manage = Management, Properties = [Core.Name, Code, Size, Marks, To, On, Shown, Icon, Attached] };
+    private static readonly NodeAction Check = new("X.Check", LiveView) { Arguments = [Code, To, Icon] };
 
     private static async Task<TestServer> StartAsync()
     {
@@ -30,6 +32,10 @@ public sealed class ProblemTests
     public async Task Each_problem_with_a_write_carries_the_name_reason_node_and_property_of_the_table()
     {
         var t = await StartAsync();
+        var (scope, none) = (t.Begin(), Papers.Unknown);
+        var file = await scope.CreateFileAsync("a.pdf", "application/pdf", Papers.Bytes(6));
+        scope.Set(Id("t"), Attached, file);
+        await scope.CommitAsync();
         var cases = new (Action<Scope> Work, Why Why, string Name, string? Node, string? Property)[]
         {
             (s => s.Create(Recorder, Id("A"), null, Id("r2")), Why.Invalid, "Nodi.Required", "r2", "Cctv.Host"),
@@ -44,6 +50,9 @@ public sealed class ProblemTests
             (s => s.Set(Id("ra"), Host, new string('h', 70_000)), Why.Invalid, "Nodi.TooLong", null, "Cctv.Host"),
             (s => s.Put(Id("t"), Marks, "", 1), Why.Invalid, "Nodi.NoKey", null, "X.Marks"),
             (s => s.Set(Id("t"), To, Id("ra")), Why.Invalid, "Nodi.WrongTarget", "t", "X.To"),
+            (s => s.Set(Id("t"), Icon, file), Why.Invalid, "Nodi.MaxSize", "t", "X.Icon"),
+            (s => s.Set(Id("t"), Icon, file), Why.Invalid, "Nodi.Accept", "t", "X.Icon"),
+            (s => s.Set(Id("t"), Icon, none), Why.NotFound, "Nodi.NoFile", "t", "X.Icon"),
             (s => s.Clear(Id("t"), On), Why.Invalid, "Nodi.Essential", "t", "X.On"),
             (s => s.Create(Thing, Id("A"), v => v.Set(Core.Name, "u"), Id("u")), Why.Invalid, "Nodi.WouldNotExist", "u", null),
             (s => s.Expect(Id("ra"), Port, 1), Why.Conflict, "Nodi.NotAsSeen", "ra", "Cctv.Port"),
@@ -60,6 +69,9 @@ public sealed class ProblemTests
         var refused = await Fails(Why.Invalid, () => t.Invoke("boss", "A", Check, v => v.Set(Code, "A1").Set(To, Id("ra"))));
         Carries(refused, Why.Invalid, "Nodi.Pattern", null, "X.Code");
         Carries(refused, Why.Invalid, "Nodi.WrongTarget", null, "X.To");
+        refused = await Fails(Why.Invalid, () => t.Invoke("boss", "A", Check, v => v.Set(Icon, Papers.Unknown)));
+        Carries(refused, Why.Invalid, "Nodi.MaxSize", null, "X.Icon");
+        Carries(refused, Why.NotFound, "Nodi.NoFile", null, "X.Icon");
     }
 
     private static void Carries(Refused refused, Why why, string name, string? node, string? property)

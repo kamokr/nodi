@@ -20,7 +20,7 @@ As in the core, the numbered statements (T1, T2, ...) are the laws, and the text
 
 **T1.** A server has one **description** of what its loaded modules declare, Nodi's own module included. It is a JSON object, computed from the declarations alone. It is the same for every account, and it does not change while the server runs.
 
-**T2.** The description lists every permission that the modules declare, and every type with its properties, rules, actions and signals, including those that extensions add to it (M2). It leaves out what only the server uses: the functions of rules, initial values (F3), whether an action acts as the server (C3), and whether its invocations are recorded in the audit log ([Audit](nodi_audit.md), E2). *(not built yet)* It also leaves out whether downloads from a property are recorded ([Files](nodi_files.md), B9).
+**T2.** The description lists every permission that the modules declare, and every type with its properties, rules, actions and signals, including those that extensions add to it (M2). It leaves out what only the server uses: the functions of rules, initial values (F3), whether an action acts as the server (C3), and whether its invocations are recorded in the audit log ([Audit](nodi_audit.md), E2). It also leaves out whether downloads from a property are recorded ([Files](nodi_files.md), B9).
 
 **T3.** The description names every permission that applies, with the defaults filled in. For each property of a type, it names the permission that reads it and the one that writes it, even where the declaration leaves them to the type or to the extension. For each reference in a property of a type or in an argument, it names the permission that an account needs on a node in order to refer to it.
 
@@ -78,8 +78,8 @@ The `arguments` and `results` of an action and the `payload` of a signal are lis
 | `memory` | A property of a type | `true`, if the property is `Memory`, so that what it holds does not survive a restart (F4) |
 | `required` | Every property | `true`, if it must not be empty |
 | `min`, `max`, `max_length`, `pattern`, `choices` | A property with a `value_type` | The limits on each value, if they are set |
-| `max_size` *(not built yet)* | A property that holds files | The largest size of a file, in bytes |
-| `accept` *(not built yet)* | A property that holds files | The media types that a file can have, if `Accept` is set |
+| `max_size` | A property that holds files | The largest size of a file, in bytes |
+| `accept` | A property that holds files | The media types that a file can have, if `Accept` is set |
 | `max_count` | A `map` or a `refs` | The largest number of elements that it can hold |
 
 Values in a description (`min`, `max`, `choices`, and the `values` of a condition) have the JSON of their value type (W7). The names that Nodi reserves for facts, such as `Nodi.Parent`, are not described, because no module declares them (W12).
@@ -122,7 +122,7 @@ This is part of the description of the core's `Cctv` module:
 
 | `value_type` | The value is |
 |---|---|
-| A string | A value of one of the single types in the table of W7. The string is the C# name of the type in `snake_case`: `string`, `bool`, `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`, `double`, `decimal`, `date_only`, `time_only`, `date_time_offset`, `time_span`, `uuid` or `secret`. *(not built yet)* For a `FileRef`, it is `file`. |
+| A string | A value of one of the single types in the table of W7. The string is the C# name of the type in `snake_case`: `string`, `bool`, `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`, `double`, `decimal`, `date_only`, `time_only`, `date_time_offset`, `time_span`, `uuid` or `secret`. For a `FileRef`, it is `file`. |
 | `{"enum": […]}` | One of the listed members of an enum. Each has a `name`, as it is serialized, and a `display_name`. |
 | `{"record": […]}` | A record with the listed members. Each has a `name`, which is its JSON key, a `display_name` and a `value_type`, and `nullable`, which is `true`, if it allows `null`. |
 | `{"array": …}` | An array whose elements have this value type |

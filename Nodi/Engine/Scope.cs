@@ -93,6 +93,18 @@ public sealed class Scope : Reader
         Write([new(type, null)]);
     }
 
+    /// <summary>Creates a file, which this scope and those that <see cref="Renew"/> makes of it can write into properties. It is deleted after a while if none of them commits it (Files' B4).</summary>
+    /// <param name="name">One that <see cref="FileRef.IsName"/> allows.</param>
+    /// <param name="mediaType">One that <see cref="FileRef.IsMediaType"/> allows.</param>
+    /// <param name="content">Read to its end.</param>
+    /// <exception cref="Refused"><see cref="Why.Invalid"/>: the server does not hold files.</exception>
+    public async Task<FileRef> CreateFileAsync(string name, string mediaType, Stream content, CancellationToken cancelled = default)
+    {
+        var file = await _engine.CreateFileAsync(name, mediaType, content, cancelled).ConfigureAwait(false);
+        Files.Add(file);
+        return file;
+    }
+
     /// <summary>Sends a signal, which the followers of the node deliver if the commit succeeds.</summary>
     public void Send(Uuid node, Signal signal, Action<Values>? values = null)
     {
@@ -209,7 +221,7 @@ public sealed class Scope : Reader
     /// </summary>
     public Scope Renew()
     {
-        var scope = new Scope(_engine, Account, AsServer) { IsOfAction = IsOfAction, Invoked = Invoked, Request = Request };
+        var scope = new Scope(_engine, Account, AsServer) { IsOfAction = IsOfAction, Invoked = Invoked, Request = Request, Files = Files };
         scope.Write([.. Writes.Where(w => !Given.Contains(w.Key)).Select(w => new Write(w.Key, w.Value))]);
         foreach (var node in Created)
             scope.GiveInitialValues(node, scope.MembersOf(node)!);
@@ -245,6 +257,9 @@ public sealed class Scope : Reader
     internal IEnumerable<Uuid> Created => Writes.Where(w => w.Key.Property == EveryNode.Type && w.Value is not null).Select(w => w.Key.Node);
     internal IEnumerable<Uuid> Deleted => Writes.Where(w => w.Key.Property == EveryNode.Type && w.Value is null).Select(w => w.Key.Node);
     internal List<SentSignal> Signals { get; } = [];
+
+    /// <summary>The files that it, or one that it renews, has created, and those that its handler received as arguments (Files' B5).</summary>
+    internal HashSet<FileRef> Files { get; init; } = [];
     internal bool IsOfAction { get; init; }
 
     /// <summary>The action whose handler it is for, which the store is told with its commit. Null: it is not the scope of an action.</summary>
@@ -274,7 +289,7 @@ public sealed class Scope : Reader
 
     private void Write(Uuid node, Property property, Key key, Held? held) => Write([new(Declared(node, property.Name, key), held)]);
 
-    private void Write(IReadOnlyList<Write> writes)
+    internal void Write(IReadOnlyList<Write> writes)
     {
         if (IsCommitted)
             throw new InvalidOperationException("The scope has already been committed.");

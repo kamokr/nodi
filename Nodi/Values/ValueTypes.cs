@@ -14,22 +14,22 @@ internal static class ValueTypes
     /// <summary>The types that are not composed of others, except for enums, and the names that a description gives them (T4).</summary>
     private static readonly Dictionary<Type, string> Single = new()
     {
-        [typeof(string)] = "string", [typeof(bool)] = "bool", [typeof(Uuid)] = "uuid", [typeof(Secret)] = "secret",
+        [typeof(string)] = "string", [typeof(bool)] = "bool", [typeof(Uuid)] = "uuid", [typeof(Secret)] = "secret", [typeof(FileRef)] = "file",
         [typeof(byte)] = "byte", [typeof(sbyte)] = "sbyte", [typeof(short)] = "short", [typeof(ushort)] = "ushort",
         [typeof(int)] = "int", [typeof(uint)] = "uint", [typeof(long)] = "long", [typeof(ulong)] = "ulong",
         [typeof(float)] = "float", [typeof(double)] = "double", [typeof(decimal)] = "decimal",
         [typeof(DateOnly)] = "date_only", [typeof(TimeOnly)] = "time_only", [typeof(DateTimeOffset)] = "date_time_offset", [typeof(TimeSpan)] = "time_span",
     };
 
-    public static bool IsValue(Type type) => type == typeof(Secret) || IsPlain(type, []);
+    public static bool IsValue(Type type) => IsNeverInside(type) || IsPlain(type, []);
 
     /// <summary>Numbers, dates, times and durations.</summary>
-    public static bool IsOrdered(Type type) => Single.ContainsKey(type) && type != typeof(string) && type != typeof(bool) && type != typeof(Uuid) && type != typeof(Secret);
+    public static bool IsOrdered(Type type) => Single.ContainsKey(type) && type != typeof(string) && type != typeof(bool) && type != typeof(Uuid) && !IsNeverInside(type);
 
     public static bool HasLength(Type type) => type == typeof(string) || type == typeof(Secret) || IsArray(type);
 
-    /// <summary>Whether nodes can be looked up by it: it is a single value, and not a secret.</summary>
-    public static bool IsSimple(Type type) => (Single.ContainsKey(type) && type != typeof(Secret)) || IsEnum(type);
+    /// <summary>Whether nodes can be looked up by it: it is a single value, and neither a secret nor the name of a file.</summary>
+    public static bool IsSimple(Type type) => (Single.ContainsKey(type) && !IsNeverInside(type)) || IsEnum(type);
 
     public static bool IsArray(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ImmutableArray<>);
 
@@ -42,11 +42,14 @@ internal static class ValueTypes
     /// <summary>The members that a record has in JSON, in their order: all but those that <c>[JsonIgnore]</c> leaves out.</summary>
     public static IEnumerable<JsonPropertyInfo> MembersOf(JsonTypeInfo record) => record.Properties.Where(p => p.Get is not null);
 
+    /// <summary>A secret or a file, which a cell holds by itself: never inside a record or an array.</summary>
+    private static bool IsNeverInside(Type type) => type == typeof(Secret) || type == typeof(FileRef);
+
     /// <param name="asked">Records that are being examined: one may hold others of its type.</param>
     private static bool IsPlain(Type type, HashSet<Type> asked)
         => IsSimple(type)
         || (IsArray(type) && IsPlain(type.GetGenericArguments()[0], asked))   // not of Nullable<T>: an array contains no null
-        || (IsRecord(type) && (!asked.Add(type) || IsPlainRecord(type, asked)));
+        || (IsRecord(type) && !IsNeverInside(type) && (!asked.Add(type) || IsPlainRecord(type, asked)));
 
     /// <summary>An enum whose values are serialized as one name each. With <c>[Flags]</c>, .NET serializes combined values as several names in one string.</summary>
     private static bool IsEnum(Type type) => type.IsEnum && !type.IsDefined(typeof(FlagsAttribute));

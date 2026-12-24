@@ -219,7 +219,7 @@ public sealed class FileTests
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => SaveAsync(number), $"{number}");
         await SaveAsync(10);
 
-        Task SaveAsync(long number) => store.SaveAsync(new StoredCommit(number, DateTimeOffset.UnixEpoch, null, false, null, [new(Id("A"), Core.Name.Name, null, $"\"{number}\"")], [], [], new HashSet<string>()));
+        Task SaveAsync(long number) => store.SaveAsync(new StoredCommit(number, DateTimeOffset.UnixEpoch, null, false, null, [new(Id("A"), Core.Name.Name, null, $"\"{number}\"")], [], [], new HashSet<string>(), new HashSet<string>()));
     }
 
     /// <returns>How SQLite would execute the query.</returns>

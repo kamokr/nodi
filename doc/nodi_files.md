@@ -6,7 +6,7 @@ Systems built on Nodi also hold pictures, documents and other files, such as the
 
 It builds on the [core](nodi_core_reference.md), and uses the [Gateway](nodi_gateway.md) for the endpoints and [Persistence](nodi_persistence.md) for the folder. It is written for those who build the kernel, the store, the Gateway, `Nodi.Client` and `Nodi.Hosting`; for authors of modules and clients; and for those who operate servers.
 
-Its decisions are confirmed (2026-12-24), except for the last one, which is proposed ([Decisions](#decisions)). It is not built yet. The changes that it needs in other documents are written there, marked *(not built yet)*:
+Its decisions are confirmed (2026-12-24, [Decisions](#decisions)). The kernel's part is built. The parts of the store, the Gateway, `Nodi.Client` and `Nodi.Hosting` are not. The changes that this document needs in others are written there, and those that are not built are marked *(not built yet)*:
 
 | Document | Changes |
 |---|---|
@@ -118,27 +118,30 @@ For each account, the server limits:
 | Limit | Default |
 |---|---|
 | Uploads at the same time | 4 |
-| Unused files | 1 000 |
+| Unused files, including those that are being uploaded | 1 000 |
 | The size of the unused files together, in which an upload counts with its `Content-Length` as soon as it starts | 1 GiB |
 
-These limits, and the time after which an unused file is deleted, are settings of the server.
+These limits, and the time after which an unused file is deleted, are settings of the server: `Uploads`, `UnusedFiles`, `UnusedBytes` and `UnusedLifetime` in `Files`.
 
 **B5.** A scope writes a `FileRef` into a cell that does not already hold it only if the file is **there for the scope**, and the `FileRef` is exactly the one that the server returned. Otherwise, the commit is refused as `NotFound` (`Nodi.NoFile`). A file is there for a scope if one of these holds:
 
 - The file is unused, and the scope's account uploaded it for this place.
-- A cell that the scope reads names the file.
-- The file is an argument of the action whose handler has the scope.
+- A cell that the scope reads names the file. What the commit itself writes does not count.
+- The file is an argument of the action whose handler has the scope, and has not been deleted since the action was invoked.
 - The scope created the file itself, before or after a `Renew`.
 
 An argument of an action takes a `FileRef` under the first two conditions, judged for the caller.
+
+An initial value that is computed from other properties names a file only if a property holds that file already, or holds it because of the same scope. If it names any other file, that is a fault of the module, and the property has no initial value.
 
 In the kernel:
 
 | | |
 |---|---|
-| `engine.UploadAsync(account, place, name, mediaType, size, content)` | Uploads a file for an account (B3, B4) and returns its `FileRef`. `FilePlace` has a method for each of the three kinds of place. |
+| `engine.UploadAsync(account, place, name, mediaType, size, content)` | Uploads a file for an account (B3, B4) and returns its `FileRef`. `FilePlace` has a method for each of the three kinds of place, `Of`, `OfNew` and `OfArgument`, and one that takes names from outside the server, `Named`. |
+| `engine.FindFile(account, node, property, file)` | The `FileRef` that an account reads there, by the id of the file (B6) |
 | `engine.OpenFile(account, node, property, file)`, `engine.OpenFile(file)` | The bytes as a stream, for an account (B6) and for the server |
-| `c.OpenFile(argument)` | The bytes of an argument, in a handler |
+| `c.OpenFile(argument)`, `c.OpenFile(file)` | The bytes of an argument, and of any other file, in a handler |
 | `scope.CreateFileAsync(name, mediaType, content)` | A file that server code creates, such as a snapshot from a camera. It is unused until the scope commits it (B4). The limits for each account do not apply to it. |
 
 A server whose store does not hold files refuses every upload (`Nodi.NoFiles`).
@@ -285,7 +288,7 @@ server.Handle(Cctv.TakeSnapshot, async c =>
 
 ## Testing the laws
 
-These tests are to be written with the code:
+The tests of the kernel's part are written. The others are to be written with the code:
 
 | Test | Checks |
 |---|---|
@@ -311,7 +314,7 @@ These tests are to be written with the code:
 
 ## Decisions
 
-These decisions are confirmed (2026-12-24), except for the last one, which is proposed.
+All of these decisions are confirmed (2026-12-24).
 
 | Decision | Why | What it costs, and what changing it takes |
 |---|---|---|
@@ -329,7 +332,7 @@ These decisions are confirmed (2026-12-24), except for the last one, which is pr
 | **A file that is replaced or removed is deleted at once** (B8). | Deletes are final in Nodi (N4), and nothing has to be cleaned up later. | A user who replaces a picture by mistake needs the original or a backup. Retaining files for as long as the audit log names them would show what was replaced, but would take disk space that no one sees. |
 | **The backups in a folder share one folder of files** (P8, H9). | A file never changes, so each is copied once, and seven backups do not take seven times the space. | A backup is no longer a single file: whoever copies one elsewhere copies `files` with it. If a file in the shared folder is damaged, it is damaged for every backup that names it. |
 | **Uploads are not recorded in the audit log, and downloads only from properties that ask for it** (B9). | An upload changes nothing, like a `form`, and the `write` or `invoke` that uses the file is recorded with its name and size (G12). Clients download most pictures only to show them, but for some documents it matters who has read them. | The module's author decides, not the operator, as for actions (E2). The log does not show refused uploads. |
-| **The record of a download is that of a request,** and every request makes one, including refused ones, those for a part of a file, and those answered with 304 (B9). *Proposed.* | The log needs no new kind of record, and is searched and read as before. A browser that already has the file can show it after a 304, so that answer counts as reading too. | A viewer that loads a file in parts makes an entry for each part. Recording only the first part would take a definition of what belongs to one download. |
+| **The record of a download is that of a request,** and every request makes one, including refused ones, those for a part of a file, and those answered with 304 (B9). | The log needs no new kind of record, and is searched and read as before. A browser that already has the file can show it after a 304, so that answer counts as reading too. | A viewer that loads a file in parts makes an entry for each part. Recording only the first part would take a definition of what belongs to one download. |
 
 ---
 

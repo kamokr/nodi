@@ -122,7 +122,7 @@ public sealed class LawTests
             .. Like("olga", "olga2", EveryNode.Type, EveryNode.Parent, Core.Login.Name),     // the login of olga, and no name
             new(Id("rb"), Port.Name, null, "0"),
             new(Id("b1"), Core.Name.Name, null, null),
-        ], [], [], new HashSet<string>()));
+        ], [], [], new HashSet<string>(), new HashSet<string>()));
         var broken = await t.RestartAsync();
         Assert.AreEqual("b1 Nodi.Required Nodi.Name, olga Nodi.OwnLogin, olga2 Nodi.OwnLogin, olga2 Nodi.Required Nodi.Name, r2 Cctv.OwnHost, ra Cctv.OwnHost, rb Nodi.Min Cctv.Port",
             string.Join(", ", Broken(broken.Engine).Keys.Order(StringComparer.Ordinal)));

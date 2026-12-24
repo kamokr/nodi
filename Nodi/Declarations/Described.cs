@@ -95,6 +95,10 @@ internal sealed class Described
             made = made with { Pattern = pattern.GetString() };
         if (property.TryGetProperty("choices", out var choices))
             made = made with { Choices = [.. choices.EnumerateArray().Select(Value)] };
+        if (property.TryGetProperty("max_size", out var size))
+            made = made with { MaxSize = size.GetInt64() };
+        if (property.TryGetProperty("accept", out _))
+            made = made with { Accept = Names(property, "accept") };
         return made;
 
         static T Value(JsonElement json) => json.Deserialize<T>(NodiJson.Options)!;

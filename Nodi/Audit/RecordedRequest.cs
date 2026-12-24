@@ -7,8 +7,8 @@ namespace Nodi;
 
 /// <summary>
 /// A request as its record holds it (G12), and which nodes it concerns (Audit's E6): each write belongs to its node, an
-/// invocation to the node of the action, and a search of the log to the node and to the account that it looks for. Shortening a
-/// record can replace an id by its size: what then belongs to an unknown node belongs to the root (E7).
+/// invocation to the node of the action, a download to the node that holds the file, and a search of the log to the node and to the
+/// account that it looks for. Shortening a record can replace an id by its size: what then belongs to an unknown node belongs to the root (E7).
 /// </summary>
 internal sealed class RecordedRequest : IDisposable
 {
@@ -48,11 +48,12 @@ internal sealed class RecordedRequest : IDisposable
         {
             var action = Request.TryGetProperty("action", out var name) && name.ValueKind == JsonValueKind.String ? schema.FindAction(name.GetString()!) : null;
             var invoked = Request.TryGetProperty("action", out _);
-            var hidden = invoked && !(Request.TryGetProperty("node", out var node) && reads(IdOf(node)));
+            var downloaded = Request.TryGetProperty("op", out var op) && op is { ValueKind: JsonValueKind.String } && op.ValueEquals("download");
+            var hidden = (invoked || downloaded) && !(Request.TryGetProperty("node", out var node) && reads(IdOf(node)));
             w.WriteStartObject();
             foreach (var member in Request.EnumerateObject())
             {
-                if (hidden ? member.Name is "node" or "action" or "arguments" : IsPart(member) && !reads(IdOf(member.Value)))
+                if (hidden ? member.Name is "node" or "action" or "arguments" or "property" or "file" or "value" : IsPart(member) && !reads(IdOf(member.Value)))
                     continue;
                 w.WritePropertyName(member.Name);
                 if (member.Name == "writes")
@@ -65,13 +66,13 @@ internal sealed class RecordedRequest : IDisposable
                 else if (invoked && member is { Name: "arguments", Value.ValueKind: JsonValueKind.Object })
                     WriteValues(member.Value, name => action?.Arguments.FirstOrDefault(p => p.Name == name) is { } argument && argument is not Valued<Secret> && !schema.IsUnread(name));
                 else
-                    member.Value.WriteTo(w);
+                    WriteValue(member.Value, !downloaded || member.Name != "value" || IsOfLogged(Request));
             }
             w.WriteEndObject();
 
             void WriteWrite(JsonElement write)
             {
-                var ofProperty = write.TryGetProperty("property", out var p) && p.ValueKind == JsonValueKind.String && IsLogged(p.GetString()!);
+                var ofProperty = IsOfLogged(write);
                 w.WriteStartObject();
                 foreach (var field in write.EnumerateObject())
                 {
@@ -106,11 +107,12 @@ internal sealed class RecordedRequest : IDisposable
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
 
         bool IsLogged(string property) => schema.InLog(property) == LoggedAs.Value;
+        bool IsOfLogged(JsonElement of) => of.TryGetProperty("property", out var p) && p.ValueKind == JsonValueKind.String && IsLogged(p.GetString()!);
     }
 
     public void Dispose() => _document.Dispose();
 
-    /// <summary>The members of an invocation and of a search that name a node to which it belongs.</summary>
+    /// <summary>The members of an invocation, of a download and of a search that name a node to which it belongs.</summary>
     private static bool IsPart(JsonProperty member) => member.Name is "node" or "account";
 
     /// <summary>A write to a node that the request creates belongs to the parent of that node.</summary>

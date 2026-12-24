@@ -9,10 +9,11 @@ public sealed partial class Engine
     public async Task<Answer> InvokeAsync(Uuid account, Uuid node, NodeAction action, Action<Values>? arguments = null, CancellationToken cancelled = default, Uuid? request = null)
     {
         (var view, action) = Called(account, node, action);
-        var given = ArgumentsOf(node, action, arguments, view, out var problems);
+        var given = ArgumentsOf(account, node, action, arguments, view, out var problems);
         if (problems.Count > 0)
             throw new Refused(problems);
 
+        using var files = _unused.Hold(FilesIn(given.All.Select(f => f.Held)));   // until what the handler has written is committed
         var context = new ActionContext(this, account, node, action, given, request, cancelled);
         try
         {
@@ -65,7 +66,7 @@ public sealed partial class Engine
     public Form FormOf(Uuid account, Uuid node, NodeAction action, Action<Values>? arguments = null)
     {
         (var view, action) = Called(account, node, action);
-        var given = ArgumentsOf(node, action, arguments, view, out var problems);
+        var given = ArgumentsOf(account, node, action, arguments, view, out var problems);
         return new Form(Shown(action.Arguments, new Values(given), view), problems);
     }
 
@@ -85,7 +86,7 @@ public sealed partial class Engine
     }
 
     /// <summary>C2: an argument that is left out gets its initial value, computed from the action's node.</summary>
-    private NodeFacts ArgumentsOf(Uuid node, NodeAction action, Action<Values>? arguments, Reader view, out IReadOnlyList<Problem> problems)
+    private NodeFacts ArgumentsOf(Uuid account, Uuid node, NodeAction action, Action<Values>? arguments, Reader view, out IReadOnlyList<Problem> problems)
     {
         var given = new Values();
         arguments?.Invoke(given);
@@ -94,7 +95,11 @@ public sealed partial class Engine
             if (InitialOf(property, view.Get(node)) is { } initial)
                 given.With(property, default, initial);
         }
-        problems = [.. Checks.OfValues(action.Name, action.Arguments, given, view, action.Permission)];
+        problems =
+        [
+            .. Checks.OfValues(action.Name, action.Arguments, given, view, action.Permission),
+            .. action.Arguments.SelectMany(p => given.Facts.Of(p).Where(h => h.File is { } file && !IsThere(file, account, FilePlace.Named(node, action.Name, p.Name), view)).Select(h => Refusals.NoFile(h.File!.Id, null, p))),
+        ];
         return given.Facts;
     }
 

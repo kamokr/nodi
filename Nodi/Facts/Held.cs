@@ -29,6 +29,13 @@ internal sealed class Held
     public Uuid Target { get; }
 
     public bool IsSecret { get; init; }
+
+    /// <summary>Whether it is what a property that holds files holds.</summary>
+    public bool IsFile { get; init; }
+
+    /// <summary>The file that it names. Null: none.</summary>
+    public FileRef? File => IsFile && TryRead<FileRef>(out var file) ? file : null;
+
     public bool IsNothing => Json is null && Target.IsEmpty;
 
     /// <summary>Whether they give a reader the same answer: nothing and never written do.</summary>

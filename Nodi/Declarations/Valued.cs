@@ -27,6 +27,15 @@ public abstract record Valued<T> : Property
     /// <summary>The only values.</summary>
     public IReadOnlyList<T>? Choices { get; init; }
 
+    /// <summary>The largest size of a file, in bytes. By default 16 MiB.</summary>
+    public long? MaxSize { get => field ?? (HoldsFiles ? Bounds.FileBytes : null); init; }
+
+    /// <summary>The media types that a file can have: each is one, such as <c>image/png</c>, or stands for all that start alike, such as <c>image/*</c>. Null: any.</summary>
+    public IReadOnlyList<string>? Accept { get; init; }
+
+    /// <summary>Whether each download of a file from the property is recorded in the audit log (Files' B9).</summary>
+    public bool AuditDownloads { get; init; }
+
     /// <summary>The values in what holds it.</summary>
     private protected abstract IEnumerable<T> ValuesOf(Holder holder);
 
@@ -50,6 +59,10 @@ public abstract record Valued<T> : Property
             var all = choices.Select(Json).ToHashSet();
             yield return Each("Nodi.Choices", choices, $"{Name} is one of {string.Join(", ", choices.Select(Json))}.", v => all.Contains(Json(v)));
         }
+        if (MaxSize is { } size)
+            yield return Each("Nodi.MaxSize", size, $"{Name} has at most {size} bytes.", v => v is FileRef file && file.Size <= size);
+        if (Accept is { } accepted)
+            yield return Each("Nodi.Accept", accepted, $"{Name} is of the type {string.Join(" or ", accepted)}.", v => v is FileRef file && accepted.Any(file.IsOf));
 
         Limit Each(string name, object setting, string text, Func<T, bool> holds) => new(name, setting, text, h => ValuesOf(h).Count(v => !holds(v)));
     }
@@ -68,6 +81,14 @@ public abstract record Valued<T> : Property
             yield return $"{pattern} is not a valid pattern";
         if (Choices is not null && typeof(T) == typeof(Secret))
             yield return "Choices are not for secrets, because clients receive them";
+        if (!HoldsFiles && (MaxSize is not null || Accept is not null || AuditDownloads))
+            yield return $"MaxSize, Accept and AuditDownloads are for files, not for {typeof(T).Name}";
+        foreach (var types in (Accept ?? []).Where(t => !FileRef.IsAccepted(t)))
+            yield return $"Accept lists {types}, which is neither a media type such as image/png nor of the form image/*";
+        if (HoldsFiles && Memory)
+            yield return "files are named by what is stored, and Memory is not";
+        if (HoldsFiles && Choices is not null)
+            yield return "Choices are not for files, whose ids the server generates";
         foreach (var (setting, values) in new (string, IEnumerable<T>)[] { ("Min", _hasMin ? [Min!] : []), ("Max", _hasMax ? [Max!] : []), ("Choices", Choices ?? []) })
         {
             if (!values.All(CanHold))
@@ -136,7 +157,7 @@ public abstract record Valued<T> : Property
             return null;
         try
         {
-            return Json(value) == json ? new Held(json, value!) { IsSecret = value is Secret } : null;
+            return Json(value) == json ? new Held(json, value!) { IsSecret = value is Secret, IsFile = value is FileRef } : null;
         }
         catch (Exception)   // the type's own code may throw anything
         {
@@ -147,7 +168,7 @@ public abstract record Valued<T> : Property
     internal override Type? ValueType => typeof(T);
     internal override bool CanHold(Held held) => held.TryRead<T>(out _);
 
-    internal override Held HeldOf(string? json) => json is null ? Held.Nothing : new Held(json) { IsSecret = typeof(T) == typeof(Secret) };
+    internal override Held HeldOf(string? json) => json is null ? Held.Nothing : new Held(json) { IsSecret = typeof(T) == typeof(Secret), IsFile = HoldsFiles };
 
     private protected static string Json(T value) => JsonSerializer.Serialize(value, NodiJson.Options);
 
@@ -191,6 +212,9 @@ public sealed record Property<T> : Valued<T>
 
     /// <summary>That a node holds one of these values, for <see cref="NodeAction.When"/>.</summary>
     public Condition Is(params T[] values) => new(this, [.. values.Select(Json)]);
+
+    internal override IEnumerable<string> Problems()
+        => HoldsFiles && Initial is not null ? base.Problems().Append("Initial is not for files, whose ids the server generates") : base.Problems();
 
     internal override bool HasElements => false;
     internal override bool HasInitial => _initial is not null;

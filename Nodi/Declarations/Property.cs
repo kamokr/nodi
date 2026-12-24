@@ -39,6 +39,9 @@ public abstract record Property
     /// <summary>The type of its values. Null: it holds only references.</summary>
     internal virtual Type? ValueType => null;
 
+    /// <summary>Whether its values name files (Files' B2).</summary>
+    internal bool HoldsFiles => ValueType == typeof(FileRef);
+
     /// <summary>Whether it holds values, references or both, as another declaration of the same name does. Only then can it read what the cells of the other one hold.</summary>
     internal bool IsLike(Property other) => this is IReference == other is IReference && ValueType is null == other.ValueType is null;
 

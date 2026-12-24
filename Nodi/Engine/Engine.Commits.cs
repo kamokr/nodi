@@ -17,13 +17,17 @@ public sealed partial class Engine
         if (scope.IsCommitted)
             throw new InvalidOperationException("The scope has already been committed.");
         await _commits.WaitAsync(cancelled).ConfigureAwait(false);
+        var files = FilesIn(scope.Writes.Values).ToList();
         try
         {
+            using var held = _unused.Hold(files);
             var judged = Judge(scope);
             if (judged.Problems.Count > 0)
                 throw new Refused(judged.Problems);
             await HappenAsync(judged.Transition!, judged.Rules, scope.Signals, scope).ConfigureAwait(false);
             scope.IsCommitted = true;
+            foreach (var file in files.Where(_world.Names))
+                _unused.Remove(file.Id);
             return _world.Sequence;
         }
         finally
@@ -67,7 +71,7 @@ public sealed partial class Engine
     {
         if (_store is null)
             return;
-        var (written, takenOut, before, secrets) = (new List<Fact>(), new List<Fact>(), new List<Fact>(), new HashSet<string>(StringComparer.Ordinal));
+        var (written, takenOut, before, secrets, files) = (new List<Fact>(), new List<Fact>(), new List<Fact>(), new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal));
         foreach (var cell in transition.Written.Where(isKept))
         {
             var (was, held) = (transition.Before[cell], transition.After[cell]);
@@ -76,10 +80,12 @@ public sealed partial class Engine
                 before.Add(new Write(cell, was).ToFact());
             if (held is { IsSecret: true } || was is { IsSecret: true })
                 secrets.Add(cell.Property);
+            if (held is { IsFile: true } || was is { IsFile: true })
+                files.Add(cell.Property);
         }
         if (written.Count + takenOut.Count > 0)
         {
-            var commit = new StoredCommit(transition.After.Sequence, Time.GetUtcNow(), by?.Account, by?.AsServer ?? false, by?.Invoked, written, takenOut, before, secrets, by?.Request);
+            var commit = new StoredCommit(transition.After.Sequence, Time.GetUtcNow(), by?.Account, by?.AsServer ?? false, by?.Invoked, written, takenOut, before, secrets, files, by?.Request);
             await _store.SaveAsync(commit).ConfigureAwait(false);
         }
     }
@@ -142,7 +148,7 @@ public sealed partial class Engine
         => write.Held is null or { IsNothing: true } && writer.MembersOf(write.Cell.Node)?.Find(write.Cell.Property) is IReference reference
             && (write.Cell.Key.IsNone ? writer.World[write.Cell]?.Target ?? default : write.Cell.Key.Node) is { IsEmpty: false } target && !writer.IsThere(reference, target);
 
-    /// <summary>S4, S5, N5 and A3: what the writer may not do, judged by what they may do now.</summary>
+    /// <summary>S4, S5, N5, A3 and Files' B5: what the writer may not do, judged by what they may do now.</summary>
     private List<Problem> Authorize(Scope scope, Transition transition, Access? access)
     {
         var problems = new List<Problem>();
@@ -186,7 +192,7 @@ public sealed partial class Engine
     }
 
     /// <summary>Each node is judged as it was, or, if the commit creates it, as it becomes.</summary>
-    private static void AuthorizeNode(Scope scope, Uuid id, IReadOnlyList<KeyValuePair<Cell, Held?>> writes, Reader before, Reader after, List<Problem> problems)
+    private void AuthorizeNode(Scope scope, Uuid id, IReadOnlyList<KeyValuePair<Cell, Held?>> writes, Reader before, Reader after, List<Problem> problems)
     {
         var isNew = before.World.Find(id) is null;
         var judged = before.Existence.Of(id) ? before : after;
@@ -201,14 +207,20 @@ public sealed partial class Engine
             problems.Add(Refusals.MayNot(id, $"{(isNew ? "Creating" : "Deleting")} a {type.Type}", type.Type.Manage));
             return;
         }
-        foreach (var (cell, held) in writes.Where(w => !EveryNode.Names.Contains(w.Key.Property) && !scope.Given.Contains(w.Key)))
+        foreach (var (cell, held) in writes.Where(w => !EveryNode.Names.Contains(w.Key.Property)))
         {
+            var isGiven = scope.Given.Contains(cell);   // an initial value is not the creator's write
             if (type.Find(cell.Property) is not { } property)
                 problems.Add(Refusals.NoProperty(id, type.Type.Name, cell.Property));
-            else if (!judged.Holds(id, property.Write!))
+            else if (!isGiven && !judged.Holds(id, property.Write!))
                 problems.Add(Refusals.MayNot(id, $"Writing {property}", property.Write!, property));
-            else if (held is { IsNothing: false } && property is IReference reference)
-                problems.AddRange(Checks.OfTarget(id, property, cell.Key.IsNone ? held.Target : cell.Key.Node, after, reference.Needs));
+            else
+            {
+                if (!isGiven && held is { IsNothing: false } && property is IReference reference)
+                    problems.AddRange(Checks.OfTarget(id, property, cell.Key.IsNone ? held.Target : cell.Key.Node, after, reference.Needs));
+                if (held?.File is { } file && !MayName(scope, cell, held, isNew ? FilePlace.Named(asked, type.Type.Name, cell.Property) : FilePlace.Named(id, null, cell.Property), before))
+                    problems.Add(Refusals.NoFile(file.Id, id, property));
+            }
         }
     }
 

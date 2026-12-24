@@ -71,7 +71,7 @@ internal static class ModuleCheck
 
         private void Check(NodeType type, IReadOnlyList<Property> properties, IReadOnlyList<Rule> rules, IReadOnlyList<NodeAction> actions, IReadOnlyList<Signal> signals)
         {
-            Check(properties);
+            Check(properties, type.Memory ? $"a {type}, which is Memory," : null);
             foreach (var rule in rules)
                 Shared(rule.Name, rule);
             foreach (var action in actions)
@@ -79,9 +79,10 @@ internal static class ModuleCheck
                 Shared(action.Name, action);
                 Loaded(action.Name, action.Permission);
                 Check(action.Arguments);
-                Check(action.Results);
+                Check(action.Results, "what an action returns");
                 Problems.AddRange(action.When.Where(c => PropertiesOf(type).All(p => p.Name != c.Property.Name)).Select(c => $"{action}: depends on {c.Property}, which {type} does not have"));
                 Problems.AddRange(action.When.Where(c => c.Property.ValueType == typeof(Secret)).Select(c => $"{action}: depends on {c.Property}, which holds secrets, and clients receive the values that it requires"));
+                Problems.AddRange(action.When.Where(c => c.Property.HoldsFiles).Select(c => $"{action}: depends on {c.Property}, which holds files, whose ids the server generates"));
                 if (!isHandled(action))
                     Problems.Add($"{action}: has no handler");
             }
@@ -89,11 +90,12 @@ internal static class ModuleCheck
             {
                 Shared(signal.Name, signal);
                 Loaded(signal.Name, signal.Permission);
-                Check(signal.Payload);
+                Check(signal.Payload, "a signal");
             }
         }
 
-        private void Check(IReadOnlyList<Property> properties)
+        /// <param name="noFilesIn">What the properties belong to, if that names no files (Files' B2).</param>
+        private void Check(IReadOnlyList<Property> properties, string? noFilesIn = null)
         {
             foreach (var property in properties)
             {
@@ -102,6 +104,8 @@ internal static class ModuleCheck
                 Loaded(property.Name, property.Read, property.Write, (property as IReference)?.Needs);
                 Loaded(property.Name, (property as IReference)?.Targets.Types ?? (IEnumerable<NodeType>)[]);
                 Problems.AddRange(property.Problems().Select(p => $"{property}: {p}"));
+                if (noFilesIn is not null && property.HoldsFiles)
+                    Problems.Add($"{property}: holds files, and {noFilesIn} names none");
             }
         }
 

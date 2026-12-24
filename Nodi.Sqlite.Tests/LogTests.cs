@@ -312,6 +312,45 @@ public sealed partial class LogTests
             + $$$"""{"do":"set","node":"{{{Id("box")}}}","property":"X.Code","value":true},{"do":"set","node":"{{{Id("box")}}}","property":"X.Plain","value":"value-plain"},{"do":"set","node":"{{{Id("box")}}}","property":"X.Hidden","value":null},{"do":"create","type":"Y.Gone","parent":"{{{Core.RootId}}}","node":"{{{Id("gone")}}}","values":{"Y.Text":true}}]}""", commit.Request!.Json);
     }
 
+    [TestMethod]
+    public async Task A_download_concerns_its_node_and_shows_what_the_property_lets_the_log_show()
+    {
+        using var folder = new Folder();
+        var time = new TestTime();
+        var (shown, hidden) = (new Property<FileRef>("X.Shown") { AuditDownloads = true }, new Property<FileRef>("X.Hidden") { Read = Permission.Nobody });
+        var (path, keys) = (folder.File("nodi.db"), new[] { FileServer.NewKey() });
+        Task<FileServer> StartAsync() => FileServer.StartAsync(path, keys, time: time, setup: s =>
+        {
+            Cctv.LoadInto(s);
+            s.Load(new Module("X") { Extensions = [new Extension(Core.Ambit) { Read = LiveView, Manage = Management, Properties = [shown, hidden] }] });
+        });
+        var file = $$$"""{"id":"{{{Id("file")}}}","name":"contract.pdf","media_type":"application/pdf","size":91022}""";
+        string Download(string node, string property, string value) => $$$"""{"op":"download","node":"{{{Id(node)}}}","property":"{{{property}}}","file":"{{{Id("file")}}}"{{{value}}}}""";
+        await using (var before = await StartAsync())   // which writes what is waiting when it stops
+        {
+            await before.Engine.DoAsync(s => { Fill(s); AddAuditors(s, ("all", ["root"]), ("of-a", ["A"]), ("of-tom", ["tom"])); });
+            foreach (var (request, why) in new[]
+            {
+                (Download("A", "X.Shown", $",\"value\":{file}"), (string?)null), (Download("A", "X.Shown", ""), "not_found"),
+                (Download("A", "X.Hidden", $",\"value\":{file}"), null), (Download("A", "Y.Gone", $",\"value\":{file}"), null), (Download("B", "X.Shown", $",\"value\":{file}"), null),
+            })
+            {
+                time.Now += TimeSpan.FromSeconds(1);
+                before.Store.Add(new RequestRecord(Uuid.NewRandom(), time.Now, time.Now, Id("tom"), IPAddress.Loopback, request, 1, why, why is null ? null : "Nodi.NoFile"));
+            }
+        }
+        await using var server = await StartAsync();
+        async Task<string> Read(string account) => string.Join("\n", (await ReadAsync(server.Engine, Id(account), new() { From = time.Now.AddSeconds(-4) })).Entries.Cast<RequestEntry>().Reverse().Select(e => $"{e.Request.Json} {e.More}"));
+
+        var ofA = new[]
+        {
+            Download("A", "X.Shown", $",\"value\":{file}"), Download("A", "X.Shown", ""), Download("A", "X.Hidden", ",\"value\":true"), Download("A", "Y.Gone", ",\"value\":true"),
+        };
+        Assert.AreEqual(string.Join("\n", ofA.Append(Download("B", "X.Shown", $",\"value\":{file}")).Select(r => $"{r} False")), await Read("all"));
+        Assert.AreEqual(string.Join("\n", ofA.Select(r => $"{r} False")), await Read("of-a"));
+        Assert.AreEqual(string.Join("\n", Enumerable.Repeat("""{"op":"download"} True""", 5)), await Read("of-tom"), "the account, and not what it asked for");
+    }
+
     // ---- entries (E5) ----
 
     [TestMethod]

@@ -61,6 +61,7 @@ public sealed class DescribedTests
         {
             new Refs<int>("X.A") { Needs = Core.SeeAccess, To = () => [Core.Role], MaxCount = 3 }, new Refs("X.A") { Needs = Core.SeeAccess, To = () => [Core.Role], MaxCount = 3 }, new Ref("X.A") { Needs = Core.SeeAccess, To = () => [Core.Role] },
             new Map<int>("X.A") { MaxCount = 3, Min = 1, Max = 2 }, new Property<DateOnly>("X.A") { Min = new(2026, 1, 1), Max = new(2026, 12, 31), Choices = [new(2026, 12, 19)] },
+            new Property<FileRef>("X.A"), new Refs<FileRef>("X.A") { MaxSize = 5L << 30, Accept = ["image/*", "application/pdf"] },
         })
         {
             var json = Loaded(With(property)).ToJson();
@@ -113,7 +114,7 @@ public sealed class DescribedTests
         {
             new Property<string>("X.A"), new Property<bool>("X.A"), new Property<byte>("X.A"), new Property<sbyte>("X.A"), new Property<short>("X.A"), new Property<ushort>("X.A"), new Property<int>("X.A"),
             new Property<uint>("X.A"), new Property<long>("X.A"), new Property<ulong>("X.A"), new Property<float>("X.A"), new Property<double>("X.A"), new Property<decimal>("X.A"), new Property<DateOnly>("X.A"),
-            new Property<TimeOnly>("X.A"), new Property<DateTimeOffset>("X.A"), new Property<TimeSpan>("X.A"), new Property<Uuid>("X.A"), new Property<Secret>("X.A"), new Map<int>("X.A"), new Refs<Secret>("X.A"),
+            new Property<TimeOnly>("X.A"), new Property<DateTimeOffset>("X.A"), new Property<TimeSpan>("X.A"), new Property<Uuid>("X.A"), new Property<Secret>("X.A"), new Map<int>("X.A"), new Refs<Secret>("X.A"), new Property<FileRef>("X.A"), new Map<FileRef>("X.A"),
         })
             Assert.AreEqual(property.GetType(), Schema.FromJson(Loaded(With(property)).ToJson()).FindProperty("X.A")!.GetType());
         Assert.IsInstanceOfType<Property<string>>(Schema.FromJson(Loaded(With(new Property<Codec>("X.A"))).ToJson()).FindProperty("X.A"));

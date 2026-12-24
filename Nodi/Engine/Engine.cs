@@ -23,6 +23,7 @@ public sealed partial class Engine
         (Schema, Time, _store, _handlers, _world) = (schema, server.Time, store, handlers, world);
         (_onFault, _log, _auditRetention) = (server.OnFault, new Logged?[server.LogLength], server.AuditRetention);
         SignIns = new SignIns(this, server.SignIn);
+        _unused = new UnusedFiles(server.Files, Time, file => FileStore.Delete(file));
     }
 
     /// <summary>What the loaded modules declare.</summary>
@@ -126,7 +127,8 @@ public sealed partial class Engine
     {
         try
         {
-            return property.InitialOf(node);
+            var initial = property.InitialOf(node);
+            return initial?.File is { } file && !node.Reader.World.Names(file) ? throw new InvalidOperationException($"No property holds the file {file.Id}.") : initial;
         }
         catch (Exception e)
         {

@@ -48,6 +48,9 @@ internal sealed class NodeFacts
 
     public ImmutableSortedDictionary<Key, Held> Elements(string property) => Slot(property) as ImmutableSortedDictionary<Key, Held> ?? NoElements;
 
+    /// <summary>What the cells of a property hold.</summary>
+    public IEnumerable<Held> Of(Property property) => property.HasElements ? Elements(property.Name).Values : this[property.Name] is { } held ? [held] : [];
+
     public IEnumerable<(string Property, Key Key, Held Held)> All
         => _names.SelectMany((name, i) => _slots[i] is Held held ? [(name, default, held)] : ((ImmutableSortedDictionary<Key, Held>)_slots[i]).Select(e => (name, e.Key, e.Value)));
 

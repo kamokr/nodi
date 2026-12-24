@@ -23,6 +23,7 @@ public interface IStore
 /// <param name="Before">What the cells of <paramref name="Written"/> and <paramref name="TakenOut"/> held before the commit, where they held something.
 /// Never what may be a secret, because the audit log holds none: a secret, or a value of a property that no loaded module declares.</param>
 /// <param name="Secrets">The names of the properties among all these facts that hold secrets, or held them. The facts it writes hold them in clear text.</param>
+/// <param name="Files">The names of the properties among all these facts that hold files, or held them. A store that holds files (<see cref="IFileStore"/>) keeps with each fact which file it names, because it has to know that also while the module that declares the property is not loaded.</param>
 /// <param name="Request">The id of the audit log's record of the request that made it (Audit's E5). Null: none was given.</param>
 public sealed record StoredCommit(
     long Number,
@@ -34,6 +35,7 @@ public sealed record StoredCommit(
     IReadOnlyList<Fact> TakenOut,
     IReadOnlyList<Fact> Before,
     IReadOnlySet<string> Secrets,
+    IReadOnlySet<string> Files,
     Uuid? Request = null);
 
 /// <summary>An action, by its name, and the node it was invoked on.</summary>

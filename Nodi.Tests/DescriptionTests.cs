@@ -160,6 +160,16 @@ public sealed class DescriptionTests
         => Described(new Module("X") { Types = [new NodeType("X.T") { Under = () => [Core.Ambit], Manage = Core.ManageAmbits, Properties = [property] }] })["types"]!.AsArray()[^1]!["properties"]![0]!["value_type"]!;
 
     [TestMethod]
+    public void A_property_that_holds_files_is_described_with_their_largest_size_and_types_and_not_with_what_is_recorded()
+    {
+        var files = new Module("X") { Types = [new NodeType("X.T") { Under = () => [Core.Ambit], Manage = Core.ManageAmbits, Properties = [new Property<FileRef>("X.A"), new Map<FileRef>("X.B") { MaxSize = 5L << 30, Accept = ["image/*", "application/pdf"], AuditDownloads = true }] }] };
+        Same("""
+            [{"name": "X.A", "display_name": "A", "shape": "property", "value_type": "file", "read": "Nodi.Anyone", "write": "Nodi.ManageAmbits", "max_size": 16777216},
+             {"name": "X.B", "display_name": "B", "shape": "map", "value_type": "file", "read": "Nodi.Anyone", "write": "Nodi.ManageAmbits", "max_size": 5368709120, "accept": ["image/*", "application/pdf"], "max_count": 10000}]
+            """, Described(files)["types"]!.AsArray()[^1]!["properties"]!);
+    }
+
+    [TestMethod]
     public void A_type_of_value_is_described_in_one_of_five_forms()
     {
         foreach (var (property, valueType) in new (Property, string)[]
@@ -168,7 +178,7 @@ public sealed class DescriptionTests
             (new Property<short>("X.A"), "\"short\""), (new Property<ushort>("X.A"), "\"ushort\""), (new Property<int>("X.A"), "\"int\""), (new Property<uint>("X.A"), "\"uint\""),
             (new Property<long>("X.A"), "\"long\""), (new Property<ulong>("X.A"), "\"ulong\""), (new Property<float>("X.A"), "\"float\""), (new Property<double>("X.A"), "\"double\""),
             (new Property<decimal>("X.A"), "\"decimal\""), (new Property<DateOnly>("X.A"), "\"date_only\""), (new Property<TimeOnly>("X.A"), "\"time_only\""),
-            (new Property<DateTimeOffset>("X.A"), "\"date_time_offset\""), (new Property<TimeSpan>("X.A"), "\"time_span\""), (new Property<Uuid>("X.A"), "\"uuid\""), (new Property<Secret>("X.A"), "\"secret\""),
+            (new Property<DateTimeOffset>("X.A"), "\"date_time_offset\""), (new Property<TimeSpan>("X.A"), "\"time_span\""), (new Property<Uuid>("X.A"), "\"uuid\""), (new Property<Secret>("X.A"), "\"secret\""), (new Property<FileRef>("X.A"), "\"file\""),
             (new Property<Codec>("X.A"), """{"enum": [{"name": "h265", "display_name": "H 265"}, {"name": "h264", "display_name": "H.264"}, {"name": "MJPEG", "display_name": "Motion JPEG"}]}"""),
             (new Property<ImmutableArray<ImmutableArray<int>>>("X.A"), """{"array": {"array": "int"}}"""),
             (new Property<Tag>("X.A"), """

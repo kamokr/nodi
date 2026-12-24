@@ -98,6 +98,29 @@ public sealed class StoreTests
     }
 
     [TestMethod]
+    public async Task The_store_is_told_which_facts_name_files_also_when_only_the_earlier_value_did()
+    {
+        var t = await Papers.StartAsync();
+        var saved = new List<StoredCommit>();
+        t.Store.Saving = commit =>
+        {
+            saved.Add(commit);
+            return Task.CompletedTask;
+        };
+        var file = await t.UploadAsync("tom", FilePlace.Of(Id("A"), Papers.FloorPlan));
+        Assert.IsEmpty(saved, "an upload is no commit");
+        await t.Do("tom", s => { s.Set(Id("A"), Papers.FloorPlan, file); s.Set(Id("ra"), Port, 1); });
+        CollectionAssert.AreEqual(new[] { "Paper.FloorPlan" }, saved[^1].Files.ToList());
+        await t.Do("tom", s => s.Put(Id("A"), Papers.Pictures, "k", file));
+        CollectionAssert.AreEqual(new[] { "Paper.Pictures" }, saved[^1].Files.ToList());
+        await t.Do("tom", s => { s.Clear(Id("A"), Papers.FloorPlan); s.Remove(Id("A"), Papers.Pictures, "k"); });
+        CollectionAssert.AreEquivalent(new[] { "Paper.FloorPlan", "Paper.Pictures" }, saved[^1].Files.ToList());
+        Assert.HasCount(2, saved[^1].Before);   // the audit log shows what was there
+        await t.Do("tom", s => s.Set(Id("ra"), Port, 2));
+        Assert.IsEmpty(saved[^1].Files);
+    }
+
+    [TestMethod]
     public async Task A_commit_that_keeps_nothing_is_not_given_to_the_store()
     {
         var t = await StartAsync();

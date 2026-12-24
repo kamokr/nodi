@@ -63,6 +63,9 @@ internal static class Refusals
 {
     public static Problem NotFound(Uuid id, Property? property = null) => new(Why.NotFound, "Nodi.NotFound", $"There is no node {id}.", id, property?.Name);
 
+    /// <summary>The same for a file that never existed and for one that is not there for whoever asks (Files' B5).</summary>
+    public static Problem NoFile(Uuid file, Uuid? id = null, Property? property = null) => new(Why.NotFound, "Nodi.NoFile", $"There is no file {file}.", id, property?.Name);
+
     // ---- what an account may not do ----
 
     public static Problem Disabled() => new(Why.Forbidden, "Nodi.Disabled", "The account is disabled or deleted.");
@@ -88,6 +91,8 @@ internal static class Refusals
     public static Problem TooDeep(Uuid id) => new(Why.Invalid, "Nodi.TooDeep", $"{id} would be more than {Bounds.Depth} levels below the root.", id);
     public static Problem IsEssential(Uuid id, Property property) => new(Why.Invalid, "Nodi.Essential", $"{id} cannot exist without the node that {property} refers to.", id, property.Name);
     public static Problem WouldNotExist(Uuid id) => new(Why.Invalid, "Nodi.WouldNotExist", $"{id} would not exist.", id);
+    public static Problem WrongPlace(Property property) => new(Why.Invalid, "Nodi.WrongPlace", $"{property} does not hold files.", Property: property.Name);
+    public static Problem NoFiles() => new(Why.Invalid, "Nodi.NoFiles", "The server does not hold files.");
     public static Problem NoLog() => new(Why.Invalid, "Nodi.NoLog", "The server has no audit log.");
     public static Problem IsRoot() => new(Why.Invalid, "Nodi.IsRoot", "The root cannot be deleted.", Core.RootId);
     public static Problem Broken(Uuid id, Rule rule) => new(Why.Invalid, rule.Name, $"No longer true: {id} {rule.Text}.", id);
@@ -100,6 +105,10 @@ internal static class Refusals
     public static Problem NotInList(Uuid id, Property list, Uuid other) => new(Why.Conflict, "Nodi.NotInList", $"{list} of {id} no longer contains {other}.", id, list.Name);
     public static Problem IsTaken(Uuid id) => new(Why.Conflict, "Nodi.IsTaken", $"The id {id} is already taken.", id);
     public static Problem InTheWay() => new(Why.Conflict, "Nodi.InTheWay", "Data that you cannot see are in the way.");
+
+    // ---- what is not possible now ----
+
+    public static Problem TooManyUploads() => new(Why.NotNow, "Nodi.TooManyUploads", "You have too many uploads, or too many files that nothing uses yet.");
 
     public static Problem NotNow(Uuid id, NodeAction action, Condition condition)
         => new(Why.NotNow, "Nodi.NotNow", $"{action} requires {condition.Property} to be {string.Join(" or ", condition.Values)}.", id, condition.Property.Name);

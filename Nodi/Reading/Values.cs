@@ -181,7 +181,7 @@ public sealed class Values : Holder
     internal static Key KeyIn(Property map, string key) => key is { Length: >= 1 and <= Bounds.KeyLength } && IsText(key) ? key : throw new Refused(Refusals.NoKey(map));
 
     /// <summary>Whether it contains no unpaired surrogate: a store holds text as UTF-8, and JSON is sent as UTF-8, which cannot represent one.</summary>
-    private static bool IsText(ReadOnlySpan<char> text)
+    internal static bool IsText(ReadOnlySpan<char> text)
     {
         while (!text.IsEmpty)
         {
