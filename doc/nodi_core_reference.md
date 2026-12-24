@@ -33,6 +33,7 @@ The core has seven parts, each with a single behaviour. Most of what a system of
 - The code shows the core as a module sees it, in the API of the kernel in `Nodi`. The laws change only after this document has changed.
 - `Cctv` is an example module, not part of the core. Nodi's own descriptors are members of the class `Core`: `Core.Ambit` is the type `Nodi.Ambit`. (The class is not called `Nodi`, because a class in the namespace `Nodi` should not have the same name as the namespace.)
 - **Whoever reads** (or writes) is either an account, which acts through its view, or the server.
+- **What is marked *(not built yet)*** belongs to [Files](nodi_files.md).
 
 ---
 
@@ -68,6 +69,8 @@ Its settings specify everything else:
 | `Required` | All | A [rule](#rules): the property is not empty. A property is empty if it holds nothing, a string or secret without characters, or an array without elements. A property that holds several elements is empty if it holds none. | Not required |
 | `Min`, `Max`, `MaxLength`, `Pattern`, `Choices` | `Property<T>`, `Map<T>`, `Refs<T>` | Rules about each value | None |
 | `MaxCount` | All that hold several elements | A rule: it holds no more elements than this | 10 000 |
+| `MaxSize`, `Accept` *(not built yet)* | Properties that hold files | Rules about each value: the largest size of the file in bytes, and the media types that it can have ([Files](nodi_files.md), B2) | 16 MiB, and every media type |
+| `AuditDownloads` *(not built yet)* | Properties that hold files | Whether each download from the property is recorded in the audit log ([Files](nodi_files.md), B9) | No |
 | `To` | References | The types of the nodes it can refer to | Any |
 | `Needs` | References | The permission that a writer needs on a node in order to refer to it | `Anyone`: the writer sees the node |
 | `Essential` | `Ref` | The node cannot exist without the node it refers to (N2) | No |
@@ -86,6 +89,7 @@ public static readonly Refs             Channels = new("Cctv.Channels") { To = (
 
 - A value is a string, a `bool`, a number, a date, a time, a duration, an enum member, a `Uuid`, a `Secret`, or a record or immutable array composed of these types that contains no secret. Values are immutable. Two values are equal if their JSON texts are equal, and the JSON text of a value is at most 64 KiB.
 - Only `Ref`, `Refs` and `Refs<T>` refer to nodes. A `Uuid` in a value is just a value: Nodi does not treat it as the id of a node.
+- *(not built yet)* A value can also be a `FileRef`, which names a file, such as a picture. The bytes of the file are not in the world: the store holds them, and clients upload and download them separately ([Files](nodi_files.md)). A `FileRef` is never inside a record or an array, and nodes cannot be looked up by it. Whoever writes one names only a file that is there for them (B5).
 - A stored value that the declared type can no longer represent, such as an enum member that has been removed from the enum, reads as if there were none.
 - Nodes can be looked up by the values they hold, without declaring an index. `Where(Host, "10.0.0.8")` finds the nodes with exactly this value, `Where(Core.Tags, "Entrance")` those with this key, and `Where(Channels, id)` those that refer to this node. Secrets, records, arrays and the values of a map cannot be looked up, and an attempt to do so is refused (`Invalid`).
 
@@ -402,6 +406,7 @@ A client receives the answer to a commit or an action once its copy has reached 
 - a type, a permission or a property that it uses and whose module is not loaded; or a permission that implies a permission of another module
 - a property whose type is not a value (see [Values](#values)), a limit that does not apply to the property's type, such as `MaxLength` for a number, a limit that cannot be serialized as a value ([W10](nodi_values_and_names.md#values)), such as a `Max` of infinity, or a `Pattern` that is not a valid pattern
 - a property that holds secrets and has `Choices` or is named in a `When`, because clients receive both in the [description](nodi_type_descriptions.md) of what is loaded, and refusals contain them
+- *(not built yet)* a `FileRef` in a record, in an array, in a result or a payload, in a `Memory` property, or in a property of a `Memory` type ([Files](nodi_files.md), B2); or a property that holds files and has an `Initial` or `Choices`, or is named in a `When`
 - an `Essential` reference that is `Memory` or has no `To`; or a stored type that can be under a `Memory` type, or that has an essential reference to one
 - a `Required` property of an extension without an initial value, because whoever creates the node does not need to know the extension's module
 - an action without a handler, or whose `When` refers to a property that its type does not have
@@ -422,6 +427,8 @@ A server starts in this order: it loads and checks the modules (M3), reads the s
 The facts are stored by an `IStore`, which has two methods. `LoadAsync` returns every stored fact and the number of the last commit, so that commit numbers continue after a restart. `SaveAsync` stores a commit as a whole, both the facts it writes and those it removes, and returns when they are on disk (S3). Along with the facts, the store is told what only the kernel knows, for the audit log: when the commit was made, for which account and whether as the server, by the handler of which action on which node, what each of its cells held before, and which properties hold secrets, because the secrets that the commit writes are in clear text in its facts. The audit log stores no secret. What a cell held before is therefore not passed on if it is a secret, or if no loaded module declares its property, because the kernel cannot tell whether the value is a secret. This lets [Persistence](nodi_persistence.md) store a commit and its audit record in one transaction. A commit that stores nothing, such as one that writes only `Memory` properties, is not passed to the store.
 
 For the audit log, the store is also told which request made a commit. Whoever records requests, as the Gateway does, gives each record an id, and passes the id to `DoAsync` or `InvokeAsync`, which pass it to the store with the commit. A store can hold the whole audit log: it then implements a second interface, `IAuditLog`, which accepts the records of requests and sign-ins, and through which the engine reads the log.
+
+*(not built yet)* A store can also hold files ([Files](nodi_files.md)). It then implements a third interface, `IFileStore`, through which the engine writes and reads their bytes and deletes unused files. `StoredCommit` names the properties that hold files, as it names those that hold secrets, so that the store knows which cells name a file, also while the module that declares the property is not loaded. The store itself deletes the files that no stored fact names any more (P9).
 
 ```csharp
 public sealed record StoredCommit(
@@ -516,6 +523,8 @@ The reasons are checked in this order: first whether anything the scope has read
 | The name of a rule | `Invalid` | The node | None | The rule would become worse (R2) |
 | `Nodi.NoValue` | `Invalid` | None | The property | What was sent for the property is not a value of its type (W9), does not read back unchanged (W10), or does not fit the property's shape |
 | `Nodi.TooLong` | `Invalid` | None | The property | The value's JSON text takes more than 64 KiB (W10) |
+| `Nodi.MaxSize`, `Nodi.Accept` *(not built yet)* | `Invalid` | The node, or none for arguments | The property | The rule that the property's setting of the same name sets would become worse (R2) |
+| `Nodi.NoFile` *(not built yet)* | `NotFound` | The node, or none for arguments | The property | A `FileRef` names a file that is not there for the writer, or is not exactly the one that the server returned ([Files](nodi_files.md), B5) |
 | `Nodi.NoKey` | `Invalid` | None | The map | A key is not a string of 1 to 255 characters, or contains an unpaired surrogate |
 | `Nodi.WrongTarget` | `Invalid` | The node that holds the reference, or none for arguments | The reference | It refers to a node of a type that its `To` does not list (N5) |
 | `Nodi.Essential` | `Invalid` | The node | The reference | The reference would be empty or refer to a node that does not exist, but the node cannot exist without the node it refers to (N2) |
@@ -538,6 +547,7 @@ The reasons are checked in this order: first whether anything the scope has read
 | What no one may miss, such as an alarm | A node for each occurrence, or a counter on the node that raises it | Facts are merged without losing anything, and they are stored. |
 | A rare event that clients show as it happens, and that may be missed, such as a recorder restarting | A signal | Every follower that holds its permission delivers it, but it is neither stored nor merged (D2). |
 | What needs a device, a check, or the old value of a property | An action | Its handler checks and writes in one scope (C3). |
+| *(not built yet)* A picture, a document or another file | A property that holds files, which names the file ([Files](nodi_files.md)) | The property's permissions govern the file, and its bytes are not in the world. |
 
 **The next free name.** A form shows it before anything is created. If two clients create a recorder at the same time, the second creation is repeated with the next name.
 
@@ -683,8 +693,9 @@ All of these decisions were confirmed before the kernel was built on them.
 | [Persistence](nodi_persistence.md) (written) | Facts and commits in SQLite, with each commit's audit record in the same transaction; backups; secrets on disk |
 | [Audit](nodi_audit.md) (written) | The log of commits, and of the calls that the Gateway and sign-in receive, including refused ones, never with the value of a secret; where the records of calls are stored, who may read the log, through an operation of its own, because the log is not in the world, and how long records are retained |
 | [Type descriptions](nodi_type_descriptions.md) (written) | How declarations are sent to clients, and what a generic client does with them |
+| [Files](nodi_files.md) (written, not built yet) | How a property names a file, who uploads and downloads its bytes, and when the server deletes it |
 
-**Not in Nodi at all:** rules that deny access, moving a node to another parent, undoing a delete, a history of nodes other than the audit log, translations, and bulk or binary data such as video.
+**Not in Nodi at all:** rules that deny access, moving a node to another parent, undoing a delete, a history of nodes other than the audit log, translations, and bulk or binary data such as video. *(not built yet)* Pictures, documents and similar files are the exception: Nodi stores and serves them, outside the world ([Files](nodi_files.md)).
 
 **Open questions:**
 

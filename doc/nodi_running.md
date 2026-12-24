@@ -12,7 +12,7 @@ Its decisions are confirmed (2026-12-21), and it is built, in `Nodi.Hosting`, wi
 
 ### How to read it
 
-As in the core, the numbered statements (H1, H2, ...) are the laws, and the text and tables around them define their terms. The items under *What follows* are consequences of the laws.
+As in the core, the numbered statements (H1, H2, ...) are the laws, and the text and tables around them define their terms. The items under *What follows* are consequences of the laws. What is marked *(not built yet)* belongs to [Files](nodi_files.md).
 
 ```csharp
 var builder = WebApplication.CreateBuilder(args);            // ports, TLS and logging are ASP.NET Core's settings
@@ -165,7 +165,7 @@ public static NodiBuilder AddCctv(this NodiBuilder nodi) => nodi
 
 **H8.** A server stops when its process is asked to stop, by the service manager, by Ctrl+C or by the program, or because of H7. It **stops** in this order:
 
-1. The Gateway stops admitting clients, and closes every connection with 1001, as G11 specifies.
+1. The Gateway stops admitting clients, and closes every connection with 1001, as G11 specifies. *(not built yet)* It also cancels the uploads and downloads that are running.
 2. The server closes its ports.
 3. It cancels `stopping` for every service, and waits until each `RunAsync` has ended, a backup that is being made is complete, and the deletion of old records of the audit log (Audit's E10) has stopped.
 4. It closes the store, which finishes the commit that it is storing, writes the records of requests and sign-ins that are waiting (Audit's E4), and refuses every later commit.
@@ -188,12 +188,15 @@ Before the store upgrades the layout of the database (P2), the server also makes
 
 The folder has to exist: the server does not create it, and a missing folder is a backup that fails. A backup is named after the time at which it was started, in UTC, such as `nodi-20261221T143000Z.db`. While it is being made, `.partial` is added to its name, and it does not count as a backup. The next backup first deletes any such file that an interrupted one has left behind. The server deletes no file whose name does not have one of these two forms.
 
+*(not built yet)* A backup also contains the files that its facts name (P8). They are in the folder `files` in the folder of the backups, which all the backups there share. The backup receives its name only when all of its files are on disk. After the server has deleted an old backup, it deletes from `files` those that none of the retained backups names. If it cannot read one of these backups, it deletes no files. It deletes nothing there whose name does not have one of the forms that P9 specifies.
+
 `Backups` has to be set. A server that is backed up in another way sets it to `null`, and its program calls `app.BackupAsync(path)` when it needs a copy. Such a server makes no backup before an upgrade either.
 
 ### What follows
 
 - **A server that is started after more than a day makes a backup at once,** and so does a new server. The time of day of later backups follows from the first one, which does not matter, because a backup blocks nothing and takes 0.3 s in the larger world (P8).
 - **A backup in the folder is always complete,** because it receives its name only when the copy is on disk.
+- *(not built yet)* **Files take space once on the server and once in the folder of the backups,** however many backups are retained. A backup is copied to another place together with `files`.
 - **A backup on the disk of the database is lost with that disk.** The folder therefore belongs on another disk or another machine.
 - **A backup disk that is not connected does not stop the server,** unless the layout of the database is to be upgraded. The log reports it every hour, and the server makes the backup once the folder is there. If the server created the folder, the backups could end up on the wrong disk without anyone noticing.
 - **Each server needs a folder of its own,** because it counts every file whose name has this form as its own backup.
@@ -212,7 +215,9 @@ The folder has to exist: the server does not create it, and a missing folder is 
 | Faults of modules (`OnFault`), a service that failed and when it runs again, and requests that failed (the Gateway's `OnFault`) | Error |
 | A backup that failed; why the server does not start, or why it stops (H7) | Error |
 | That records of requests and sign-ins cannot be written, and how many were dropped (Audit's E4); that old records could not be deleted (E10) | Error |
+| *(not built yet)* Files that could not be written or deleted (P9) | Error |
 | Modules named in `StartWithout` that were not loaded, and why; cells whose secrets were lost (P5, P6); each rule that is broken after startup, with the number of nodes on which it is broken; that the layout of the database is upgraded without a backup | Warning |
+| *(not built yet)* Facts that name a file that is not in the folder (P9) | Warning |
 | That the server has started, with the number of its last commit, and that it has stopped; each backup; that records of requests and sign-ins can be written again | Information |
 
 Nodi puts no secret, password or token in these messages. An exception thrown by a module is logged as it is.
@@ -235,6 +240,7 @@ Nodi puts no secret, password or token in these messages. An exception thrown by
 | `StartWithout` | The names of modules without which the server may start (H3). Empty by default. |
 | `SignIn` | Sign-in's settings. The server fills in `TokenKey` from the store (L4). |
 | `Gateway` | The Gateway's settings, such as trusted proxies and limits (G2, G10) |
+| `Files` *(not built yet)* | The limits on uploads for each account, and the time after which an unused file is deleted ([Files](nodi_files.md), B4) |
 | `AuditRetention` | How long the audit log retains its records (Audit's E10): 90 days by default, or forever with `null` |
 | `Time`, `LogLength` | As in the core's `Server` |
 
@@ -252,7 +258,7 @@ Nodi puts no secret, password or token in these messages. An exception thrown by
 **What ASP.NET Core already does** is configured there, and Nodi adds no settings of its own for it:
 
 - ports and TLS certificates (Kestrel's endpoints);
-- the origins from which browsers may call `POST /sign-in` (CORS);
+- the origins from which browsers may call `POST /sign-in` (CORS), *(not built yet)* and those from which they may upload and download files, with the header `Authorization`;
 - a limit on all connections together (Kestrel's `MaxConcurrentConnections` and `MaxConcurrentUpgradedConnections`, both unlimited by default);
 - where logs go, and at which level;
 - running as a Windows service or under systemd (`UseWindowsService`, `UseSystemd`).
@@ -277,6 +283,10 @@ The second command is the setting "Enable actions for stops with errors" in the 
 **Replacing the key.** Add a new key as the first line of the key file, for example one generated with `openssl rand -base64 32`, and restart the server, which reseals everything with it (P6). Then remove the old line, and back up the key file. Retain the old key for as long as there are backups made before the change.
 
 **Restoring a backup.** Stop the server, replace the database with the backup, delete the database's `-wal` and `-shm` files (P8), and start the server. Everyone signs in again.
+
+*(not built yet)* Before the server starts, also replace the folder of the server's files, which has the name of the database followed by `-files` (P9), with a copy of the backups' folder `files`. Move the old folder elsewhere together with the old database, and do not leave it in place: the startup deletes every file that the restored facts do not name, among them those that were uploaded since the backup.
+
+*(not built yet)* **Uploading through a reverse proxy.** A proxy can limit the size of a request, and can receive the whole request before it passes it on. An upload that the server would refuse is then received in full first. For nginx, set `client_max_body_size`, which is 1 MiB by default, to at least the largest `MaxSize` of the loaded modules, and `proxy_request_buffering` to `off` for `/files/`.
 
 **After losing the key file.** Restore it from its own backup. If there is none, run `ForgetLostKeysAsync`, recover an administrator, start the server, and enter the other secrets again: device passwords, and the passwords of all other accounts.
 
@@ -360,5 +370,6 @@ These decisions are confirmed (2026-12-21).
 | How the records of requests and sign-ins are stored, who reads the audit log, and why records are deleted after 90 days | [Audit](nodi_audit.md) |
 | How keys seal secrets, how a backup is made, and what restoring one changes | [Persistence](nodi_persistence.md) |
 | Passwords, tokens and sessions | [Sign-in](nodi_sign_in.md) |
+| Who may upload and download files, and when they are deleted | [Files](nodi_files.md) (written, not built yet) |
 | Licences, installers, and updating the program | The program |
 

@@ -12,7 +12,7 @@ Its decisions are confirmed (2026-12-21), and it is built, with the tests listed
 
 As in the core, the numbered statements (E1, E2, ...) are the laws, and the text and tables around them define their terms. The names of fields and members in tables and examples are part of the Gateway's protocol. The items under *What follows* are consequences of the laws.
 
-In this document, **the log** is the audit log. The log that operators read (H10) is called the server's own log. A **record** is what is stored, and an **entry** is what a reader of the log receives.
+In this document, **the log** is the audit log. The log that operators read (H10) is called the server's own log. A **record** is what is stored, and an **entry** is what a reader of the log receives. What is marked *(not built yet)* belongs to [Files](nodi_files.md).
 
 ---
 
@@ -37,6 +37,7 @@ public static readonly NodeAction Export = new("Cctv.Export", ExportVideo)      
 - **A request is recorded when it ends.** If the server is killed while a handler runs, the log lacks that invocation. An action that takes long, such as a large export, can store a node for the job and return, and a service then does the work: the commit that creates the node is in the log before the work starts.
 - **An action with `Audit = false` that stores something** appears in the log as a commit without its request, and so without the address and the arguments.
 - **What the server does itself is recorded only if it stores something** (P4), such as what a service writes. An entry for such a commit names no account.
+- *(not built yet)* **Reading is recorded only where a module asks for it:** for downloads of files from a property with `AuditDownloads` ([Files](nodi_files.md), B9).
 
 ---
 
@@ -124,7 +125,7 @@ The permission **`Nodi.Audit`** is one of Nodi's own, and roles grant it on node
 | Entry | Concerns |
 |---|---|
 | A commit | The account that it was made for, the nodes that it changed, the node of its action, and what its request concerns |
-| A request | The account that made it, and the nodes that it writes, invokes an action on, or searches the log for |
+| A request | The account that made it, and the nodes that it writes, invokes an action on, or searches the log for. *(not built yet)* For a download, the node that holds the file ([Files](nodi_files.md), B9). |
 | A sign-in | The account |
 | A gap, and a sign-in with a login that no account has | The root |
 

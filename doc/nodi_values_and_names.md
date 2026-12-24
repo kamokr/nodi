@@ -8,7 +8,7 @@ It is written for those who write those documents and build their code, and for 
 
 ### How to read it
 
-As in the core, the numbered statements (W1, W2, ...) are the laws, and the text and tables around them define the terms that the laws use. The items under *What follows* are consequences of the laws. Where the kernel does not yet do what this document specifies, the text says so: *(not in the kernel yet)*.
+As in the core, the numbered statements (W1, W2, ...) are the laws, and the text and tables around them define the terms that the laws use. The items under *What follows* are consequences of the laws. Where the kernel does not yet do what this document specifies, the text says so: *(not in the kernel yet)*. What is marked *(not built yet)* belongs to [Files](nodi_files.md).
 
 ---
 
@@ -75,7 +75,7 @@ Until a client has a translation for a member, it shows the member's **display n
 
 ## Values
 
-**W7.** A **value** has one of the types in this table, or is a record or an immutable array composed of them, and is serialized as the table specifies. A `Secret` is never inside a record or an array, and an array contains no `null`.
+**W7.** A **value** has one of the types in this table, or is a record or an immutable array composed of them, and is serialized as the table specifies. A `Secret` is never inside a record or an array, and an array contains no `null`. *(not built yet)* A `FileRef` is never inside a record or an array either.
 
 | Type | JSON | Example |
 |---|---|---|
@@ -90,6 +90,7 @@ Until a client has a translation for a member, it shows the member's **display n
 | An enum | The member's name in `snake_case`, as a string. Never a number. | `"on_motion"` |
 | `Uuid` | Its 22 characters (W4) | `"Kc4bQK5MSCtgUjvi7aqpak"` |
 | `Secret` | The secret as a string, where the server reads it; `true`, where an account reads that it is set (V3) | `true` |
+| `FileRef` *(not built yet)* | An object that names a file, with the members `id`, `name`, `media_type` and `size` ([Files](nodi_files.md), B1) | `{"id":"5RoJ5mPcn2HfT8XgKsEuVD","name":"north.png","media_type":"image/png","size":482133}` |
 | A record | An object with its members' names in `snake_case`, in declaration order, and `null` for a member that holds nothing. The members that a derived record declares itself come before those that it inherits. | `{"host":"10.0.0.8","port":null}` |
 | `ImmutableArray<T>` | An array | `["a","b"]` |
 

@@ -10,19 +10,19 @@ Its decisions are confirmed, and the store is built, including the token key tha
 
 ### How to read it
 
-As in the core, the numbered statements (P1, P2, ...) are the laws, and the text and tables around them define the terms that the laws use. The items under *What follows* are consequences of the laws.
+As in the core, the numbered statements (P1, P2, ...) are the laws, and the text and tables around them define the terms that the laws use. The items under *What follows* are consequences of the laws. What is marked *(not built yet)* belongs to [Files](nodi_files.md).
 
 ---
 
 ## The file
 
-**P1.** A server stores everything in **one SQLite database**, a file that only that server uses: a second server that opens the file does not start while the first one runs. A server that starts waits up to 10 seconds for another process to release the file, because the operating system can release the files of a killed server shortly after its process has ended. The file contains the facts, the record of each commit, the records of requests and sign-ins ([Audit](nodi_audit.md), E3), and the store's own values, and only the store writes to it.
+**P1.** A server stores everything in **one SQLite database**, a file that only that server uses: a second server that opens the file does not start while the first one runs. A server that starts waits up to 10 seconds for another process to release the file, because the operating system can release the files of a killed server shortly after its process has ended. The file contains the facts, the record of each commit, the records of requests and sign-ins ([Audit](nodi_audit.md), E3), and the store's own values, and only the store writes to it. *(not built yet)* The bytes of files are not in it: they are in a folder next to it (P9).
 
 **P2.** The file's **layout** has a version. The store creates the file if it does not exist, upgrades an older layout to its own at startup, step by step and each step in one transaction, and refuses a newer layout, so that the server does not start. Facts need no such step (F3, W8): only the store's own tables change. The program can have the store make a backup before it upgrades a file (H9).
 
 | Table | A row for | Columns |
 |---|---|---|
-| `Facts` | Each cell that holds a fact | `Node`, the node's id as 16 bytes (W5); `Property`, the name; `Key`, the key, or `''` where there is none, which no real key can be; `Json`, or `NULL` where the cell holds nothing; `Sealed`, a sealed secret (P5). Primary key `(Node, Property, Key)`, without a rowid. |
+| `Facts` | Each cell that holds a fact | `Node`, the node's id as 16 bytes (W5); `Property`, the name; `Key`, the key, or `''` where there is none, which no real key can be; `Json`, or `NULL` where the cell holds nothing; `Sealed`, a sealed secret (P5). *(not built yet)* `File`, the id of the file that the cell names, as 16 bytes, or `NULL` (P9), with an index. Primary key `(Node, Property, Key)`, without a rowid. |
 | `Commits` | Each stored commit | `Number`; `Time`, serialized as W7 specifies for a `DateTimeOffset`, in UTC, so that times sort as text; `Account`, or `NULL` for the server itself; `AsServer`; `Action` and `ActionNode`, the action whose handler made the commit and the node it was invoked on; `Request`, the id of the record of the request that made the commit, or `NULL`. Primary key `Number`, with indexes on `Time`, `Account`, `ActionNode` and `Request`. |
 | `Changes` | Each cell that a stored commit wrote or removed | `Number`, `Node`, `Property` and `Key` as in `Facts`; `Before` and `After`, what the cell held before and after, as JSON (P4). Primary key `(Number, Node, Property, Key)`, without a rowid, with an index on `Node`, and two on the changes of `Nodi.Parent`, which show where deleted nodes were (E7). |
 | `Records` | Each recorded request and sign-in, and each gap (Audit's E1) | `Id`, a number that grows with each record; `Kind`: `request`, `sign_in` or `gap`; `Time`, as in `Commits`; `Last`, the number of the last stored commit at that time; the members of the record, each in a column (E5); and for a request that made a stored commit, that commit's `Number`. Primary key `Id`, with indexes on `Time`, `Account` and `Number`, and one on the `Time` of those that were refused. |
@@ -49,11 +49,13 @@ The store is `SqliteStore`, in an assembly of its own, `Nodi.Sqlite`, so that th
 | `Lost` | The facts returned as holding nothing since the store was opened, because their secrets are lost (P5, P6). The program that starts the server reports them. |
 | `TokenKey` | The key that signs tokens (Sign-in's L4) |
 | `BackupAsync(path)` | Makes a copy (P8); the program that runs the server calls it periodically |
+| `CreateAsync`, `Open`, `Delete` *(not built yet)* | The core's `IFileStore`: writes a file, opens it for reading, and deletes an unused one (P9) |
+| `MissingFiles` *(not built yet)* | The facts that name a file that was not in the folder when the store was opened (P9). The program that starts the server reports them. |
 | `DisposeAsync()` | Finishes the commit that is being stored, writes the records that are waiting, and releases the file. Later commits are refused with `ObjectDisposedException`, and later records are dropped. |
 
 ### What follows
 
-- **A copy of the file contains all of a server's data,** except `Memory` data and the keys.
+- **A copy of the file contains all of a server's data,** except `Memory` data and the keys. *(not built yet)* It does not contain the bytes of files either.
 - **The store reads the facts once,** at startup, because the world is in memory. While the server runs, only backups and readers of the audit log (E9) read the file, each on a connection of its own.
 
 ---
@@ -118,12 +120,36 @@ The store is `SqliteStore`, in an assembly of its own, `Nodi.Sqlite`, so that th
 
 **P8.** A **backup** is a copy of the file as it was after one commit, but without the token key (Sign-in's L4). `BackupAsync` makes it with `VACUUM INTO` while commits continue, and returns when the copy is on disk. A backup has no free pages. A backup is **restored** while the server is stopped: the copy replaces the file, and the file's `-wal` and `-shm` files are deleted, because they belong to the file that was replaced.
 
+*(not built yet)* A backup also contains the **files** that its facts name (P9). `BackupAsync` copies them into the folder `files` next to the copy of the database, except for those that are already there, and returns when all of them are on disk. When a backup is restored, a copy of that folder replaces the folder of the server's files (P9).
+
 ### What follows
 
 - **Removed data remain in older backups and in the log** until those are deleted: in the records of the commits that wrote the data, and in the record of the commit that removed them (P4). The write-ahead log can contain older pages until SQLite reuses it after a checkpoint, so a copy of the file made by any means other than `BackupAsync` can contain them. What the file system or the disk retains of overwritten blocks is beyond the store's control.
 - **A backup blocks nothing.** The 33 MB of the larger world, without its records, were copied in 0.3 s.
 - **Restoring a backup rolls back the commit numbers,** so clients start anew, as they do after every lost connection (the Gateway's G11), **and the log,** whose records since the backup are lost. It also ends every session, because the store generates a new token key, so no token invalidated since the backup becomes valid again (Sign-in's L4).
 - **Deletes and forgetting a module are commits like any other.** What they remove is deleted from the file, and their records list its cells.
+- *(not built yet)* **Backups in the same folder share their files.** A file never changes, so it is copied once, for the first backup that names it.
+- *(not built yet)* **Restoring can copy more files than the backup names,** because other backups share the folder. The startup deletes those that no fact names (P9).
+
+---
+
+## Files
+
+*(not built yet)* [Files](nodi_files.md) specifies what a file is, and when it is deleted (B7, B8). This section specifies how the store holds the bytes.
+
+**P9.** *(not built yet)* The bytes of files are in a **folder next to the database**, which has the name of the database followed by `-files`, such as `vms.db-files`, and to which only the store writes. The name of each file is its id as 32 hexadecimal digits in lower case (W5), in a subfolder whose name is the first two of them. The store writes a file with `.partial` added to its name, flushes it to disk, and then gives it its own name.
+
+The store deletes a file when no row of `Facts` has its id in `File` any more, once the transaction that removed the last one is on disk. It deletes nothing while a backup is being made (P8). After it has failed to store a commit, it deletes nothing until it has stored a later one or the server has restarted, because the commit may be on disk all the same (P3).
+
+When the store is opened, it deletes every file in the folder that no row names, and reports the facts whose file is not there. If the folder does not exist, the store creates it, unless a fact names a file: then opening the store fails. It never deletes a file whose name does not have one of the two forms above.
+
+### What follows
+
+- **The name of a file on disk is not the 22 characters of its id,** because the file systems of Windows and macOS usually do not distinguish upper and lower case.
+- **The column `File` stays as it is until its cell is written again,** whatever modules are loaded in the meantime, like a sealed secret (P5). The store therefore does not delete the files of a module that is not loaded.
+- **A file that is not there loses nothing else.** Its `FileRef` remains, a download fails, and once the file is copied back into the folder, it can be downloaded again.
+- **A folder that is not there stops the server,** for example because it is on a disk that is not mounted.
+- **A file system that lacks space refuses an upload, not a commit** that names a file, because the bytes are on disk before the commit is made (B7).
 
 ---
 
@@ -189,6 +215,7 @@ All of these decisions are confirmed.
 |---|---|
 | Where the keys are stored. | [Running a server](nodi_running.md) |
 | When backups are made, and how many are retained | [Running a server](nodi_running.md), and those who operate servers |
+| What a file is, who may upload and download it, and when it is deleted | [Files](nodi_files.md) (written, not built yet) |
 | What the records of requests and sign-ins contain | [Gateway](nodi_gateway.md) (G12) and [Sign-in](nodi_sign_in.md) (L7) |
 | Reading the log, and who may read it; how long records are retained | [Audit](nodi_audit.md) |
 | How `Nodi.Password` holds a hash, and what tokens are | [Sign-in](nodi_sign_in.md) |

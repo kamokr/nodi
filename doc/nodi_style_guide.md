@@ -107,6 +107,9 @@ A term defined in this table is used in that sense only, and a concept is always
 | **the server's own log** | What the server writes to .NET's logging for operators (H10) | |
 | **record** | In the audit log: what is stored about one commit, request, sign-in or gap | Not "entry" |
 | **entry** | In the audit log: what a reader receives (E5). The record of a commit and that of its request are one entry. | In a follower's message, "entry" keeps its ordinary meaning |
+| **file** | Bytes that the store holds outside the world, with an id, a name, a media type and a size that never change (Files' B1) | In Persistence and Running a server, "the file" can also be the database, and the key file is a file in the ordinary sense. Say which one is meant where both occur. |
+| **unused** | Said of a file that no commit has stored a `FileRef` for yet (B4) | Not "temporary" or "pending" |
+| **place** | Where an uploaded file will be used, as the path of the upload names it: a property of a node, a property of a node that is yet to be created, or an argument of an action (B3) | |
 | **stored** | Written to the store by a commit, and so still there after a restart | Replaces *kept* in this sense: "a `Memory` fact is not stored" |
 | **held** | Present in a world, a view or a copy, whether stored or not | Replaces *kept* in this sense: "everything the core holds is a fact". Not for where data are: say *in memory*, or *on disk* (for facts, *stored*). |
 | **taken out** | Only as the identifier `TakenOut`. In prose, a delete *removes* the cells it takes out | |
