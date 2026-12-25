@@ -15,6 +15,9 @@ internal static class EditorViews
 {
     private static readonly Choice NothingChosen = new("", Strings.Nothing);
 
+    /// <summary>The margin of a text next to a control, such as a text box or a button: with it, the first line of the text is in line with that of the control, however tall the control is.</summary>
+    public static readonly Thickness InLine = new(0, 6, 0, 0);
+
     public static Brush Critical => (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
 
     public static Brush Caution => (Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
@@ -78,7 +81,7 @@ internal static class EditorViews
             for (var i = 0; i < field.Items.Count; i++)
             {
                 var (at, link) = (i, field.Items[i]);
-                items.Children.Add(ElementRow(new TextBlock { Text = link.Label, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis },
+                items.Children.Add(ElementRow(new TextBlock { Text = link.Label, Margin = InLine, TextTrimming = TextTrimming.CharacterEllipsis },
                     at > 0 ? () => field.Items.Move(at, at - 1) : null,
                     at < field.Items.Count - 1 ? () => field.Items.Move(at, at + 1) : null,
                     () => field.Items.RemoveAt(at)));
@@ -108,7 +111,7 @@ internal static class EditorViews
                 var grid = new Grid { ColumnSpacing = 8 };
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                grid.Children.Add(new TextBlock { Text = item.Link.Label, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+                grid.Children.Add(new TextBlock { Text = item.Link.Label, Margin = InLine, TextTrimming = TextTrimming.CharacterEllipsis });
                 var value = Of(item.Value, context, inElement: true);
                 Grid.SetColumn(value, 1);
                 grid.Children.Add(value);
@@ -305,7 +308,7 @@ internal static class EditorViews
     private static FrameworkElement OfFile(FileEditor editor, EditorContext context, bool inElement)
     {
         var limits = Files.LimitsOf(editor.Property) ?? "";
-        var name = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        var name = new TextBlock { Margin = InLine, TextWrapping = TextWrapping.Wrap };
         void Choose() => context.ChooseFile(editor);
         var choose = inElement ? IconButton("\uE8E5", Strings.ChooseFile, Choose) : new Button { Content = Strings.ChooseFile, Margin = new Thickness(4, 0, 0, 0) }.Clicked(Choose);
         ToolTipService.SetToolTip(choose, inElement ? $"{Strings.ChooseFile}: {limits}" : limits);
@@ -353,7 +356,7 @@ internal static class EditorViews
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         foreach (var member in editor.Members)
         {
-            var name = new TextBlock { Text = member.DisplayName, Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+            var name = new TextBlock { Text = member.DisplayName, Foreground = Secondary, Margin = InLine, TextWrapping = TextWrapping.Wrap };
             var value = Of(member.Editor);
             Grid.SetRow(name, grid.RowDefinitions.Count);
             Grid.SetRow(value, grid.RowDefinitions.Count);
@@ -362,7 +365,7 @@ internal static class EditorViews
             grid.Children.Add(value);
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         }
-        return new Border { BorderBrush = Divider, BorderThickness = new Thickness(2, 0, 0, 0), Padding = new Thickness(10, 2, 0, 2), Child = grid };
+        return new Border { BorderBrush = Divider, BorderThickness = new Thickness(2, 0, 0, 0), Padding = new Thickness(10, 0, 0, 0), Child = grid };
     }
 
     private static FrameworkElement OfArray(ArrayEditor editor)
@@ -386,7 +389,7 @@ internal static class EditorViews
         editor.Elements.CollectionChanged += (_, _) => Fill();
         panel.Children.Add(items);
         panel.Children.Add(new Button { Content = Strings.Add }.Clicked(() => editor.Add()));
-        return new Border { BorderBrush = Divider, BorderThickness = new Thickness(2, 0, 0, 0), Padding = new Thickness(10, 2, 0, 2), Child = panel };
+        return new Border { BorderBrush = Divider, BorderThickness = new Thickness(2, 0, 0, 0), Padding = new Thickness(10, 0, 0, 0), Child = panel };
     }
 
     private static FrameworkElement OfNullable(NullableEditor editor)

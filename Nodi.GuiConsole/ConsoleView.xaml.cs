@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -37,6 +38,7 @@ public sealed partial class ConsoleView : UserControl
     private CancellationTokenSource _editingLeft = new();   // cancelled when the user leaves the edit, with the uploads for it
     private long _formRequest;
     private (InfoBarSeverity Severity, string Text)? _editMessage;
+    private double _lineHeight = HeightOfLine();   // of the texts of the details, for the text size that is set in Windows
 
     /// <summary>Creates the view.</summary>
     public ConsoleView()
@@ -252,6 +254,7 @@ public sealed partial class ConsoleView : UserControl
             ForgetSaved();
         }
         _selected = id;
+        _lineHeight = HeightOfLine();
         var details = id is { } node && Copy is { } copy ? NodeDetails.Of(copy, node) : null;
         var shown = details is not null;
         Header.Visibility = Tabs.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
@@ -288,9 +291,9 @@ public sealed partial class ConsoleView : UserControl
         foreach (var row in details.Properties)
         {
             var field = _editing?.FieldOf(row.Property.Name);
-            var name = new TextBlock { Text = row.Property.DisplayName, Foreground = Secondary, TextWrapping = TextWrapping.Wrap };
+            var name = AlignedText(row.Property.DisplayName, Secondary);
             if (field is not null)
-                name.Margin = new Thickness(0, 6, 0, 0);   // in line with the first line of the field
+                name.Margin = EditorViews.InLine;
             ToolTipService.SetToolTip(name, row.Property.Name);
             Add(PropertyGrid, name, 0);
             if (field is not null && context is not null && texts is not null)
@@ -304,23 +307,57 @@ public sealed partial class ConsoleView : UserControl
     private FrameworkElement ValueOf(PropertyRow row, Uuid node)
     {
         if (!row.Readable)
-            return new TextBlock { Text = Strings.NotReadable, Foreground = Tertiary, FontStyle = Windows.UI.Text.FontStyle.Italic };
+        {
+            var unread = AlignedText(Strings.NotReadable, Tertiary);
+            unread.FontStyle = Windows.UI.Text.FontStyle.Italic;
+            return unread;
+        }
         if (row.Files.Count > 0)
             return FilesOf(row, node);
         if (row.Links.Count > 0)
         {
-            var links = new StackPanel { Spacing = 0 };
+            var links = new StackPanel { Spacing = LinkSpacing };
             foreach (var link in row.Links)
-            {
-                var button = new HyperlinkButton { Content = link.Value is null ? link.Label : $"{link.Label}: {link.Value}", Padding = new Thickness(0, 2, 0, 2) };
-                button.Click += (_, _) => Reveal(link.Id);
-                links.Children.Add(button);
-            }
+                links.Children.Add(LinkTo(link.Value is null ? link.Label : $"{link.Label}: {link.Value}", () => Reveal(link.Id)));
             return links;
         }
-        return row.Text.Length == 0
-            ? new TextBlock { Text = Strings.Nothing, Foreground = Tertiary }
-            : new TextBlock { Text = row.Text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+        if (row.Text.Length == 0)
+            return AlignedText(Strings.Nothing, Tertiary);
+        var value = AlignedText(row.Text);
+        value.IsTextSelectionEnabled = true;
+        return value;
+    }
+
+    /// <summary>
+    /// A text that is in line with the texts next to it, whatever their fonts are and however many lines they have. WinUI rounds the
+    /// place of a baseline to a pixel differently for each of them, unless their lines have the same height, in whole pixels.
+    /// </summary>
+    private TextBlock AlignedText(string text, Brush? foreground = null)
+    {
+        var block = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, LineHeight = _lineHeight, LineStackingStrategy = LineStackingStrategy.BlockLineHeight };
+        if (foreground is not null)
+            block.Foreground = foreground;
+        return block;
+    }
+
+    /// <summary>The height of a line of text, in whole pixels. It is measured, because WinUI makes the text larger with the text size that is set in Windows, but not a line height.</summary>
+    private static double HeightOfLine()
+    {
+        var line = new TextBlock { Text = "X" };
+        line.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        return Math.Ceiling(line.DesiredSize.Height);
+    }
+
+    /// <summary>The space between links that are below each other, so that what is around their texts does not overlap.</summary>
+    private const double LinkSpacing = 6;
+
+    /// <summary>A link whose text is where <see cref="AlignedText"/> alone would be, so that it is in line with the texts next to it. Its padding and its border are around that place.</summary>
+    private HyperlinkButton LinkTo(string text, Action click)
+    {
+        var link = new HyperlinkButton { Content = AlignedText(text), Padding = new Thickness(4, 2, 4, 2), BorderThickness = new Thickness(1), Margin = new Thickness(-5, -3, -5, -3) };
+        AutomationProperties.SetName(link, text);
+        link.Click += (_, _) => click();
+        return link;
     }
 
     private void ShowFacts(NodeDetails details)
@@ -340,12 +377,12 @@ public sealed partial class ConsoleView : UserControl
         var cells = new[] { property, key, json };
         for (var column = 0; column < cells.Length; column++)
         {
-            var cell = new TextBlock { Text = cells[column], IsTextSelectionEnabled = !header, FontFamily = column == 2 && !header ? Monospace : FontFamily };
+            var cell = AlignedText(cells[column], header ? Secondary : null);
+            cell.TextWrapping = TextWrapping.NoWrap;
+            cell.IsTextSelectionEnabled = !header;
+            cell.FontFamily = column == 2 && !header ? Monospace : FontFamily;
             if (header)
-            {
-                cell.Foreground = Secondary;
                 cell.FontWeight = FontWeights.SemiBold;
-            }
             Add(FactGrid, cell, column);
         }
         FactGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

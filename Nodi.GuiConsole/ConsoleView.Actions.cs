@@ -42,12 +42,13 @@ public sealed partial class ConsoleView
             Tabs.SelectedItem = PropertiesTab;
         foreach (var offer in offers)
         {
-            var button = new Button { Content = offer.Action.DisplayName, IsEnabled = offer.May != false && !_invoking, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var button = new Button { Content = offer.Action.DisplayName, IsEnabled = offer.May != false && !_invoking, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top };
             ToolTipService.SetToolTip(button, offer.Action.Name);
             var action = offer.Action;
             button.Click += (_, _) => _ = InvokeAsync(node!.Id, action);
             Add(ActionGrid, button, 0);
-            var note = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Foreground = Secondary };
+            var note = AlignedText("", Secondary);
+            note.Margin = EditorViews.InLine;
             switch (offer.May)
             {
                 case false:
@@ -162,7 +163,8 @@ public sealed partial class ConsoleView
         var context = ContextOf(copy, texts, left.Token);
         foreach (var field in form.Fields)
         {
-            var name = new TextBlock { Text = field.Property.DisplayName, Foreground = Secondary, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+            var name = AlignedText(field.Property.DisplayName, Secondary);
+            name.Margin = EditorViews.InLine;
             ToolTipService.SetToolTip(name, field.Property.Name);
             Add(grid, name, 0);
             Add(grid, FieldView(field, context, texts), 1);
@@ -282,8 +284,10 @@ public sealed partial class ConsoleView
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         foreach (var (name, text) in Actions.RowsOf(copy, action, answer.Results.ToJson()))
         {
-            Add(grid, new TextBlock { Text = name, Foreground = Secondary, TextWrapping = TextWrapping.Wrap }, 0);
-            Add(grid, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }, 1);
+            Add(grid, AlignedText(name, Secondary), 0);
+            var value = AlignedText(text);
+            value.IsTextSelectionEnabled = true;
+            Add(grid, value, 1);
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         }
         var dialog = new ContentDialog

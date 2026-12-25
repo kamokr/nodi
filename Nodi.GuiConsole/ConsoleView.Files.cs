@@ -26,22 +26,18 @@ public sealed partial class ConsoleView
     /// <summary>The files that a property of the selected node names: each is saved when the user clicks it.</summary>
     private FrameworkElement FilesOf(PropertyRow row, Uuid node)
     {
-        var grid = new Grid();
+        var grid = new Grid { RowSpacing = LinkSpacing, ColumnSpacing = row.Files.Any(f => f.Of is not null || f.Key is not null) ? 12 : 0 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MaxWidth = 260 });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         foreach (var link in row.Files)
         {
             if (link.Of is { } of)
-            {
-                var target = new HyperlinkButton { Content = of.Label, Padding = new Thickness(0, 2, 0, 2), Margin = new Thickness(0, 0, 12, 0) };
-                target.Click += (_, _) => Reveal(of.Id);
-                Add(grid, target, 0);
-            }
+                Add(grid, LinkTo(of.Label, () => Reveal(of.Id)), 0);
             else if (link.Key is { } key)
-                Add(grid, new TextBlock { Text = key, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) }, 0);
-            var save = new HyperlinkButton { Content = Files.TextOf(link.File), Padding = new Thickness(0, 2, 0, 2) };
+                Add(grid, AlignedText(key), 0);
+            var save = LinkTo(Files.TextOf(link.File), () => _ = SaveFileAsync(node, row.Property, link.File));
+            save.VerticalAlignment = VerticalAlignment.Top;   // in line with the first line of a key that wraps
             ToolTipService.SetToolTip(save, string.Format(CultureInfo.CurrentCulture, Strings.SaveFile, link.File.Name));
-            save.Click += (_, _) => _ = SaveFileAsync(node, row.Property, link.File);
             Add(grid, save, 1);
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         }
