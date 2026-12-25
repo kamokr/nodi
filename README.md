@@ -4,7 +4,7 @@
 
 **Nodi** (Latin for "nodes") is a .NET framework for systems that are modelled as a tree of typed nodes. A module declares the types of nodes, their properties, permissions, rules and actions. The server holds the whole tree in memory, stores every commit in SQLite, and decides for each account what it sees and what it may do. Clients connect over a secure WebSocket and keep a copy of their account's view, which the server keeps up to date after every commit.
 
-This is version 0.2.0. Until 1.0, a minor version can change the public API.
+This is version 0.2.0. Until 1.0, a minor version can change the public API. The [release history](https://github.com/kamokr/nodi/blob/master/doc/release_history.md) says what each version changes, and how to upgrade.
 
 ## Packages
 
@@ -34,6 +34,8 @@ dotnet add package Nodi.Hosting
 The first start of a server with 0.2.0 upgrades the layout of its database, and 0.1.1 cannot open the database after that. If the server makes backups, it makes one before the upgrade, from which 0.1.1 can still start. If it makes none, stop the server and copy the database before you upgrade.
 
 From 0.2.0 on, the bytes of files are in a folder next to the database, which has the name of the database followed by `-files`, such as `cctv.db-files`. Back up, move and restore the two together. [Running a server](https://github.com/kamokr/nodi/blob/master/doc/nodi_running.md#recipes) describes how to restore a backup.
+
+Upgrade every client to `Nodi.Client` 0.2.0, and every application that embeds `Nodi.GuiConsole` to version 0.3.0 of it, before the server loads a module that declares a property or an argument that holds files. Earlier versions cannot read the description of such a module, and so cannot connect.
 
 ## A first module, server and client
 
@@ -152,6 +154,8 @@ A tag publishes packages to nuget.org, through the workflow [publish.yml](https:
 
 - `v0.1.1` publishes the six Nodi packages, whose version is in [Directory.Build.props](https://github.com/kamokr/nodi/blob/master/Directory.Build.props).
 - `console-v0.1.1` publishes `Nodi.GuiConsole`, whose version is in [its project file](https://github.com/kamokr/nodi/blob/master/Nodi.GuiConsole/Nodi.GuiConsole.csproj). It depends on the version of `Nodi.Client` in the same commit, so that version is published first.
+
+Before you tag a version, add it to the [release history](https://github.com/kamokr/nodi/blob/master/doc/release_history.md): what it adds, changes and fixes, and what to do when upgrading to it.
 
 If the tag's version is not the version that the projects state, nothing is published. A published version cannot be replaced: a change needs a new version.
 
