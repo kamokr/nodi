@@ -147,6 +147,24 @@ public sealed class ConsoleSession : ObservableObject, IAsyncDisposable
     public static Uri? AddressOf(string? host, string? port)
         => HostOf(host) is { } name && PortOf(port) is { } number ? new UriBuilder(Uri.UriSchemeHttps, name, number, "/").Uri : null;
 
+    /// <summary>The server to sign in to at an address: the one that the application provides, or, if it provides none for any address, one whose certificate the operating system validates.</summary>
+    /// <param name="serverFor">What <see cref="SignInView.ServerFor"/> holds.</param>
+    /// <returns>No server: nothing is sent to the address. The problem then says why, or is null if the user needs no reason.</returns>
+    internal static async Task<(NodiServer? Server, string? Problem)> ServerAtAsync(Uri address, Func<Uri, Task<(NodiServer? Server, string? Problem)>>? serverFor)
+    {
+        if (serverFor is null)
+            return (new NodiServer(address), null);
+        try
+        {
+            var (server, problem) = await serverFor(address);
+            return (server, server is null ? problem : null);
+        }
+        catch (Exception e)
+        {
+            return (null, MessageOf(e));
+        }
+    }
+
     /// <summary>The host name or IP address that a user typed, without spaces around it and without the brackets of an IPv6 address.</summary>
     /// <returns>Null: it is neither.</returns>
     internal static string? HostOf(string? typed)

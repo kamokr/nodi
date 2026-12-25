@@ -85,6 +85,7 @@ This version requires `Nodi.Client` 0.3.0 or later.
 - When the user edits or creates a role, the nodes on which the role grants its permissions are a tree of check boxes too. What is under a ticked node is shown as ticked, because the role grants its permissions there as well.
 - `TreeFilter` has the new value `Nodes`, which shows every node except roles, accounts and the nodes under them.
 - `SignInView` has the new property `Icon`, for the icon of the application, which the view shows above its title.
+- `SignInView` has the new property `ServerFor`, with which the application provides the `NodiServer` that the view signs in to. The view calls it before it sends the password, so the application can check the certificate of the server and ask the user about it. For example, it can accept a self-signed certificate that the user trusts. Without `ServerFor`, the operating system validates the certificate, as before.
 
 **Changed**
 

@@ -210,6 +210,57 @@ public sealed class SessionTests
         Assert.AreEqual(address, ConsoleSession.AddressOf(host, port)?.ToString());
     }
 
+    [TestMethod]
+    public async Task Without_an_application_s_choice_the_server_is_the_address_alone()
+    {
+        var address = new Uri("https://nodi.example.com:5001/");
+
+        Assert.AreEqual((new NodiServer(address), null), await ConsoleSession.ServerAtAsync(address, null));
+    }
+
+    [TestMethod]
+    public async Task A_self_signed_certificate_is_trusted_only_through_the_server_that_the_application_provides()
+    {
+        var test = await TestServer.StartAsync();
+        using var certificate = GatewayHost.SelfSigned();
+        await using var host = await GatewayHost.StartAsync(test.Engine, certificate: certificate);
+        await using var session = new ConsoleSession();
+
+        var (plain, _) = await ConsoleSession.ServerAtAsync(host.Address, null);
+        Assert.IsFalse(await session.SignInAsync(plain!, "olga", TestServer.Passphrase));
+        StringAssert.StartsWith(session.Message, string.Format(Strings.CertificateNotTrusted, ""));
+
+        Uri? asked = null;
+        var (server, problem) = await ConsoleSession.ServerAtAsync(host.Address, address =>
+        {
+            asked = address;
+            return Task.FromResult<(NodiServer?, string?)>((host.Server(), null));
+        });
+        Assert.AreEqual(host.Address, asked);
+        Assert.IsNull(problem);
+        Assert.IsTrue(await session.SignInAsync(server!, "olga", TestServer.Passphrase), session.Message);
+        Assert.AreEqual(SessionState.Connected, session.State);
+    }
+
+    [TestMethod]
+    [DataRow("The certificate has changed.")]
+    [DataRow(null)]   // the user declined, and knows why
+    public async Task Without_a_server_from_the_application_there_is_none_to_sign_in_to(string? why)
+        => Assert.AreEqual((null, why), await ConsoleSession.ServerAtAsync(new Uri("https://nodi.example.com/"), _ => Task.FromResult<(NodiServer?, string?)>((null, why))));
+
+    [TestMethod]
+    public async Task An_application_that_fails_to_provide_a_server_does_not_fail_the_view()
+    {
+        var address = new Uri("https://nodi.example.com/");
+
+        Assert.AreEqual((null, string.Format(Strings.SignInFailed, "at once")), await ConsoleSession.ServerAtAsync(address, _ => throw new IOException("at once")));
+        Assert.AreEqual((null, string.Format(Strings.SignInFailed, "later")), await ConsoleSession.ServerAtAsync(address, async _ =>
+        {
+            await Task.Yield();
+            throw new IOException("later");
+        }));
+    }
+
     /// <summary>The states that a session goes through from now on.</summary>
     private static List<SessionState> StatesOf(ConsoleSession session)
     {

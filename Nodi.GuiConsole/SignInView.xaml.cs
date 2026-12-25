@@ -22,7 +22,8 @@ public sealed partial class SignInView : UserControl
     private const string DefaultPort = "5001";
 
     private readonly DispatcherQueueTimer _countdown;
-    private string? _problem;   // what the view itself found wrong with what was typed
+    private string? _problem;   // what the view itself found wrong with what was typed, or why the application provided no server
+    private bool _choosing;     // while the application provides the server
 
     /// <summary>Creates the view.</summary>
     public SignInView()
@@ -53,6 +54,18 @@ public sealed partial class SignInView : UserControl
         get => (ImageSource?)GetValue(IconProperty);
         set => SetValue(IconProperty, value);
     }
+
+    /// <summary>
+    /// Provides the server to sign in to at the address that the user typed, such as one with a <see cref="NodiServer.CertificateValidation"/>
+    /// that accepts a self-signed certificate. The view calls it on the UI thread, before it sends the login and the password, and is busy
+    /// until it returns, so the application can read the server's certificate and ask the user about it. Null: the view signs in to a
+    /// <see cref="NodiServer"/> with the address alone, whose certificate the operating system validates.
+    /// </summary>
+    /// <remarks>
+    /// If it returns no server, the view sends nothing, and shows the problem that it returns, if any. If the user has declined, there
+    /// is no problem to show. If it throws, the view shows what went wrong.
+    /// </remarks>
+    public Func<Uri, Task<(NodiServer? Server, string? Problem)>>? ServerFor { get; set; }
 
     private void ShowIcon(ImageSource? icon)
     {
@@ -96,7 +109,7 @@ public sealed partial class SignInView : UserControl
 
     private void ShowState()
     {
-        var busy = Session?.State == SessionState.SigningIn;
+        var busy = _choosing || Session?.State == SessionState.SigningIn;
         HostBox.IsEnabled = PortBox.IsEnabled = LoginBox.IsEnabled = PasswordBox.IsEnabled = !busy;
         Busy.IsActive = busy;
         SignInText.Opacity = busy ? 0 : 1;
@@ -117,7 +130,7 @@ public sealed partial class SignInView : UserControl
             _countdown.Stop();
         ProblemBar.Message = text ?? "";
         ProblemBar.IsOpen = text is not null;
-        SignInButton.IsEnabled = Session?.State == SessionState.SignedOut && wait <= TimeSpan.Zero;
+        SignInButton.IsEnabled = !_choosing && Session?.State == SessionState.SignedOut && wait <= TimeSpan.Zero;
     }
 
     private void FocusFirstEmpty()
@@ -158,9 +171,22 @@ public sealed partial class SignInView : UserControl
             wrong.Focus(FocusState.Programmatic);
             return;
         }
+
+        // The password stays in its box until there is a server to send it to.
+        _choosing = true;
+        ShowState();
+        (var server, _problem) = await ConsoleSession.ServerAtAsync(address!, ServerFor);
+        _choosing = false;
+        ShowState();
+        if (server is null)
+        {
+            PasswordBox.Focus(FocusState.Programmatic);
+            return;
+        }
+
         var password = PasswordBox.Password;
         PasswordBox.Password = "";
-        if (!await session.SignInAsync(new NodiServer(address!), LoginBox.Text, password))
+        if (!await session.SignInAsync(server, LoginBox.Text, password))
             PasswordBox.Focus(FocusState.Programmatic);
     }
 }
