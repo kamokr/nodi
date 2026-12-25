@@ -222,14 +222,9 @@ public sealed partial class SqliteStore
     /// <summary>P8: copies the files that a copy of the database names into the folder next to it, except for those that an earlier backup has copied. One that is not in the store's folder cannot be copied.</summary>
     private async Task CopyFilesAsync(string backup)
     {
-        HashSet<Uuid> named;
-        using (var db = Connect(backup, SqliteOpenMode.ReadOnly))
-        {
-            if ((long)Scalar(db, "PRAGMA user_version")! < LayoutWithFiles)
-                return;   // it was made before the upgrade to that layout, and names none
-            named = NamedIn(db);
-        }
-        var copies = new FileFolder(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(backup))!, "files")) { Disk = _files.Disk };
+        var named = NamedInBackup(backup);
+        var copies = CopiesIn(Path.GetDirectoryName(Path.GetFullPath(backup))!);
+        copies.Disk = _files.Disk;
         await _copying.WaitAsync(_closing.Token).ConfigureAwait(false);
         try
         {
@@ -245,6 +240,49 @@ public sealed partial class SqliteStore
         {
             _copying.Release();
         }
+    }
+
+    /// <summary>Deletes from the folder <c>files</c>, which the backups in a folder share, those that none of these backups names (P8). No backup may be made in the folder meanwhile.</summary>
+    /// <param name="folder">The folder of the backups.</param>
+    /// <param name="backups">The paths of all the backups that remain. If one of them cannot be read, this throws, and deletes nothing.</param>
+    /// <param name="notDeleted">Called for each file that could not be deleted, with its path and the reason.</param>
+    public static void DeleteFilesOfOldBackups(string folder, IEnumerable<string> backups, Action<string, Exception> notDeleted)
+    {
+        var copies = CopiesIn(folder);
+        if (!Directory.Exists(copies.Path))
+            return;
+        HashSet<Uuid> named = [];
+        foreach (var backup in backups)
+        {
+            try
+            {
+                named.UnionWith(NamedInBackup(backup));
+            }
+            catch (SqliteException e)
+            {
+                throw new InvalidDataException($"{backup} cannot be read as a backup: {e.Message}", e);
+            }
+        }
+        foreach (var file in copies.Files().Select(f => f.File).Where(f => !named.Contains(f)).ToList())
+        {
+            try
+            {
+                copies.Delete(file);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                notDeleted(copies.PathOf(file), e);
+            }
+        }
+    }
+
+    private static FileFolder CopiesIn(string backups) => new(Path.Combine(backups, "files"));
+
+    /// <returns>None, if it was made before the upgrade to the layout with files.</returns>
+    private static HashSet<Uuid> NamedInBackup(string path)
+    {
+        using var db = Connect(path, SqliteOpenMode.ReadOnly);
+        return (long)Scalar(db, "PRAGMA user_version")! < LayoutWithFiles ? [] : NamedIn(db);
     }
 
     // ---- closing ----

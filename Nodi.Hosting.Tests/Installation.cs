@@ -129,13 +129,15 @@ internal sealed class Installation : IDisposable
     }
 }
 
-/// <summary>A module that adds to the root a number, which clients write, a state, and an action whose handler takes a while.</summary>
+/// <summary>A module that adds to the root a number, which clients write, a state, pictures, and an action whose handler takes a while.</summary>
 internal static class Work
 {
     public static readonly Permission Use = new("Work.Use");
     public static readonly Property<int> Number = new("Work.Number") { Initial = 0 };
     public static readonly Property<int> Done = new("Work.Done") { Initial = 0 };
     public static readonly Property<int> Now = new("Work.Now") { Memory = true, Initial = 0 };
+    public static readonly Property<FileRef> Picture = new("Work.Picture") { AuditDownloads = true };
+    public static readonly Map<FileRef> Pictures = new("Work.Pictures");
     public static readonly Property<int> Milliseconds = new("Work.Milliseconds") { Required = true };
 
     /// <summary>Whether the handler ignores that it is cancelled.</summary>
@@ -144,7 +146,7 @@ internal static class Work
 
     public static readonly Module Module = new("Work")
     {
-        Permissions = [Use], Extensions = [new Extension(Core.Root) { Read = Use, Manage = Use, Properties = [Number, Done, Now], Actions = [Do] }],
+        Permissions = [Use], Extensions = [new Extension(Core.Root) { Read = Use, Manage = Use, Properties = [Number, Done, Now, Picture, Pictures], Actions = [Do] }],
     };
 
     /// <summary>One line for a program, as the document recommends to the authors of modules.</summary>

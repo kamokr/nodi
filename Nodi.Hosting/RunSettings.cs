@@ -27,6 +27,9 @@ public sealed record RunSettings
     /// <summary>The Gateway's settings, such as trusted proxies and limits (G2, G10).</summary>
     public GatewaySettings Gateway { get; init; } = new();
 
+    /// <summary>The limits on uploads for each account, and how long an unused file is there (Files' B4).</summary>
+    public FileSettings Files { get; init; } = new();
+
     /// <inheritdoc cref="Server.Time"/>
     public TimeProvider Time { get; init; } = TimeProvider.System;
 

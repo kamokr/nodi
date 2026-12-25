@@ -30,6 +30,8 @@ public static class NodiHosting
         app.UseWebSockets();
         app.MapPost("/sign-in", Serve((gateway, context) => gateway.SignInAsync(context)));
         app.MapGet("/health", Serve((gateway, context) => gateway.HealthAsync(context)));
+        app.MapPost(Gateway.FilesRoute, Serve((gateway, context) => gateway.UploadAsync(context)));
+        app.MapGet(Gateway.FilesRoute, Serve((gateway, context) => gateway.DownloadAsync(context)));
         app.Map("/connect", Serve((gateway, context) => gateway.ConnectAsync(context)));   // any method: over HTTP/2, an upgrade is a CONNECT
 
         RequestDelegate Serve(Func<Gateway, HttpContext, Task> endpoint) => context => endpoint(server.Gateway!, context);   // it is there before the ports are open

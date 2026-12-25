@@ -70,7 +70,7 @@ if (args is ["set-up", var login])                  // once: creates the files a
     return;
 }
 
-app.MapNodi();                                       // POST /sign-in, GET /health and /connect, over HTTPS
+app.MapNodi();                                       // POST /sign-in, GET /health and /connect, and /files/..., over HTTPS
 await app.RunAsync();
 ```
 
@@ -123,6 +123,7 @@ The documents in [doc](https://github.com/kamokr/nodi/tree/master/doc) are the s
 | [Type descriptions](https://github.com/kamokr/nodi/blob/master/doc/nodi_type_descriptions.md) | How a client learns what the server's modules declare |
 | [Running a server](https://github.com/kamokr/nodi/blob/master/doc/nodi_running.md) | Setting up, starting and stopping a server, handlers and services, and backups |
 | [Audit](https://github.com/kamokr/nodi/blob/master/doc/nodi_audit.md) | The audit log, and who reads it |
+| [Files](https://github.com/kamokr/nodi/blob/master/doc/nodi_files.md) | Pictures, documents and other files: uploading, downloading, storing and deleting them |
 
 The [roadmap](https://github.com/kamokr/nodi/blob/master/doc/docs_roadmap.md) records what is still open, and the [style guide](https://github.com/kamokr/nodi/blob/master/doc/nodi_style_guide.md) says how the documents are written.
 

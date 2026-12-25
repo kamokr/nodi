@@ -49,6 +49,7 @@ The store is `SqliteStore`, in an assembly of its own, `Nodi.Sqlite`, so that th
 | `Lost` | The facts returned as holding nothing since the store was opened, because their secrets are lost (P5, P6). The program that starts the server reports them. |
 | `TokenKey` | The key that signs tokens (Sign-in's L4) |
 | `BackupAsync(path)` | Makes a copy (P8); the program that runs the server calls it periodically |
+| `DeleteFilesOfOldBackups(folder, backups, notDeleted)` | Deletes from the folder `files`, which the backups in a folder share (P8), the files that none of the given backups names. If one of these backups cannot be read, it deletes nothing. The program that runs the server calls it after it has deleted a backup (H9). |
 | `CreateAsync`, `Open`, `Delete` | The core's `IFileStore`: writes a file, opens it for reading, and deletes an unused one (P9) |
 | `MissingFiles` | The facts that name a file that was not in the folder when the store was opened (P9). The program that starts the server reports them. |
 | `FileNotDeleted` | Reports that a file could not be deleted, and why (P9), for the server's own log |

@@ -36,6 +36,7 @@ public sealed class BackupTests
         }
         Assert.HasCount(22, installation.Log.Where(l => l.Level == LogLevel.Information && l.Text.StartsWith("The server has made the backup", StringComparison.Ordinal)));
         Assert.IsTrue(others.All(o => File.ReadAllText(In(o)) == "someone else's"));
+        Assert.IsFalse(installation.Log.Any(l => l.Level >= LogLevel.Warning), "also without any files");
 
         // restored, each is the database as it was then
         foreach (var day in new[] { 18, 21, 24 })

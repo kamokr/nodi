@@ -1,5 +1,6 @@
 using System.Runtime.ExceptionServices;
 using System.ServiceProcess;
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -77,7 +78,7 @@ internal sealed class RunningServer(RunSettings settings, NodiBuilder parts, ISe
     {
         Gateway!.Start();
         if (settings.Backups is { } backups)
-            _backups = Task.Run(() => new Backups(BackupAsync, backups, settings.Time, _log).RunAsync(_stopping.Token), CancellationToken.None);
+            _backups = Task.Run(() => new Backups(backups, settings.Time, _log).RunAsync(WithStoreAsync, _stopping.Token), CancellationToken.None);
         if (settings.AuditRetention is { } retention)
             _deletions = Task.Run(() => DeleteOldRecordsAsync(_store!, retention, _stopping.Token), CancellationToken.None);
         _started = true;
@@ -101,10 +102,11 @@ internal sealed class RunningServer(RunSettings settings, NodiBuilder parts, ISe
         {
             store.RecordsWaiting = OnRecordsWaiting;
             store.RecordsDropped = gap => _log.LogError("The audit log lacks {Count} records of requests and sign-ins, from {From} to {Until}, because they could not be written.", gap.Lost, gap.From, gap.Until);
+            store.FileNotDeleted = (file, e) => _log.LogError(e, "The file {File}, which nothing needs any more, could not be deleted. The server tries again when it deletes the next one, and when it starts.", file);
             Opened?.Invoke(store);
             var server = new Server(new Watched(store, OnRestartNeeded))
             {
-                Time = settings.Time, LogLength = settings.LogLength, AuditRetention = settings.AuditRetention,
+                Time = settings.Time, LogLength = settings.LogLength, AuditRetention = settings.AuditRetention, Files = settings.Files,
                 SignIn = settings.SignIn with
                 {
                     TokenKey = store.TokenKey,
@@ -119,6 +121,8 @@ internal sealed class RunningServer(RunSettings settings, NodiBuilder parts, ISe
             var engine = await parts.Fill(server, container).StartAsync(cancelled).ConfigureAwait(false);
             foreach (var lost in store.Lost)
                 _log.LogWarning("The secret in {Property} of node {Node} is lost, and has to be entered again.", lost.Property, lost.Node);
+            foreach (var missing in store.MissingFiles)
+                _log.LogWarning("The file {File}, which {Property} of node {Node} names, is not in the folder of the server's files.", JsonSerializer.Deserialize<FileRef>(missing.Json!, NodiJson.Options)!.Id, missing.Property, missing.Node);
             return (store, engine);
         }
         catch
@@ -151,21 +155,23 @@ internal sealed class RunningServer(RunSettings settings, NodiBuilder parts, ISe
     private async Task BeforeUpgradeAsync(Func<string, Task> backUp)
     {
         if (settings.Backups is { } backups)
-            await new Backups(backUp, backups, settings.Time, _log).MakeAsync(settings.Time.GetUtcNow()).ConfigureAwait(false);
+            await new Backups(backups, settings.Time, _log).MakeAsync(backUp).ConfigureAwait(false);
         else
             _log.LogWarning("The layout of the database {Path} is upgraded without a backup, because the server makes none.", settings.Database);
     }
 
     // ---- while it runs ----
 
-    /// <summary>One at a time, and never while the store is being closed.</summary>
-    public async Task BackupAsync(string path)
+    public Task BackupAsync(string path) => WithStoreAsync(store => store.BackupAsync(path));
+
+    /// <summary>For what makes backups and deletes them: one at a time, and never while the store is being closed.</summary>
+    private async Task WithStoreAsync(Func<SqliteStore, Task> work)
     {
         await _backingUp.WaitAsync().ConfigureAwait(false);
         try
         {
             var store = _store ?? throw new InvalidOperationException("A backup is made while the server runs.");
-            await Task.Run(() => store.BackupAsync(path)).ConfigureAwait(false);
+            await Task.Run(() => work(store)).ConfigureAwait(false);
         }
         finally
         {
@@ -287,8 +293,14 @@ internal sealed class RunningServer(RunSettings settings, NodiBuilder parts, ISe
     }
 
     /// <summary>The store, which reports when only a restart lets it store commits again.</summary>
-    private sealed class Watched(SqliteStore store, Action<RestartNeededException> onRestartNeeded) : IStore, IAuditLog
+    private sealed class Watched(SqliteStore store, Action<RestartNeededException> onRestartNeeded) : IStore, IAuditLog, IFileStore
     {
+        public Task<long> CreateAsync(Uuid file, Stream content, CancellationToken cancelled) => store.CreateAsync(file, content, cancelled);
+
+        public Stream? Open(Uuid file) => store.Open(file);
+
+        public void Delete(Uuid file) => store.Delete(file);
+
         public void Add(RequestRecord record) => store.Add(record);
 
         public void Add(SignInRecord record) => store.Add(record);

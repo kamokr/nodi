@@ -31,5 +31,5 @@ if (args is ["set-up", var login, ..])   // other arguments are settings, such a
     return;
 }
 
-app.MapNodi();    // POST /sign-in, GET /health and /connect
+app.MapNodi();    // POST /sign-in, GET /health and /connect, and /files/...
 await app.RunAsync();
