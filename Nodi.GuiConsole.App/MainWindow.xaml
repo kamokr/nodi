@@ -86,7 +86,7 @@
 
         <!-- Signed out: the sign-in view alone. Signed in: the navigation, with the console. -->
         <Grid x:Name="SignInPage" Grid.Row="1" Background="{StaticResource ContentSurfaceBrush}">
-            <console:SignInView x:Name="SignInPanel"/>
+            <console:SignInView x:Name="SignInPanel" Icon="ms-appx:///Assets/AppIcon.png"/>
         </Grid>
 
         <NavigationView Grid.Row="1"

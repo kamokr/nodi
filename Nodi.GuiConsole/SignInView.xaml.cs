@@ -3,6 +3,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 
 namespace Nodi.GuiConsole;
 
@@ -12,6 +13,10 @@ public sealed partial class SignInView : UserControl
     /// <summary>The session that it signs in.</summary>
     public static readonly DependencyProperty SessionProperty = DependencyProperty.Register(nameof(Session), typeof(ConsoleSession), typeof(SignInView),
         new PropertyMetadata(null, (view, e) => ((SignInView)view).OnSessionChanged((ConsoleSession?)e.OldValue, (ConsoleSession?)e.NewValue)));
+
+    /// <summary>The icon of the application, which the view shows above its title. Null: it shows none.</summary>
+    public static readonly DependencyProperty IconProperty = DependencyProperty.Register(nameof(Icon), typeof(ImageSource), typeof(SignInView),
+        new PropertyMetadata(null, (view, e) => ((SignInView)view).ShowIcon((ImageSource?)e.NewValue)));
 
     /// <summary>The port that the view shows until the session has an address: that of the example server.</summary>
     private const string DefaultPort = "5001";
@@ -40,6 +45,19 @@ public sealed partial class SignInView : UserControl
     {
         get => (ConsoleSession?)GetValue(SessionProperty);
         set => SetValue(SessionProperty, value);
+    }
+
+    /// <summary>The icon of the application, which the view shows above its title. Null: it shows none.</summary>
+    public ImageSource? Icon
+    {
+        get => (ImageSource?)GetValue(IconProperty);
+        set => SetValue(IconProperty, value);
+    }
+
+    private void ShowIcon(ImageSource? icon)
+    {
+        IconImage.Source = icon;
+        IconImage.Visibility = icon is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnSessionChanged(ConsoleSession? old, ConsoleSession? session)

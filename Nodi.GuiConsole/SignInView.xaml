@@ -5,24 +5,26 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Nodi.GuiConsole">
 
-    <!-- Signing in to a server: its host and port, a login and a password. -->
+    <!-- Signing in to a server: its host and port, a login and a password, under the icon of the application, if it gives one. -->
     <Grid>
         <StackPanel Width="360" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Image x:Name="IconImage" Width="48" Height="48" HorizontalAlignment="Left" Visibility="Collapsed"/>
             <TextBlock Text="{x:Bind local:Strings.SignIn}" Style="{ThemeResource SubtitleTextBlockStyle}"/>
-            <InfoBar x:Name="ProblemBar" Severity="Error" IsClosable="False" IsOpen="False"/>
+            <InfoBar x:Name="ProblemBar" Severity="Error" IsClosable="False" IsOpen="False" AutomationProperties.AutomationId="SignInProblem"/>
             <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="96"/>
                 </Grid.ColumnDefinitions>
                 <TextBox x:Name="HostBox" Header="{x:Bind local:Strings.Server}" PlaceholderText="{x:Bind local:Strings.ServerPlaceholder}"
-                         InputScope="Url" IsSpellCheckEnabled="False" KeyDown="OnKeyDown"/>
+                         InputScope="Url" IsSpellCheckEnabled="False" KeyDown="OnKeyDown" AutomationProperties.AutomationId="Host"/>
                 <TextBox x:Name="PortBox" Grid.Column="1" Header="{x:Bind local:Strings.Port}"
-                         InputScope="Number" MaxLength="5" IsSpellCheckEnabled="False" KeyDown="OnKeyDown"/>
+                         InputScope="Number" MaxLength="5" IsSpellCheckEnabled="False" KeyDown="OnKeyDown" AutomationProperties.AutomationId="Port"/>
             </Grid>
-            <TextBox x:Name="LoginBox" Header="{x:Bind local:Strings.Login}" IsSpellCheckEnabled="False" KeyDown="OnKeyDown"/>
-            <PasswordBox x:Name="PasswordBox" Header="{x:Bind local:Strings.Password}" KeyDown="OnKeyDown"/>
-            <Button x:Name="SignInButton" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="OnSignIn">
+            <TextBox x:Name="LoginBox" Header="{x:Bind local:Strings.Login}" IsSpellCheckEnabled="False" KeyDown="OnKeyDown" AutomationProperties.AutomationId="Login"/>
+            <PasswordBox x:Name="PasswordBox" Header="{x:Bind local:Strings.Password}" KeyDown="OnKeyDown" AutomationProperties.AutomationId="Password"/>
+            <Button x:Name="SignInButton" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="OnSignIn"
+                    AutomationProperties.AutomationId="SignIn" AutomationProperties.Name="{x:Bind local:Strings.SignIn}">
                 <Grid>
                     <TextBlock x:Name="SignInText" Text="{x:Bind local:Strings.SignIn}"/>
                     <ProgressRing x:Name="Busy" IsActive="False" Width="16" Height="16"/>
