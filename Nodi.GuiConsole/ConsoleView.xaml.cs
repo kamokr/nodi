@@ -26,9 +26,12 @@ public sealed partial class ConsoleView : UserControl
     /// <summary>How long the user pauses before the server is asked what an edit would cause.</summary>
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(400);
 
+    /// <summary>How long the tree gets to make the row of an item before the view looks for it again.</summary>
+    private static readonly TimeSpan Frames = TimeSpan.FromMilliseconds(30);
+
     private static readonly FontFamily Monospace = new("Cascadia Mono, Consolas");
 
-    private readonly DispatcherQueueTimer _updating, _forming;
+    private readonly DispatcherQueueTimer _updating, _forming, _showing;
     private readonly List<Change> _pending = [];
     private readonly Dictionary<string, Border> _shownValues = [];   // the values of the properties that are not being edited, by property
     private bool _pendingNewCopy, _applying, _ignoreSelection;
@@ -37,6 +40,7 @@ public sealed partial class ConsoleView : UserControl
     private EditSession? _editing;
     private CancellationTokenSource _editingLeft = new();   // cancelled when the user leaves the edit, with the uploads for it
     private long _formRequest;
+    private int _attempts;   // that are left to select the selected node in the tree
     private (InfoBarSeverity Severity, string Text)? _editMessage;
     private double _lineHeight = HeightOfLine();   // of the texts of the details, for the text size that is set in Windows
 
@@ -47,6 +51,7 @@ public sealed partial class ConsoleView : UserControl
         TreeSplitter.Column = TreeColumn;
         _updating = OneShot(Coalescing, ApplyPending);
         _forming = OneShot(Pause, () => _ = CheckEditAsync());
+        _showing = OneShot(Frames, TryShowInTree);
         RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
         {
             if (Visibility == Visibility.Visible)
@@ -167,8 +172,8 @@ public sealed partial class ConsoleView : UserControl
             return;
         if (await MayLeaveAsync())
             ShowDetails(item.Id);
-        else if (_selected is { } selected)
-            Select(_tree?.Find(selected));
+        else
+            ShowInTree();
     }
 
     private void Select(TreeItem? item)
@@ -191,19 +196,68 @@ public sealed partial class ConsoleView : UserControl
         if (_tree?.Copy.Find(id) is not { } node)
             return;
         ShowDetails(id);
-        if (_tree.Reveal(id) is { } item)
-            ShowInTree(item);
+        if (_tree.Reveal(id) is not null)
+            ShowInTree();
         else
             Filter = NodeTree.FilterOf(node);   // the filter hides it, and then the tree shows it as the selected node
     }
 
-    /// <summary>Selects an item and scrolls to it, once the nodes above it are laid out expanded: the tree has the item only then.</summary>
-    private void ShowInTree(TreeItem item) => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+    /// <summary>The tree selects the item of the selected node and scrolls to it, once the nodes above it are laid out expanded.</summary>
+    private void ShowInTree()
     {
+        _attempts = 10;
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, TryShowInTree);
+    }
+
+    /// <summary>
+    /// Selects the item of the node that is selected by now, or nothing if the filter hides it by now. It selects an item only once the item has a
+    /// row: otherwise WinUI crashes when it deselects the item later. The tree makes rows only near what is in view, and some frames after it has
+    /// scrolled or a node has been expanded, so without a row it scrolls to the item and tries again.
+    /// </summary>
+    private void TryShowInTree()
+    {
+        _showing.Stop();
+        if (_selected is not { } id || _tree?.Reveal(id) is not { } item)
+        {
+            Select(null);
+            return;
+        }
         Tree.UpdateLayout();
-        Select(item);
-        (Tree.ContainerFromItem(item) as UIElement)?.StartBringIntoView();
-    });
+        if (Tree.ContainerFromItem(item) is UIElement row)
+        {
+            Select(item);
+            row.StartBringIntoView();
+            return;
+        }
+        Select(null);
+        if (--_attempts <= 0)
+            return;   // such as when the view is not shown
+        ScrollNear(item);
+        _showing.Start();
+    }
+
+    /// <summary>Scrolls the tree to about where the row of an item is. The list's own <c>ScrollIntoView</c> often does nothing just after the rows have changed.</summary>
+    private void ScrollNear(TreeItem item)
+    {
+        if (FirstIn<TreeViewList>(Tree) is not { } list || FirstIn<ScrollViewer>(list) is not { } scroll)
+            return;
+        var rows = list.Items.Count;
+        var above = list.Items.TakeWhile(i => !ReferenceEquals(i, item)).Count();   // IndexOf does not find it, because WinRT compares another object
+        if (above < rows)   // otherwise a node above it is still collapsed
+            scroll.ChangeView(null, Math.Max(0, scroll.ExtentHeight * above / rows - scroll.ViewportHeight / 2), null, disableAnimation: true);
+    }
+
+    /// <summary>The first element of a type among those that an element consists of.</summary>
+    private static T? FirstIn<T>(DependencyObject element) where T : class
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+        {
+            var child = VisualTreeHelper.GetChild(element, i);
+            if ((child as T ?? FirstIn<T>(child)) is { } found)
+                return found;
+        }
+        return null;
+    }
 
     /// <summary>The tree shows the nodes that the filter lets it show, and among them the selected node, if it is one.</summary>
     private void OnFilterChanged()
@@ -211,8 +265,8 @@ public sealed partial class ConsoleView : UserControl
         if (_tree is null)
             return;
         _tree.Filter = Filter;
-        if (_selected is { } id && _tree.Reveal(id) is { } item)
-            ShowInTree(item);
+        if (_selected is { } id && _tree.Reveal(id) is not null)
+            ShowInTree();
         else
             Select(null);
     }
