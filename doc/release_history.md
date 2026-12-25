@@ -11,6 +11,20 @@ Until 1.0, a minor version can change the public API. The date of a version is t
 
 ## The Nodi packages
 
+### Nodi 0.3.0 (2026-12-25)
+
+From this version on, permissions on roles and accounts are granted for a whole ambit, not for individual roles or accounts ([Core](nodi_core_reference.md#roles-and-accounts), A1).
+
+**Changed**
+
+- A role can no longer list a role, an account, or a node under one of them. The new rule `Nodi.GrantableNodes` refuses such a role, whether an account or the server writes it. A role that lists an ambit still grants its permissions on the roles and accounts in the ambit.
+
+**Upgrading from 0.2.0**
+
+- **Roles that already list a role or an account** still grant their permissions there. The server logs a warning at each start that `Nodi.GrantableNodes` is broken, with the number of these roles, and `engine.Broken()` returns them. Once the role or account is removed from such a role, it cannot be added again. If someone is to manage only some of the accounts in an ambit, create an ambit for these accounts.
+- **Code that creates or changes roles,** such as a program that sets up a server, has to be changed if it lists roles or accounts. Otherwise its commit is refused as `Invalid`.
+- **The database and clients** need no changes. The layout of the database and the protocol are the same as in 0.2.0.
+
 ### Nodi 0.2.0 (2026-12-25)
 
 This version adds files, such as pictures and documents. [Files](nodi_files.md) specifies them.
@@ -60,6 +74,28 @@ This is the first release. It was published to GitHub Packages only. It contains
 - the audit log ([Audit](nodi_audit.md)).
 
 ## Nodi.GuiConsole
+
+### Nodi.GuiConsole 0.4.0 (2026-12-25)
+
+This version requires `Nodi.Client` 0.3.0 or later.
+
+**Added**
+
+- `ConsoleView` shows the permissions of a role as a tree of check boxes, in which each permission is above those that it implies.
+- When the user edits or creates a role, the nodes on which the role grants its permissions are a tree of check boxes too. What is under a ticked node is shown as ticked, because the role grants its permissions there as well.
+- `TreeFilter` has the new value `Nodes`, which shows every node except roles, accounts and the nodes under them.
+- `SignInView` has the new property `Icon`, for the icon of the application, which the view shows above its title.
+
+**Changed**
+
+- The user can no longer enter the name of a permission as text, and can add to a role only nodes that the role reaches. Roles, accounts and the nodes under them cannot be added, because Nodi 0.3.0 refuses them. What a role already lists is still shown, and can be removed.
+- The filters `Roles` and `Accounts` also show the nodes under roles and accounts, such as the personal nodes of a module.
+- When the user follows a link to a node that the filter hides, or creates such a node, `ConsoleView` sets `Filter` to the value that shows the node. Until now, it set `Filter` to `All`.
+
+**Fixed**
+
+- The console could crash when its filter was changed several times in quick succession.
+- In the details of a node and in the form for editing it, names and their values are now aligned.
 
 ### Nodi.GuiConsole 0.3.0 (2026-12-25)
 

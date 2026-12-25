@@ -4,7 +4,7 @@
 
 **Nodi** (Latin for "nodes") is a .NET framework for systems that are modelled as a tree of typed nodes. A module declares the types of nodes, their properties, permissions, rules and actions. The server holds the whole tree in memory, stores in SQLite what each commit changes, except `Memory` facts, and decides for each account what it sees and what it may do. Clients connect over a secure WebSocket and hold a copy of their account's view, which the server brings up to date after every commit.
 
-This is version 0.2.0. Until 1.0, a minor version can change the public API. The [release history](https://github.com/kamokr/nodi/blob/master/doc/release_history.md) says what each version changes, and how to upgrade.
+This is version 0.3.0. Until 1.0, a minor version can change the public API. The [release history](https://github.com/kamokr/nodi/blob/master/doc/release_history.md) says what each version changes, and how to upgrade.
 
 ## Packages
 
