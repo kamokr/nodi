@@ -18,6 +18,9 @@ internal sealed record FileLink(FileRef File, string? Key = null, NodeLink? Of =
 /// <param name="Links">The nodes that a reference or a list refers to, in their order.</param>
 internal sealed record PropertyRow(PropertyInfo Property, bool Readable, string Text, IReadOnlyList<NodeLink> Links)
 {
+    /// <summary>For a map: the keys of its elements, in the order of <see cref="Text"/>.</summary>
+    public IReadOnlyList<string> Keys { get; init; } = [];
+
     /// <summary>The files that it names, in the order of <see cref="Text"/>.</summary>
     public IReadOnlyList<FileLink> Files { get; init; } = [];
 }
@@ -65,6 +68,7 @@ internal sealed record NodeDetails(Uuid Id, string Label, string TypeName, strin
                 var elements = facts.Where(f => f.Key is not null && f.Json is not null).OrderBy(f => f.Key, StringComparer.Ordinal).ToList();
                 return new PropertyRow(property, true, string.Join("\n", elements.Select(f => $"{f.Key}: {ValueText.Of(f.Json!, property.ValueType)}")), [])
                 {
+                    Keys = [.. elements.Select(f => f.Key!)],
                     Files = FilesOf(elements.Select(f => (f.Json!, f.Key, (NodeLink?)null))),
                 };
             default:

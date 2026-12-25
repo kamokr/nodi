@@ -183,6 +183,12 @@
   <data name="Key" xml:space="preserve">
     <value>Key</value>
   </data>
+  <data name="AllPermissions" xml:space="preserve">
+    <value>All permissions, including those of modules loaded later</value>
+  </data>
+  <data name="GrantedWith" xml:space="preserve">
+    <value>Granted with: {0}</value>
+  </data>
   <data name="ChangedMeanwhile" xml:space="preserve">
     <value>Changed meanwhile to: {0}</value>
   </data>

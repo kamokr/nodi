@@ -443,6 +443,16 @@ internal sealed class MapField : Field
         return entry;
     }
 
+    /// <summary>Adds an element with the key and a value to start from, or removes the one that has the key.</summary>
+    public void Hold(string key, bool held)
+    {
+        var entry = Items.FirstOrDefault(i => i.Key == key);
+        if (held && entry is null)
+            Add(key);
+        else if (!held && entry is not null)
+            Items.Remove(entry);
+    }
+
     public override bool IsDirty => Error is not null || !Desired().OrderBy(d => d.Key, StringComparer.Ordinal).SequenceEqual(_seen.OrderBy(s => s.Key, StringComparer.Ordinal));
 
     public override string? Error => KeyError ?? Items.Select(i => i.Value.Error is { } error ? $"{i.Key}: {error}" : null).FirstOrDefault(e => e is not null);

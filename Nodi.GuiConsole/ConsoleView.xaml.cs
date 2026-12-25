@@ -347,7 +347,7 @@ public sealed partial class ConsoleView : UserControl
         {
             var field = _editing?.FieldOf(row.Property.Name);
             var name = AlignedText(row.Property.DisplayName, Secondary);
-            if (field is not null)
+            if (field is not null || (row.Readable && EditorViews.ArePermissions(row.Property)))
                 name.Margin = EditorViews.InLine;
             ToolTipService.SetToolTip(name, row.Property.Name);
             Add(PropertyGrid, name, 0);
@@ -367,6 +367,8 @@ public sealed partial class ConsoleView : UserControl
             unread.FontStyle = Windows.UI.Text.FontStyle.Italic;
             return unread;
         }
+        if (EditorViews.ArePermissions(row.Property) && Copy is { } copy)
+            return EditorViews.OfPermissions(Description.Of(copy.Schema).Permissions, row.Keys);
         if (row.Files.Count > 0)
             return FilesOf(row, node);
         if (row.Links.Count > 0)
@@ -489,7 +491,7 @@ public sealed partial class ConsoleView : UserControl
     /// <param name="left">When the user leaves the form.</param>
     private EditorContext ContextOf(Reader copy, ProblemTexts texts, CancellationToken left) => new(
         (property, text) => _tree?.Search(text, 20, n => Offers.MayReferTo(n, property), all: true) ?? [],
-        [.. Description.Of(copy.Schema).Permissions.Select(p => p.Name)],
+        Description.Of(copy.Schema).Permissions,
         editor => _ = ChooseFileAsync(editor, texts, left));
 
     /// <summary>The controls of a field, and below them what the server found about it, and what someone else has changed meanwhile.</summary>

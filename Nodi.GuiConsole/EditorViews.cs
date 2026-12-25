@@ -1,14 +1,15 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 
 namespace Nodi.GuiConsole;
 
 /// <summary>What the controls of a field need from the console.</summary>
 /// <param name="Targets">The nodes that a reference can refer to whose labels contain a text, at most twenty.</param>
-/// <param name="Permissions">The names of the permissions that the modules declare, for the keys of <c>Nodi.Permissions</c> (Type descriptions, "What follows").</param>
+/// <param name="Permissions">The permissions that the modules declare, for the keys of <c>Nodi.Permissions</c> (Type descriptions, "What follows").</param>
 /// <param name="ChooseFile">Lets the user choose a file for an editor, and uploads it.</param>
-internal sealed record EditorContext(Func<PropertyInfo, string, IReadOnlyList<Found>> Targets, IReadOnlyList<string> Permissions, Action<FileEditor> ChooseFile);
+internal sealed record EditorContext(Func<PropertyInfo, string, IReadOnlyList<Found>> Targets, IReadOnlyList<PermissionInfo> Permissions, Action<FileEditor> ChooseFile);
 
 /// <summary>The controls with which the user edits a field, and the values inside it. Each control changes its editor as the user types.</summary>
 internal static class EditorViews
@@ -21,6 +22,10 @@ internal static class EditorViews
     public static Brush Critical => (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
 
     public static Brush Caution => (Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
+
+    private static Brush Primary => (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"];
+
+    private static Brush Tertiary => (Brush)Application.Current.Resources["TextFillColorTertiaryBrush"];
 
     private static Brush Secondary => (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
 
@@ -38,6 +43,7 @@ internal static class EditorViews
             RefField reference => OfRef(reference, context),
             RefsField list => OfRefs(list, context),
             ValuedRefsField list => OfValuedRefs(list, context),
+            MapField map when ArePermissions(map.Property) => OfPermissions(map, context),
             MapField map => OfMap(map, context),
             _ => new TextBlock(),
         };
@@ -142,7 +148,7 @@ internal static class EditorViews
                 var grid = new Grid { ColumnSpacing = 8 };
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                grid.Children.Add(KeyOf(field, entry, context));
+                grid.Children.Add(KeyOf(entry));
                 var value = Of(entry.Value, context, inElement: true);
                 Grid.SetColumn(value, 1);
                 grid.Children.Add(value);
@@ -165,30 +171,81 @@ internal static class EditorViews
         return panel;
     }
 
-    /// <summary>The key of an element. The keys of <c>Nodi.Permissions</c> are names of permissions, or <c>*</c>.</summary>
-    private static FrameworkElement KeyOf(MapField field, MapEntry entry, EditorContext context)
+    private static TextBox KeyOf(MapEntry entry)
     {
-        if (field.Property.Name != "Nodi.Permissions")
+        var box = new TextBox { Text = entry.Key, PlaceholderText = Strings.Key };
+        box.TextChanged += (_, _) => entry.Key = box.Text;
+        return box;
+    }
+
+    // ---- what a role grants ----
+
+    /// <summary>Whether it is what a role grants, which is shown as a tree of permissions.</summary>
+    public static bool ArePermissions(PropertyInfo property) => property.Name == Core.Permissions.Name;
+
+    /// <summary>What a role grants, for the user to edit.</summary>
+    private static FrameworkElement OfPermissions(MapField field, EditorContext context)
+    {
+        var (view, show) = TreeOf(new PermissionTree(context.Permissions, field.Items.Select(i => i.Key)), field.Hold);
+        void Show() => show(field.Items.Select(i => i.Key).ToHashSet());
+        Show();
+        field.Edited += (_, _) => Show();
+        return view;
+    }
+
+    /// <summary>What a role grants, for the user to see.</summary>
+    /// <param name="permissions">The permissions that the modules declare.</param>
+    /// <param name="listed">What the role lists.</param>
+    public static FrameworkElement OfPermissions(IReadOnlyList<PermissionInfo> permissions, IReadOnlyList<string> listed)
+    {
+        var (view, show) = TreeOf(new PermissionTree(permissions, listed), hold: null);
+        show(listed.ToHashSet());
+        return view;
+    }
+
+    /// <summary>
+    /// A check box for each permission, below and to the right of the one that implies it. The user ticks what the role lists. What is granted
+    /// with it is ticked too, and cannot be cleared on its own. The tree is always expanded, so that nothing that a role grants is hidden.
+    /// </summary>
+    /// <param name="hold">Lists a permission or no longer lists it, as the user wants. Null: the user only sees the tree.</param>
+    /// <returns>The controls, and what shows them for the names that a role lists.</returns>
+    private static (FrameworkElement View, Action<IReadOnlySet<string>> Show) TreeOf(PermissionTree tree, Action<string, bool>? hold)
+    {
+        var panel = new StackPanel();
+        Action<IReadOnlySet<string>>? show = null;
+        Add(tree.Root, 0);
+        return (panel, show!);
+
+        void Add(PermissionItem item, int level)
         {
-            var box = new TextBox { Text = entry.Key, PlaceholderText = Strings.Key };
-            box.TextChanged += (_, _) => entry.Key = box.Text;
-            return box;
+            var label = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            label.Inlines.Add(new Run { Text = item.DisplayName });
+            if (item.DisplayName != item.Name)
+                label.Inlines.Add(new Run { Text = $"  {item.Name}", Foreground = Tertiary });
+            var box = new CheckBox { Content = label, MinWidth = 0 };
+            AutomationName(box, item.DisplayName);
+            var shown = false;   // what the tree has ticked, so that only the user's own ticks count. Click would miss those of a screen reader.
+            void Take()
+            {
+                if (box.IsChecked is { } ticked && ticked != shown)
+                    hold?.Invoke(item.Name, ticked);
+            }
+            box.Checked += (_, _) => Take();
+            box.Unchecked += (_, _) => Take();
+            var row = new Border { Child = box, Margin = new Thickness(28 * level, 0, 0, 0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };   // it shows the tooltip, which a disabled control does not
+            panel.Children.Add(row);
+            show += listed =>
+            {
+                var with = tree.GrantedWith(item.Name, listed);
+                var granted = with.Count > 0 || listed.Contains(item.Name);
+                box.IsChecked = shown = granted;
+                box.IsEnabled = hold is not null && with.Count == 0;
+                label.Foreground = granted || hold is not null ? Primary : Tertiary;   // of its own, so that it is not grey where the box is disabled
+                ToolTipService.SetToolTip(row, with.Count > 0 ? string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.GrantedWith, string.Join(", ", with)) : null);
+            };
+            foreach (var child in item.Children)
+                Add(child, level + 1);
         }
-        var names = context.Permissions.Prepend("*").ToList();
-        var suggest = new AutoSuggestBox { Text = entry.Key, PlaceholderText = Strings.Key };
-        suggest.TextChanged += (sender, args) =>
-        {
-            entry.Key = sender.Text;
-            if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
-                sender.ItemsSource = names.Where(n => n.Contains(sender.Text, StringComparison.OrdinalIgnoreCase)).ToList();
-        };
-        suggest.GotFocus += (sender, _) =>
-        {
-            var box = (AutoSuggestBox)sender;
-            box.ItemsSource = names.Where(n => n.Contains(box.Text, StringComparison.OrdinalIgnoreCase)).ToList();
-            box.IsSuggestionListOpen = true;
-        };
-        return suggest;
     }
 
     /// <summary>A box in which the user finds a node that the reference can refer to.</summary>
@@ -334,7 +391,7 @@ internal static class EditorViews
         {
             var (uploading, file) = (editor.Uploading, editor.File);
             name.Text = uploading is not null ? string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.UploadingFile, uploading) : file is not null ? Files.TextOf(file) : limits;
-            name.Foreground = uploading is null && file is null ? Secondary : (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"];
+            name.Foreground = uploading is null && file is null ? Secondary : Primary;
             progress.Value = editor.Progress;
             progress.Visibility = uploading is null ? Visibility.Collapsed : Visibility.Visible;
             failure.Text = editor.Failure ?? "";
