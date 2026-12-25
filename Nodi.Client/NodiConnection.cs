@@ -10,7 +10,7 @@ namespace Nodi;
 /// after the connection is lost, with the same token, and renews its token when half of the token's lifetime has passed. The
 /// copy's schema comes from the server's description (T5), so an application needs no declarations of its own.
 /// </summary>
-public sealed class NodiConnection : IAsyncDisposable
+public sealed partial class NodiConnection : IAsyncDisposable
 {
     private readonly NodiServer _server;
     private readonly Lock _lock = new();
@@ -26,7 +26,11 @@ public sealed class NodiConnection : IAsyncDisposable
     private int _ended;                   // 1 once Stopped has been raised
     private ITimer? _renewal, _pings;
 
-    private NodiConnection(NodiServer server, string token) => (_server, _token) = (server, token);
+    private NodiConnection(NodiServer server, string token)
+    {
+        (_server, _token, _http) = (server, token, server.NewHttpClient());
+        _http.Timeout = Timeout.InfiniteTimeSpan;   // a large file takes as long as it takes
+    }
 
     /// <summary>The account for which the server acts on this connection.</summary>
     public Uuid Account { get; private set; }
@@ -556,7 +560,7 @@ public sealed class NodiConnection : IAsyncDisposable
         pings?.Dispose();
     }
 
-    /// <summary>Closes the connection. Requests that have no answer yet fail with <see cref="ConnectionLost"/>.</summary>
+    /// <summary>Closes the connection. Requests that have no answer yet fail with <see cref="ConnectionLost"/>, and uploads and downloads that have none with <see cref="ObjectDisposedException"/>.</summary>
     public async ValueTask DisposeAsync()
     {
         Link? link;
@@ -568,6 +572,7 @@ public sealed class NodiConnection : IAsyncDisposable
         }
         await _disposed.CancelAsync().ConfigureAwait(false);
         Stop(new ObjectDisposedException(nameof(NodiConnection)));
+        _http.Dispose();
         if (link is null)
             return;
         try

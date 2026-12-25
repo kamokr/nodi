@@ -46,6 +46,9 @@ internal sealed class MemoryStore : IStore, IFileStore
     /// <summary>Runs before the bytes of a file are read: to wait, or to fail.</summary>
     public Func<Uuid, Task>? Creating { get; set; }
 
+    /// <summary>What a file is read from in place of its bytes, or fails. Null: the file is not there.</summary>
+    public Func<Uuid, Stream?>? Opening { get; set; }
+
     public async Task<long> CreateAsync(Uuid file, Stream content, CancellationToken cancelled)
     {
         if (Creating is { } creating)
@@ -59,6 +62,8 @@ internal sealed class MemoryStore : IStore, IFileStore
 
     public Stream? Open(Uuid file)
     {
+        if (Opening is { } opening)
+            return opening(file);
         lock (_files)
             return _files.TryGetValue(file, out var bytes) ? new MemoryStream(bytes, writable: false) : null;
     }

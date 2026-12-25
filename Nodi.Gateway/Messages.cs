@@ -10,6 +10,7 @@ internal sealed record Trouble(string Why, string Name, string Text, Uuid? Node 
     public static readonly Trouble Cancelled = new("cancelled", "Nodi.Cancelled", "The request was cancelled before its commit started.");
     public static readonly Trouble TooManyRequests = new("not_now", "Nodi.TooManyRequests", "Too many requests are waiting on the connection.");
     public static readonly Trouble NoSearch = new("invalid", "Nodi.NoSearch", "The connection has no such search of the audit log: it has ended, or was forgotten for newer ones.");
+    public static readonly Trouble NotSignedIn = new("forbidden", "Nodi.NotSignedIn", "The request carries no valid token.");
     public static readonly Trouble Failed = new("failed", "Nodi.Failed", "An error occurred on the server.");
 
     public static Trouble Of(Problem problem) => new(WhyOf(problem.Why), problem.Name, problem.Text, problem.Node, problem.Property);
@@ -54,7 +55,7 @@ internal static class Messages
         w.WriteEndObject();
     });
 
-    /// <param name="id">Null: the body of a refused sign-in.</param>
+    /// <param name="id">Null: the body of a refused sign-in, or of a refused request for a file.</param>
     public static byte[] Refusal(long? id, IEnumerable<Trouble> troubles, TimeSpan? retryAfter = null) => Write(w =>
     {
         w.WriteStartObject();

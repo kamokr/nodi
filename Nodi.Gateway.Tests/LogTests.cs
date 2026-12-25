@@ -21,6 +21,9 @@ public sealed class LogTests
 
         public byte[] Key { get; }
         public Engine Engine { get; }
+
+        /// <summary>The files of the store, in the folder next to the database (P9).</summary>
+        public string[] Files => Directory.GetFiles(Path.Combine(_folder, "nodi.db-files"), "*", SearchOption.AllDirectories);
         public GatewayHost Host { get; }
 
         /// <summary>The records of requests, in the order in which the Gateway made them.</summary>
@@ -509,5 +512,66 @@ public sealed class LogTests
         }
         Assert.IsTrue(stored > 100 && nothing > 30 && refusals > 100, $"{stored} stored, {nothing} changed nothing, {refusals} refused");
         Assert.IsTrue(entries.OfType<CommitEntry>().Where(c => c.Request is null).All(c => c.Account is null), "every commit of a client has its request");
+    }
+
+    /// <summary>Has as many bytes as it says, but does not give the last of them.</summary>
+    private sealed class Stuck(int size, TaskCompletionSource reached) : MemoryStream(new byte[size])
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancelled = default)
+        {
+            if (Position < size / 2)
+                return await base.ReadAsync(buffer[..Math.Min(buffer.Length, size / 2)], cancelled);
+            reached.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancelled);
+            return 0;
+        }
+    }
+
+    [TestMethod]
+    public async Task Files_go_through_the_Gateway_into_the_folder_of_the_store_and_their_downloads_into_the_log()
+    {
+        await using var server = await LoggedHost.StartAsync(modules: s => s.Load(Papers.Module).Handle(Papers.Install, _ => Task.CompletedTask).Load(FileEndpointTests.Deeds));
+        async Task<NodiConnection> ConnectAsync(string login) => await NodiClient.ConnectAsync(server.Host.Server(), (await server.Engine.SignInAsync(login, Passphrase, IPAddress.Loopback)).Token);
+        await using var boss = await ConnectAsync("boss");
+        await using var abe = await ConnectAsync("abe");
+        var (a, bytes) = (Id("A"), RandomNumberGenerator.GetBytes(500_000));
+        var contract = await boss.UploadAsync(FilePlace.Of(a, FileEndpointTests.Contract), "a.pdf", "application/pdf", new MemoryStream(bytes));
+        await boss.WriteAsync(w => w.Set(a, FileEndpointTests.Contract, contract));
+        await using (var stream = await abe.DownloadAsync(a, FileEndpointTests.Contract, contract))   // who reads everything on A, because he reads the log about it
+        {
+            var read = new MemoryStream();
+            await stream.CopyToAsync(read);
+            CollectionAssert.AreEqual(bytes, read.ToArray());
+        }
+        CollectionAssert.AreEqual(bytes, await File.ReadAllBytesAsync(server.Files.Single()));
+
+        RequestEntry? download = null;
+        for (var end = DateTime.UtcNow + Machine.More(TimeSpan.FromSeconds(10)); download is null; await Task.Delay(20))   // records are written in batches (E3)
+        {
+            Assert.IsLessThan(end, DateTime.UtcNow, "the download is not in the log");
+            await foreach (var page in abe.ReadLogAsync(new() { Node = a }))
+                download ??= page.Entries.OfType<RequestEntry>().SingleOrDefault(e => e.Request.Json!.Contains("download", StringComparison.Ordinal));
+        }
+        Assert.AreEqual($$"""{"op":"download","node":"{{a}}","property":"Deed.Contract","file":"{{contract.Id}}","value":{{JsonSerializer.Serialize(contract, NodiJson.Options)}}}""", download.Request.Json);
+
+        // an upload that the client gives up, and one that the server gives up
+        using (var giving = new CancellationTokenSource())
+        {
+            var reached = new TaskCompletionSource();
+            var given = boss.UploadAsync(FilePlace.Of(a, FileEndpointTests.Contract), "a.pdf", "application/pdf", new Stuck(400_000, reached), cancelled: giving.Token);
+            await reached.Task;
+            await ProtocolTests.WaitAsync(() => server.Files.Length == 2);
+            await giving.CancelAsync();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => given);
+            await ProtocolTests.WaitAsync(() => server.Host.Gateway.Transfers == 0);
+            Assert.HasCount(1, server.Files);
+        }
+        var begun = new TaskCompletionSource();
+        var running = boss.UploadAsync(FilePlace.Of(a, FileEndpointTests.Contract), "a.pdf", "application/pdf", new Stuck(400_000, begun));
+        await begun.Task;
+        await ProtocolTests.WaitAsync(() => server.Files.Length == 2);
+        await server.Host.Gateway.StopAsync().WaitAsync(Machine.More(TimeSpan.FromSeconds(5)));
+        Assert.HasCount(1, server.Files);
+        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => running);
     }
 }

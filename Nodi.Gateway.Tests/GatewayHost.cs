@@ -23,11 +23,15 @@ internal sealed class GatewayHost : IAsyncDisposable
 
     private readonly WebApplication _app;
     private readonly X509Certificate2? _certificate;
+    private readonly Errors _errors;
 
-    private GatewayHost(WebApplication app, Gateway gateway, Uri address, X509Certificate2? certificate)
-        => (_app, Gateway, Address, _certificate) = (app, gateway, address, certificate);
+    private GatewayHost(WebApplication app, Gateway gateway, Uri address, X509Certificate2? certificate, Errors errors)
+        => (_app, Gateway, Address, _certificate, _errors) = (app, gateway, address, certificate, errors);
 
     public Gateway Gateway { get; }
+
+    /// <summary>What Kestrel logs as an error, such as an exception that a handler has thrown, or an answer that is shorter than it says.</summary>
+    public IReadOnlyList<string> KestrelErrors => [.. _errors.Lines];
 
     /// <summary>Such as <c>http://127.0.0.1:50123/</c>.</summary>
     public Uri Address { get; }
@@ -46,13 +50,14 @@ internal sealed class GatewayHost : IAsyncDisposable
             if (certificate is not null)
                 listen.UseHttps(certificate);
         }));
-        builder.Logging.ClearProviders();
+        var errors = new Errors();
+        builder.Logging.ClearProviders().AddProvider(errors).SetMinimumLevel(LogLevel.Error);
         builder.Services.Configure<Microsoft.Extensions.Hosting.HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(5));
         var app = builder.Build();
         var gateway = app.MapGateway(engine, settings ?? new GatewaySettings { TrustedProxies = Loopback });
         await app.StartAsync();
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
-        return new GatewayHost(app, gateway, new Uri(address.EndsWith('/') ? address : address + "/"), certificate);
+        return new GatewayHost(app, gateway, new Uri(address.EndsWith('/') ? address : address + "/"), certificate, errors);
     }
 
     /// <summary>For <c>localhost</c> and 127.0.0.1, valid for a day.</summary>
@@ -90,6 +95,23 @@ internal sealed class GatewayHost : IAsyncDisposable
     {
         await _app.StopAsync();
         await _app.DisposeAsync();
+    }
+
+    private sealed class Errors : ILoggerProvider, ILogger
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel))
+                Lines.Enqueue($"{formatter(state, exception)} {exception}");
+        }
+
+        public void Dispose()
+        {
+        }
     }
 }
 

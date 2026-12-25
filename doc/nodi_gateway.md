@@ -2,7 +2,7 @@
 
 ## What this is
 
-The Gateway is the component of the server that clients connect to. It serves three HTTPS endpoints: one to sign in, one for health checks, and one that opens a WebSocket connection. *(not built yet)* Two more upload and download files ([Files](nodi_files.md)). Over a connection, a client maintains a copy of its account's whole view, writes, asks for forms and invokes actions, as the core describes under [What a client can do](nodi_core_reference.md#what-a-client-can-do). The Gateway authorizes nothing itself. It passes every request to the kernel for the connection's account, so access control stays in the views, scopes and actions of the core.
+The Gateway is the component of the server that clients connect to. It serves three HTTPS endpoints: one to sign in, one for health checks, and one that opens a WebSocket connection. Two more upload and download files ([Files](nodi_files.md)). Over a connection, a client maintains a copy of its account's whole view, writes, asks for forms and invokes actions, as the core describes under [What a client can do](nodi_core_reference.md#what-a-client-can-do). The Gateway authorizes nothing itself. It passes every request to the kernel for the connection's account, so access control stays in the views, scopes and actions of the core.
 
 This document specifies the endpoints, how a connection is authenticated and maintained, the messages and their JSON, the limits for each connection, the records that the Gateway makes for the audit log, and the .NET client library, `Nodi.Client`. It uses [values and names](nodi_values_and_names.md) for the JSON of ids, names, values and facts, and [Sign-in](nodi_sign_in.md) for passwords and tokens. No law of the core changes. The Gateway and `Nodi.Client` use only the kernel's public API, as the [core](nodi_core_reference.md) and Sign-in describe it. Among other things, the kernel accepts the names and JSON that clients send, and deserializes them strictly (G9).
 
@@ -12,7 +12,7 @@ Its decisions are confirmed (2026-12-08), and so are two later changes: follower
 
 ### How to read it
 
-As in the core, the numbered statements (G1, G2, ...) are the laws, and the text and tables around them define their terms. The names of fields, the codes, and the shapes of messages in tables and examples are part of the protocol. The items under *What follows* are consequences of the laws. What is marked *(not built yet)* belongs to [Files](nodi_files.md).
+As in the core, the numbered statements (G1, G2, ...) are the laws, and the text and tables around them define their terms. The names of fields, the codes, and the shapes of messages in tables and examples are part of the protocol. The items under *What follows* are consequences of the laws.
 
 ---
 
@@ -25,8 +25,8 @@ As in the core, the numbered statements (G1, G2, ...) are the laws, and the text
 | `POST /sign-in` | Exchanges a login and a password for a token (Sign-in's L2). Needs no authentication. |
 | `GET /health` | Returns 200 while the server admits clients, and 503 before then and while it stops. Needs no authentication, so that load balancers and service managers can call it. |
 | `GET /connect` | Upgrades the request to a WebSocket. A request that is not an upgrade gets 400. While the server admits clients, the Gateway accepts every upgrade, and the first message authenticates the connection (G3); before then and while the server stops, it answers 503. |
-| `POST /files/…` *(not built yet)* | Uploads a file for the place that the path names. Authenticated by a token in the header `Authorization` ([Files](nodi_files.md), B3). |
-| `GET /files/…` *(not built yet)* | Downloads a file from a property of a node. Authenticated in the same way ([Files](nodi_files.md), B6). |
+| `POST /files/…` | Uploads a file for the place that the path names. Authenticated by a token in the header `Authorization` ([Files](nodi_files.md), B3). |
+| `GET /files/…` | Downloads a file from a property of a node. Authenticated in the same way ([Files](nodi_files.md), B6). |
 
 The body of `POST /sign-in` is a JSON object with exactly two members, the strings `login` and `password`, and takes at most 16 KiB. The Gateway passes the attempt to the kernel (`engine.SignInAsync`) with the client's IP address (G2), and answers:
 
@@ -44,7 +44,7 @@ The body of `POST /sign-in` is a JSON object with exactly two members, the strin
 ### What follows
 
 - **No endpoint uses cookies.** A page from another site holds no token and cannot act for a user, so the Gateway needs no protection against cross-site requests and need not check the `Origin` of an upgrade.
-- **No token appears in a URL.** Tokens travel only in the bodies of requests and answers and in WebSocket messages, so the access logs of the server and of proxies hold none. The Gateway writes no token and no password to its own log. *(not built yet)* Requests for files carry the token in the header `Authorization`, which access logs do not contain unless someone configures them to.
+- **No token appears in a URL.** Tokens travel only in the bodies of requests and answers and in WebSocket messages, so the access logs of the server and of proxies hold none. The Gateway writes no token and no password to its own log. Requests for files carry the token in the header `Authorization`, which access logs do not contain unless someone configures them to.
 - **A refused sign-in has the same JSON as any other refusal** ([Refusals](#refusals)), so a client handles one form.
 
 ---
@@ -198,7 +198,7 @@ A refusal lists the problems that the kernel reports, in the kernel's order ([Er
 | `node`, `property` | What the problem concerns, or `null` |
 | `retry_after` | For `Nodi.Throttled` and `Nodi.Busy` (L5, L6): the number of whole seconds, rounded up, after which another attempt can succeed. Otherwise `null`. |
 
-The body of a refused `POST /sign-in` has the same members, without `id`. *(not built yet)* So does the body of a refused request for a file. The Gateway refuses some requests itself, with these problems:
+The body of a refused `POST /sign-in` has the same members, without `id`. So does the body of a refused request for a file. The Gateway refuses some requests itself, with these problems:
 
 | `why` | `name` | When |
 |---|---|---|
@@ -207,7 +207,7 @@ The body of a refused `POST /sign-in` has the same members, without `id`. *(not 
 | `invalid` | `Nodi.NoSearch` | A `log` request names a search that the connection does not have ([Audit](nodi_audit.md), E9) |
 | `cancelled` | `Nodi.Cancelled` | The request was cancelled before its commit started |
 | `not_now` | `Nodi.TooManyRequests` | Too many requests are waiting on the connection (G10) |
-| `not_now` | `Nodi.TooManyUploads` *(not built yet)* | The account has too many uploads or unused files ([Files](nodi_files.md), B4) |
+| `not_now` | `Nodi.TooManyUploads` | The account has too many uploads or unused files ([Files](nodi_files.md), B4) |
 | `failed` | `Nodi.Failed` | A handler failed, or the store failed to store the commit ([Persistence](nodi_persistence.md)). Only the server's log contains the details. |
 
 The Gateway cannot answer a message that is binary, is not valid JSON, has no `id` of the form that G7 requires, or has the `id` of a request that has not been answered, because its answer could not be distinguished from another. The Gateway closes such a connection with 4400.
@@ -241,7 +241,7 @@ The Gateway cannot answer a message that is binary, is not valid JSON, has no `i
 | Open searches of the audit log | 16 | The search that was used least recently is forgotten ([Audit](nodi_audit.md), E9). |
 | Connections of one account | 100 | The new connection is closed after its `hello` (4429). |
 
-The defaults are settings of the Gateway. A change message has no limit of its own: it is as large as the difference that it carries (G6), and it does not count among the answers not yet sent. *(not built yet)* Uploads are limited for each account, not for each connection ([Files](nodi_files.md), B4).
+The defaults are settings of the Gateway. A change message has no limit of its own: it is as large as the difference that it carries (G6), and it does not count among the answers not yet sent. Uploads are limited for each account, not for each connection ([Files](nodi_files.md), B4).
 
 ### What follows
 
@@ -278,12 +278,12 @@ Once the Gateway has decided to close a connection, it still reads the messages 
 
 ## Records
 
-**G12.** The Gateway makes a **record** for the audit log of each `write` and `invoke` request that it passes to the kernel, including refused ones, except for the invocations of actions that are declared with `Audit = false` ([Audit](nodi_audit.md), E2), and of each `log` request that does not continue a search (E9). *(not built yet)* It also makes one of each download from a property with `AuditDownloads` ([Files](nodi_files.md), B9). A record has a random id, which the kernel passes to the store with the commit that the request makes. It holds the times at which the request arrived and ended, the connection's account, the client's IP address (G2), the request with every secret, and every value of a property that no loaded module declares, replaced by `true`, and, if the request was refused, the `why` and `name` of the refusal. It holds at most 64 KiB of a request that committed or whose handler ran, and at most 4 KiB of any other, so that no one can fill the audit log with requests that they have no permission for. The Gateway shortens a larger request by replacing its largest strings and numbers, one after another, with the sizes in bytes of their JSON as it arrived, until it fits. If it still does not fit, the record holds only the size of the request.
+**G12.** The Gateway makes a **record** for the audit log of each `write` and `invoke` request that it passes to the kernel, including refused ones, except for the invocations of actions that are declared with `Audit = false` ([Audit](nodi_audit.md), E2), and of each `log` request that does not continue a search (E9). It also makes one of each download from a property with `AuditDownloads` ([Files](nodi_files.md), B9). A record has a random id, which the kernel passes to the store with the commit that the request makes. It holds the times at which the request arrived and ended, the connection's account, the client's IP address (G2), the request with every secret, and every value of a property that no loaded module declares, replaced by `true`, and, if the request was refused, the `why` and `name` of the refusal. It holds at most 64 KiB of a request that committed or whose handler ran, and at most 4 KiB of any other, so that no one can fill the audit log with requests that they have no permission for. The Gateway shortens a larger request by replacing its largest strings and numbers, one after another, with the sizes in bytes of their JSON as it arrived, until it fits. If it still does not fit, the record holds only the size of the request.
 
 ### What follows
 
 - **Every write that a client attempts is in the audit log,** with the address it came from. A committed write has two records, that of its request and that of its commit, which holds everything that the commit changed (P4). A reader of the log receives them as one entry (E5).
-- **Following, forms and descriptions are not recorded,** because they do nothing outside the connection. Requests that never reach the kernel are not recorded either: malformed ones, and those refused by the limits. *(not built yet)* Uploads are not recorded either, but the `write` or `invoke` that uses a file is, with its `FileRef`.
+- **Following, forms and descriptions are not recorded,** because they do nothing outside the connection. Requests that never reach the kernel are not recorded either: malformed ones, and those refused by the limits. Uploads are not recorded either, but the `write` or `invoke` that uses a file is, with its `FileRef`.
 - **A record is not a commit.** The Gateway passes each record to a function in its settings, as Sign-in does (L7). `Nodi.Hosting` passes them to the store. [Audit](nodi_audit.md) specifies how they are stored, for how long, and who reads them.
 - **No secret reaches the audit log.** A secret in a write or an argument is recorded as `true`, which is all that accounts read of it (V3).
 
@@ -330,7 +330,7 @@ string results = answer.Results.ToJson();
 - **The library does not compare an application's declarations with the description.** What the server does not declare reads as if there were nothing, and so does a value that the application's type cannot hold. The server refuses to write either (G9).
 - **The task of a request** completes after the copy has applied every change message that arrived before the answer (G8).
 - **The audit log** is read page by page with `ReadLogAsync` ([Audit](nodi_audit.md#reading-the-log)).
-- *(not built yet)* **Files** are uploaded with `UploadAsync` and downloaded with `DownloadAsync` ([Files](nodi_files.md#nodiclient)).
+- **Files** are uploaded with `UploadAsync` and downloaded with `DownloadAsync` ([Files](nodi_files.md#nodiclient)).
 - **Tokens** are renewed halfway through the time that `expires_in` gives them, counted from the answer to `hello` or to the last `renew` (G4).
 - **A lost connection is noticed** through `ping`: the library sends one every 15 seconds, and treats the connection as lost if the answer has not arrived 15 seconds later (G11).
 - **After a lost connection,** the library connects again with the same token, and requests the description again. It retains the old copy until the first change message on the new connection arrives, and then replaces it (G11). Requests that were running or waiting fail with `ConnectionLost`, which says that their outcome is unknown; the library never sends them again by itself. Requests that the application makes meanwhile wait for the new connection. After close code 4401, it raises `SignInAgain` and stops, because only the application has the password. After close code 4400 it stops too, because the library itself sent what the Gateway refused, and connecting again would repeat it. Whenever the connection stops for a reason other than `DisposeAsync`, the library raises `Stopped` with that reason, and every later request fails with the same exception.
@@ -397,7 +397,7 @@ All of these decisions are confirmed (2026-12-08), the row on one copy for each 
 |---|---|
 | What the answer to `describe` holds, and what a client does with it | [Type descriptions](nodi_type_descriptions.md) |
 | What the operation `log` finds, and for whom; where records are stored, and for how long | [Audit](nodi_audit.md) |
-| The paths, headers and statuses of the endpoints for files | [Files](nodi_files.md) (written, not built yet) |
+| The paths, headers and statuses of the endpoints for files | [Files](nodi_files.md) |
 | TLS certificates and ports, the origins from which browsers may call the endpoints, a limit on all connections together, and the order in which the server starts and stops | [Running a server](nodi_running.md) |
 | Passwords, tokens, sessions, and the counts of failures | [Sign-in](nodi_sign_in.md) |
 

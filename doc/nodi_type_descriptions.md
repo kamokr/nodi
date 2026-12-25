@@ -12,7 +12,7 @@ Its decisions are confirmed, and it is built: the kernel (`Nodi`) computes the d
 
 ### How to read it
 
-As in the core, the numbered statements (T1, T2, ...) are the laws, and the text and tables around them define their terms. The names of members in tables and examples, and fixed words such as `refs`, are part of the Gateway's protocol. The items under *What follows* are consequences of the laws. What is marked *(not built yet)* belongs to [Files](nodi_files.md).
+As in the core, the numbered statements (T1, T2, ...) are the laws, and the text and tables around them define their terms. The names of members in tables and examples, and fixed words such as `refs`, are part of the Gateway's protocol. The items under *What follows* are consequences of the laws.
 
 ---
 
@@ -151,7 +151,7 @@ The `display_name` of a member of a record or an enum is its [display name](nodi
 - **A client can let its user edit every value.** A value type is nested as its values are, so a client needs code only for the five forms and for the single types, whatever a module declares.
 - **A client sends every member of a record.** The server refuses a record that lacks a member without a default (W9), and the description does not say which members have one.
 - **A client writes secrets, but never reads them.** It sends a secret as a string, and its copy holds `true` where a secret is set (V3).
-- *(not built yet)* **A client uploads a file before it writes the value,** and sends the `FileRef` that it receives ([Files](nodi_files.md), B3). From the value type `file`, a generic client knows where to let its user choose a file, and from `max_size` and `accept` which files to offer.
+- **A client uploads a file before it writes the value,** and sends the `FileRef` that it receives ([Files](nodi_files.md), B3). From the value type `file`, a generic client knows where to let its user choose a file, and from `max_size` and `accept` which files to offer.
 - **A JavaScript client knows which numbers need special care.** A `long`, a `ulong` or a `decimal` can lose digits when it becomes a JavaScript number, and a `decimal` also loses its scale: `1.00` becomes `1`, and an `expect` with `1` is then refused. Such a client reads these values from the text of the message.
 - **A pattern can have another meaning in JavaScript,** because it is a .NET regular expression. For example, `\d` matches the digits of every script in .NET, but only 0 to 9 in JavaScript. A client's own check of a pattern is therefore only a hint.
 - **The server can refuse or change a value that fits its value type,** because a record can have code of its own, which only the server runs. The constructor of a record can refuse what it is given, or change it (W10). A member that a record computes from others is described like any other member, and the server ignores what a client sends for it.

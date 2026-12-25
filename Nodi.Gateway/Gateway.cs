@@ -13,7 +13,7 @@ namespace Nodi;
 /// and closes those whose tokens are no longer valid. It authorizes nothing itself: the kernel does all the work for the
 /// connection's account.
 /// </summary>
-public sealed class Gateway : IAsyncDisposable
+public sealed partial class Gateway : IAsyncDisposable
 {
     /// <summary>The version of the protocol that this Gateway speaks (G3).</summary>
     public const int Protocol = 1;
@@ -76,7 +76,7 @@ public sealed class Gateway : IAsyncDisposable
         _watching = Task.Run(WatchAsync);
     }
 
-    /// <summary>Stops admitting clients, and closes every connection with 1001 after the answers to its requests, cancelling those whose commits have not started (G11).</summary>
+    /// <summary>Stops admitting clients, and closes every connection with 1001 after the answers to its requests, cancelling those whose commits have not started (G11). It also cancels the uploads and downloads that are running (H8).</summary>
     public async Task StopAsync()
     {
         List<Connection> all;
@@ -84,10 +84,13 @@ public sealed class Gateway : IAsyncDisposable
         {
             (_admits, _stopped) = (false, true);
             all = [.. _all];
+            if (_transfers == 0)
+                _noTransfers.TrySetResult();
         }
         foreach (var connection in all)
             connection.Close(Codes.Stopping);
-        await Task.WhenAll(all.Select(c => c.Ended)).ConfigureAwait(false);
+        await _stoppingFiles.CancelAsync().ConfigureAwait(false);
+        await Task.WhenAll([_noTransfers.Task, .. all.Select(c => c.Ended)]).ConfigureAwait(false);
         await _stopping.CancelAsync().ConfigureAwait(false);
         await _watching.ConfigureAwait(false);
     }
@@ -370,6 +373,8 @@ public static class GatewayExtensions
         app.UseWebSockets();
         app.MapPost("/sign-in", (RequestDelegate)gateway.SignInAsync);
         app.MapGet("/health", (RequestDelegate)gateway.HealthAsync);
+        app.MapPost(Gateway.FilesRoute, (RequestDelegate)gateway.UploadAsync);
+        app.MapGet(Gateway.FilesRoute, (RequestDelegate)gateway.DownloadAsync);
         app.Map("/connect", (RequestDelegate)gateway.ConnectAsync);   // any method: over HTTP/2, an upgrade is a CONNECT
         app.Lifetime.ApplicationStarted.Register(gateway.Start);
         app.Lifetime.ApplicationStopping.Register(() => _ = gateway.StopAsync());

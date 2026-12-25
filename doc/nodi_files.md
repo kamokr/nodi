@@ -6,7 +6,7 @@ Systems built on Nodi also hold pictures, documents and other files, such as the
 
 It builds on the [core](nodi_core_reference.md), and uses the [Gateway](nodi_gateway.md) for the endpoints and [Persistence](nodi_persistence.md) for the folder. It is written for those who build the kernel, the store, the Gateway, `Nodi.Client` and `Nodi.Hosting`; for authors of modules and clients; and for those who operate servers.
 
-Its decisions are confirmed (2026-12-24, [Decisions](#decisions)). The parts of the kernel and the store are built. Those of the Gateway, `Nodi.Client` and `Nodi.Hosting` are not. The changes that this document needs in others are written there, and those that are not built are marked *(not built yet)*:
+Its decisions are confirmed (2026-12-24, [Decisions](#decisions)). The parts of the kernel, the store, the Gateway and `Nodi.Client` are built. The part of `Nodi.Hosting` is not, so a server that runs with it does not serve files yet. The changes that this document needs in others are written there, and those that are not built are marked *(not built yet)*:
 
 | Document | Changes |
 |---|---|
@@ -97,10 +97,10 @@ A refused upload has the same body as a refused `POST /sign-in` ([Gateway](nodi_
 | Status | Refusal | When |
 |---|---|---|
 | 201 | None: the body is the `FileRef`. | The file was uploaded. |
-| 400 | `Nodi.Malformed` | The path does not have one of the three forms, the query has no `name` that B1 allows, or `Content-Type` is missing or is not a media type. |
+| 400 | `Nodi.Malformed` | The path does not have one of the three forms, the query does not have exactly one `name`, B1 does not allow the name, or `Content-Type` is missing or is not a media type in the form that B1 specifies: in lower case and without parameters. |
 | 400 | `Nodi.NoType`, `Nodi.NoProperty`, `Nodi.NoAction`, `Nodi.WrongParent` or `Nodi.WrongPlace` | The path names something that the loaded modules do not declare there. `Nodi.WrongPlace`: the property or the argument does not hold files. |
 | 400 | `Nodi.NoFiles` | The server's store does not hold files (B5). |
-| 401 | `Nodi.NotSignedIn` | The request carries no valid token. |
+| 401 | `Nodi.NotSignedIn` | The request carries no valid token. The answer has the header `WWW-Authenticate: Bearer`. |
 | 403 | `Nodi.Forbidden` | The account sees the node, but may not use a file in the place. |
 | 404 | `Nodi.NotFound` | The node, or the parent, is not there for the account. |
 | 409 | `Nodi.NotNow` | The action's `When` does not hold. |
@@ -110,6 +110,8 @@ A refused upload has the same body as a refused `POST /sign-in` ([Gateway](nodi_
 | 429 | `Nodi.TooManyUploads` | The account has reached one of the limits below. |
 | 500 | `Nodi.Failed` | The store failed to write the file, for example because the disk is full. |
 | 503 | None | The server does not admit clients (G1). |
+
+If the client does not send all of the bytes, or the server stops while the upload runs (H8), the server closes the connection without an answer, and nothing remains of the file.
 
 **B4.** An upload changes nothing in the world. A file is **unused** from its upload until a commit stores a `FileRef` that names it. While an uploaded file is unused, it is there only for the account that uploaded it, and only in the place for which it was uploaded. If that place is an argument, the file is there for the handler that receives it too (B5). The server deletes a file that is still unused after 1 hour, but not while a handler that received it as an argument is running. An unused file does not survive a restart.
 
@@ -178,11 +180,13 @@ The path is `GET /files/{node}/{property}/{file}`, where `{file}` is the id of t
 
 The server supports requests for a part of a file (`Range`), and answers `If-None-Match` with 304 if the client already has the file.
 
+If the path does not have this form, the server answers 400 (`Nodi.Malformed`). If it cannot read the file from its disk, it answers 500 (`Nodi.Failed`). If it has already sent a part of the file when reading fails, or stops while the download runs (H8), it closes the connection, so that the client does not take the part for the whole file.
+
 ### What follows
 
 - **The property's `Read` protects the bytes.** An account that reads the `FileRef` can download the file, and no other account can. An account that holds `Nodi.Audit` on the node therefore can too, unless the property's `Read` is `Permission.Nobody` (V3).
 - **A client never receives another file than the one it asked for.** If the file has been replaced in the meantime, the client receives 404, and its copy holds the new `FileRef` or is about to.
-- **A download that has started completes,** even if the account loses the permission or the file is deleted in the meantime. A change message that has already been sent cannot be recalled either.
+- **A download that has started completes,** even if the account loses the permission or the file is deleted in the meantime. Only a server that stops, or whose disk fails, does not complete it. A change message that has already been sent cannot be recalled either.
 - **A browser's cache does not bypass the permission.** `no-cache` makes the browser ask before it uses what it has, and the server judges that request like any other.
 - **An `<img>` element cannot load a file by its URL,** because it sends no token, and no token appears in a URL ([Gateway](nodi_gateway.md#endpoints)). A web client requests the file with the header, and shows the bytes from an object URL.
 - **A client does not trust a file because the server sent it.** Its bytes, name and media type come from another user. A web client shows pictures in an `<img>`, where an SVG runs no scripts, and never opens a file as a page of its own origin.
@@ -212,6 +216,8 @@ The server supports requests for a part of a file (`Range`), and answers `If-Non
 
 **B9.** A property that holds files can be declared with **`AuditDownloads = true`**. The Gateway then makes a record for the audit log (G12) of each request to download a file from this property of a node that exists, if the request carries a valid token. This includes requests that are refused, requests for a part of a file, and requests that are answered with 304. Uploads, and downloads from all other properties, are not recorded.
 
+The Gateway makes the record when the download ends. If the server could not read the file, or not all of it, the record holds the refusal `failed` (`Nodi.Failed`) and no `value`. A download that the client ends early, or that a stopping server cuts off, is recorded like a complete one, because the client has received a part of the file. A request that names a node whose type does not have the property is recorded too, as refused.
+
 ```csharp
 public static readonly Property<FileRef> Contract = new("Cctv.Contract")
     { Read = Management, Accept = ["application/pdf"], AuditDownloads = true };
@@ -226,7 +232,7 @@ The record holds a request in the form of the Gateway's other requests, with the
 
 ### What follows
 
-- **The log shows who asked for a file, when and from where,** and whether they received it. It cannot show whether they read it, nor to whom they gave it.
+- **The log shows who asked for a file, when and from where,** and whether the server sent it. It cannot show whether they received all of it or read it, nor to whom they gave it.
 - **The entry concerns the node** ([Audit](nodi_audit.md), E6). Whoever holds `Nodi.Audit` there reads it, and also reads the attempts of accounts that do not see the node.
 - **A viewer that requests a file in parts makes many entries.** A module therefore records the downloads of documents, for example, and not those of pictures that every client shows.
 - **An upload is recorded through the request that uses it.** The `write` or `invoke` holds the `FileRef`, and so the name and the size of the file. A refused upload leaves no trace, like a refused `form`.
@@ -251,6 +257,8 @@ await using Stream bytes = await connection.DownloadAsync(site, Cctv.FloorPlan, 
 ```
 
 Both methods also accept names, like the rest of the library, and both report their progress if the application asks for it. A refused upload or download throws the same `Refused` as a refused write. The stream that is uploaded has to know its length.
+
+`UploadAsync` sends the stream from its position to its end, and does not close it. If B1 does not allow the name or the media type, it throws an `ArgumentException` and sends nothing. If the server cannot be reached, does not admit clients or closes the connection, both methods throw an `HttpRequestException`. If the connection is lost later, while the application reads the stream that `DownloadAsync` returned, reading throws an `IOException`. If the application disposes the connection before the server has answered, both methods throw an `ObjectDisposedException`. The library repeats no upload and no download by itself.
 
 ---
 
@@ -288,7 +296,7 @@ server.Handle(Cctv.TakeSnapshot, async c =>
 
 ## Testing the laws
 
-The tests of the kernel and the store are written. The others are to be written with the code:
+The tests of the kernel, the store, the Gateway and `Nodi.Client` are written. Those of `Nodi.Hosting` are to be written with the code:
 
 | Test | Checks |
 |---|---|
@@ -304,6 +312,9 @@ The tests of the kernel and the store are written. The others are to be written 
 | The disk is full, or fails at random points of an upload and of a transaction, including one that the disk stored but reported as failed. | No fact names a file that is not on disk (B7, P3, P9) |
 | A server starts without the module of a property that holds files, commits, and starts again with it. | The files are still there; those in an ambit that was deleted in between are not (B8) |
 | Backups are made while files are uploaded, replaced and deleted, and old backups are deleted; each remaining backup is restored. | Each restored server has every file that its facts name. The folder of the backups contains no file that none of them names (P8, H9) |
+| Requests for files carry no token, a token that is not valid, or a token in another form; they arrive over plain HTTP, or while the server does not admit clients. | They are answered with 401, 403 and 503, whatever their paths are (B3, B6, G1) |
+| The disk fails before a download starts, and in the middle of one. | The client receives 500 or loses the connection, but never a part that looks like the whole file (B6), and the record says `failed` (B9) |
+| Applications upload and download with `Nodi.Client`: files larger than 30 MB, with declarations and with names, refused, given up, and while the server stops. | They receive the same bytes, the refusals of the server and the exceptions stated under [Nodi.Client](#nodiclient), and their progress is reported |
 | A server is asked to stop while uploads and downloads run. | It stops as H8 specifies, and nothing remains of the uploads that did not complete |
 | Accounts download files from properties with and without `AuditDownloads`: whole, in parts, with `If-None-Match`, refused, from nodes that they do not see and from nodes that do not exist. | The records are those of B9, and each account that reads the log reads those that concern its nodes (E6) |
 | Modules declare a `FileRef` in each of the ways that B2 excludes. | They are not loaded (M3) |
