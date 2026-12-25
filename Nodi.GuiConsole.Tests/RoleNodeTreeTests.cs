@@ -28,7 +28,8 @@ public sealed class RoleNodeTreeTests
 
     private static string Listed(Reader reader, string role) => Names(reader.Get(Id(role)).Get(Core.Nodes));
 
-    private static void AssertOutline(string expected, RoleNodeTree tree) => Assert.AreEqual(expected.ReplaceLineEndings("\n"), Outline(tree));
+    private static void AssertOutline(string expected, RoleNodeTree tree) => AssertOutline(expected, Outline(tree));
+    private static void AssertOutline(string expected, string outline) => Assert.AreEqual(expected.ReplaceLineEndings("\n"), outline);
 
     [TestMethod]
     public async Task At_the_top_is_the_node_that_the_role_is_under_and_what_it_lists_is_in_view()
@@ -38,21 +39,11 @@ public sealed class RoleNodeTreeTests
         AssertOutline("""
             [-] north
               [-] A
-                [ ] admin
-                [ ] manager
-                [ ] operator
-                [ ] ada
-                [ ] max
-                [ ] olga
                 [-] ra
                   [x] a1
                   [ ] a2
                 [ ] ga
               [ ] B +
-              [ ] guard
-              [ ] technician
-              [ ] gus
-              [ ] tom
             """, TreeOf(test.Read(), "guard").Tree);
         Assert.AreEqual("[x] root", Outline(TreeOf(test.Read(), "super").Tree).Split('\n')[0]);
     }
@@ -118,6 +109,44 @@ public sealed class RoleNodeTreeTests
     }
 
     [TestMethod]
+    public async Task Roles_accounts_and_nodes_under_them_are_not_in_the_tree_but_those_that_a_role_lists_already_are_after_it()
+    {
+        var old = await TestServer.StartAsync();
+        await old.Do(null, s =>
+        {
+            s.Create(Cctv.FavouriteList, Id("olga"), v => v.Set(Core.Name, "Mine"), Id("mine"));
+            s.Create(Core.Ambit, Id("north"), v => v.Set(Core.Name, "Office"), Id("office"));
+            AddAccount(s, "office", "staff", "sue", ["office"], Cctv.LiveView.Name);
+        });
+        foreach (var node in new[] { "olga", "mine" })
+            old.Store.Keep(new Fact(Id("guard"), Core.Nodes.Name, Id(node).ToString(), "\"z\""));   // as a version without the rule stored it
+        var (tree, field) = TreeOf((await old.RestartAsync()).Read(), "guard");
+
+        AssertOutline("""
+            [-] north
+              [ ] office
+              [-] A
+                [-] ra
+                  [x] a1
+                  [ ] a2
+                [ ] ga
+              [ ] B +
+            """, string.Join("\n", Outline(tree).Split('\n').SkipLast(2)));
+        foreach (var node in new[] { "olga", "mine" })
+        {
+            Assert.AreEqual((true, Strings.RoleNodeNotListed), (StateOf(tree, node).Granted, StateOf(tree, node).Note));
+            tree.Tick(Id(node), false);
+            Assert.IsFalse(StateOf(tree, node).Granted, "it stays, so that the user can tick it again");
+        }
+        Assert.AreEqual("a1", Names(field.Items.Select(i => i.Id)));
+        foreach (var node in new[] { "olga", "mine" })
+            tree.Tick(Id(node), true);
+        Assert.IsFalse(field.IsDirty);
+        foreach (var node in new[] { "tom", "guard", "sue" })
+            Assert.IsNull(tree.Add(Id(node)), $"a role cannot list {node}");
+    }
+
+    [TestMethod]
     public async Task What_is_shown_as_granted_is_what_the_kernel_grants()
     {
         var test = await TestServer.StartAsync();
@@ -126,9 +155,10 @@ public sealed class RoleNodeTreeTests
         var (granted, below, not) = (0, 0, 0);
         for (var round = 0; round < 60; round++)
         {
-            var nodes = Randomly.Nodes(test.Read());
+            var before = test.Read();
+            var nodes = Randomly.Nodes(before);
             var (role, place) = ($"role {round}", places[round % places.Length]);
-            var listed = Enumerable.Range(0, random.Next(4)).Select(_ => Randomly.Pick(random, nodes)).Distinct().ToList();
+            var listed = Enumerable.Range(0, random.Next(4)).Select(_ => Randomly.Pick(random, Randomly.Listable(before))).Distinct().ToList();
             await test.Do(null, s => AddRole(s, place, role, [.. listed.Select(NameOf)], Cctv.LiveView.Name));
             var server = test.Read();
             var access = new Access(server, Id(role));
@@ -144,7 +174,8 @@ public sealed class RoleNodeTreeTests
                 Assert.AreEqual(expected, row.State.Granted, $"{NameOf(row.Id)} of a role under {place} that lists {Names(listed)}");
                 _ = expected switch { true => granted++, null => below++, false => not++ };
             }
-            Assert.IsEmpty(held.Except(tree.Rows.Where(r => r.State.Note is null).Select(r => r.Id)), "the tree has every node that the role reaches");
+            Assert.IsEmpty(held.Where(id => Randomly.IsListable(server.Find(id))).Except(tree.Rows.Where(r => r.State.Note is null).Select(r => r.Id)), "the tree has every node that the role reaches and can list");
+            Assert.IsTrue(tree.Rows.All(r => Randomly.IsListable(server.Find(r.Id))));
             await test.Do(null, s => s.Delete(Id(role)));
         }
         Assert.IsGreaterThan(100, granted);
@@ -227,14 +258,14 @@ public sealed class RoleNodeTreeTests
             var row = tree.Rows[next++];
             var what = $"{details}: {NameOf(node.Id)}";
             Assert.AreEqual(node.Id, row.Id, what);
-            Assert.AreEqual((NodeTree.LabelOf(node), level, node.Children.Any()), (row.State.Label, row.State.Level, row.State.HasChildren), what);
+            Assert.AreEqual((NodeTree.LabelOf(node), level, node.Children.Any(Randomly.IsListable)), (row.State.Label, row.State.Level, row.State.HasChildren), what);
             var with = false;
             for (var above = node.Parent; above is not null; above = above.Parent)
                 with |= listed.Contains(above.Id);
             Assert.AreEqual(with, row.State.GrantedWith.Length > 0, what);
             Assert.AreEqual(with || listed.Contains(node.Id) ? true : listed.Any(id => RoleNodeTree.Contains(node.Id, copy.Find(id))) ? null : (bool?)false, row.State.Granted, what);
             if (row.State.IsExpanded)
-                foreach (var (child, _) in NodeTree.InOrder(copy, node.Children))
+                foreach (var (child, _) in NodeTree.InOrder(copy, node.Children.Where(Randomly.IsListable)))
                     Walk(child, level + 1);
         }
     }

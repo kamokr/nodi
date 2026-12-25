@@ -71,7 +71,7 @@ public sealed class GenericClientTests
     {
         var test = await TestServer.StartAsync(Gates.LoadInto);
         var permissions = test.Engine.Schema.Modules.SelectMany(m => m.Permissions).Select(p => p.Name).ToArray();
-        string[] places = ["root", "north", "A", "B"], nodes = ["root", "north", "A", "B", "ra", "rb", "a1", "a2", "b1", "ga", "gate", "olga", "operator"];
+        string[] places = ["root", "north", "A", "B"], nodes = ["root", "north", "A", "B", "ra", "rb", "a1", "a2", "b1", "ga", "gate"];
         var accounts = Enumerable.Range(0, 8).Select(i => $"account {random.Next()}").ToArray();
         await test.Do(null, s =>
         {

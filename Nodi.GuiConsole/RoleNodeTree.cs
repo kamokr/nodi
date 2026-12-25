@@ -29,8 +29,9 @@ internal sealed class RoleNodeRow(Uuid id, string glyph, RoleNodeState state) : 
 
 /// <summary>
 /// The nodes on which a role can grant its permissions, as a tree whose rows follow the copy and what the user edits. At the top is the node that
-/// the role is under, because the role does not reach beyond it (A2). What is granted on a node is granted on everything under it (A1). The listed
-/// nodes that are not in the tree are after it, so that the user can clear them.
+/// the role is under, because the role does not reach beyond it (A2). What is granted on a node is granted on everything under it (A1). Roles,
+/// accounts and the nodes under them are not in the tree, because a role cannot list them (A1). The listed nodes that are not in the tree are after
+/// it, so that the user can clear them.
 /// </summary>
 internal sealed class RoleNodeTree
 {
@@ -70,7 +71,7 @@ internal sealed class RoleNodeTree
     /// <returns>The index of its row. Null: it is not in the tree.</returns>
     public int? Add(Uuid id)
     {
-        if (!Contains(_place, _copy.Find(id)))
+        if (!CanList(_place, _copy.Find(id)))
             return null;
         ExpandAbove(id);
         Sync();
@@ -102,13 +103,16 @@ internal sealed class RoleNodeTree
         return false;
     }
 
+    /// <summary>Whether a role under this node can list the other node and reaches it, so that the tree has it: the kernel refuses a role that lists roles, accounts or nodes under them (A1).</summary>
+    public static bool CanList(Uuid place, Node? node) => node is not null && NodeTree.FilterOf(node) == TreeFilter.Nodes && Contains(place, node);
+
     /// <summary>Expands the top and the nodes above each listed node, so that the user sees what the role lists.</summary>
     private void Start()
     {
         _outside.Clear();
         _expanded.Add(_place);
         foreach (var item in _field.Items)
-            if (Contains(_place, _copy.Find(item.Id)))
+            if (CanList(_place, _copy.Find(item.Id)))
                 ExpandAbove(item.Id);
     }
 
@@ -137,13 +141,15 @@ internal sealed class RoleNodeTree
         List<RoleNodeRow> rows = [];
         AddRows(place, NodeTree.LabelOf(place), 0, string.Join(", ", with));
 
-        _outside.AddRange(_field.Items.Where(i => _outside.All(o => o.Id != i.Id) && !Contains(_place, _copy.Find(i.Id))));
-        _outside.RemoveAll(o => Contains(_place, _copy.Find(o.Id)) || (_copy.Find(o.Id) is null && !listed.Contains(o.Id)));
+        _outside.AddRange(_field.Items.Where(i => _outside.All(o => o.Id != i.Id) && !CanList(_place, _copy.Find(i.Id))));
+        _outside.RemoveAll(o => CanList(_place, _copy.Find(o.Id)) || (_copy.Find(o.Id) is null && !listed.Contains(o.Id)));
         var under = NodeTree.LabelOf(place);
         foreach (var link in _outside)
         {
             var node = _copy.Find(link.Id);
-            var note = node is null ? Strings.NodeGone : string.Format(System.Globalization.CultureInfo.CurrentCulture, Contains(node.Id, place) ? Strings.RoleNodeAbove : Strings.RoleNodeOutside, under);
+            var note = node is null ? Strings.NodeGone
+                : Contains(_place, node) ? Strings.RoleNodeNotListed
+                : string.Format(System.Globalization.CultureInfo.CurrentCulture, Contains(node.Id, place) ? Strings.RoleNodeAbove : Strings.RoleNodeOutside, under);
             rows.Add(new RoleNodeRow(link.Id, TreeItem.GlyphOf(node?.Type.Name), new RoleNodeState(node is null ? link.Label : NodeTree.LabelOf(node), note, 0, false, false, listed.Contains(link.Id), "")));
         }
         Show(rows);
@@ -152,12 +158,13 @@ internal sealed class RoleNodeTree
         {
             var isListed = listed.Contains(node.Id);
             var expanded = _expanded.Contains(node.Id);
-            var children = expanded ? NodeTree.InOrder(_copy, node.Children) : [];
+            var below = node.Children.Where(c => CanList(_place, c));
+            var children = expanded ? NodeTree.InOrder(_copy, below) : [];
             bool? granted = isListed || grantedWith.Length > 0 ? true : above.Contains(node.Id) ? null : false;
-            rows.Add(new RoleNodeRow(node.Id, TreeItem.GlyphOf(node.Type.Name), new RoleNodeState(label, null, level, expanded ? children.Count > 0 : node.Children.Any(), expanded, granted, grantedWith)));
-            var below = !isListed ? grantedWith : grantedWith.Length > 0 ? $"{grantedWith}, {label}" : label;
+            rows.Add(new RoleNodeRow(node.Id, TreeItem.GlyphOf(node.Type.Name), new RoleNodeState(label, null, level, expanded ? children.Count > 0 : below.Any(), expanded, granted, grantedWith)));
+            var withBelow = !isListed ? grantedWith : grantedWith.Length > 0 ? $"{grantedWith}, {label}" : label;
             foreach (var (child, childLabel) in children)
-                AddRows(child, childLabel, level + 1, below);
+                AddRows(child, childLabel, level + 1, withBelow);
         }
     }
 

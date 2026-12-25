@@ -34,7 +34,7 @@ public static class Core
     /// <summary>The tags of a node, by their names, which everyone who sees the node reads.</summary>
     public static readonly Map<Tag> Tags = new("Nodi.Tags") { Read = Permission.Anyone };
 
-    /// <summary>The nodes on which a role grants its permissions.</summary>
+    /// <summary>The nodes on which a role grants its permissions. Roles, accounts and the nodes under them cannot be among them (A1).</summary>
     public static readonly Refs Nodes = new("Nodi.Nodes");
 
     /// <summary>The permissions that a role grants, by name. Each is <c>true</c>.</summary>
@@ -76,6 +76,10 @@ public static class Core
     public static readonly Rule Grantable = new("Nodi.Grantable", "lists only permissions that a role can grant",
         n => n.Get(Permissions).Keys.Count(Permission.IsReserved));
 
+    /// <summary>A1: permissions on roles, accounts and the nodes under them are granted on the root or on an ambit above them.</summary>
+    public static readonly Rule GrantableNodes = new("Nodi.GrantableNodes", "does not list roles, accounts or nodes under them",
+        n => n.Targets(Nodes).Count(IsRoleOrAccountOrUnderOne));
+
     /// <summary>A4.</summary>
     public static readonly Rule HasAdministrator = new("Nodi.HasAdministrator", "has an administrator who can sign in",
         n => n.Children.Any(IsAdministrator) ? 0 : 1);
@@ -94,7 +98,7 @@ public static class Core
     /// <summary>Grants its permissions on its nodes and on everything under them, to the accounts that list it (A1), but never beyond the node that it is under (A2).</summary>
     public static readonly NodeType Role = new("Nodi.Role")
     {
-        Under = () => [Root, Ambit], Read = SeeAccess, Manage = ManageRoles, Properties = [Name, Tags, Nodes, Permissions], Rules = [Grantable],
+        Under = () => [Root, Ambit], Read = SeeAccess, Manage = ManageRoles, Properties = [Name, Tags, Nodes, Permissions], Rules = [Grantable, GrantableNodes],
     };
 
     /// <summary>Someone or something that signs in. It holds the permissions of its roles, and <see cref="Permission.Self"/> on itself and on everything under it.</summary>
@@ -109,6 +113,14 @@ public static class Core
     {
         Permissions = [ManageAmbits, SeeAccess, ManageRoles, ManageAccounts, ManageAccess, Audit], Types = [Root, Ambit, Role, Account],
     };
+
+    private static bool IsRoleOrAccountOrUnderOne(Node n)
+    {
+        for (var at = n; at is not null; at = at.Parent)
+            if (at.Type == Role || at.Type == Account)
+                return true;
+        return false;
+    }
 
     private static bool IsAdministrator(Node n) => n.Type == Account && n.Get(Enabled) && n.Has(Password)
         && Access.GrantsOf(n.Reader, n.Id).Any(g => g.Node == RootId && g.Permissions.Contains(Permission.All));

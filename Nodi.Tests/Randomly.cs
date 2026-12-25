@@ -117,6 +117,17 @@ internal static class Randomly
     /// <summary>All nodes, including hidden ones.</summary>
     public static List<Uuid> Nodes(Reader server) => [.. server.Schema.Types.SelectMany(m => server.World.Having(EveryNode.Type, m.TypeJson)).Order()];
 
+    /// <summary>The nodes that a role can list: all but roles, accounts and the nodes under them (A1).</summary>
+    public static List<Uuid> Listable(Reader server) => [.. Nodes(server).Where(id => IsListable(server.Find(id)))];
+
+    public static bool IsListable(Node? node)
+    {
+        for (var at = node; at is not null; at = at.Parent)
+            if (at.Type.Name is "Nodi.Role" or "Nodi.Account")
+                return false;
+        return node is not null;
+    }
+
     /// <summary>Including disabled ones.</summary>
     public static List<Uuid> Accounts(Reader server) => [.. server.World.Having(EveryNode.Type, server.Schema.Find(Core.Account)!.TypeJson)];
 

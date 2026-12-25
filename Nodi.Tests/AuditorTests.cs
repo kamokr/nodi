@@ -89,7 +89,7 @@ public sealed class AuditorTests
                         s.Delete(Id(gone));
                 });
                 await t.Do(null, s => AddAccount(s, "root", "auditor", "amy", []));
-                var nodes = Enumerable.Range(0, random.Next(1, 4)).Select(_ => Randomly.Pick(random, Randomly.Nodes(t.Read()))).Distinct().ToList();
+                var nodes = Enumerable.Range(0, random.Next(1, 4)).Select(_ => Randomly.Pick(random, Randomly.Listable(t.Read()))).Distinct().ToList();
                 await t.Do(null, s =>
                 {
                     foreach (var node in nodes)

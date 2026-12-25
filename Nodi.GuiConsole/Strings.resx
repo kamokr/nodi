@@ -195,6 +195,9 @@
   <data name="RoleNodeOutside" xml:space="preserve">
     <value>Not under {0}, so it has no effect.</value>
   </data>
+  <data name="RoleNodeNotListed" xml:space="preserve">
+    <value>Roles, accounts and the nodes under them can no longer be added to a role.</value>
+  </data>
   <data name="Expand" xml:space="preserve">
     <value>Expand {0}</value>
   </data>

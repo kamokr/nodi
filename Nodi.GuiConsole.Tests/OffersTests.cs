@@ -26,7 +26,7 @@ public sealed class OffersTests
     {
         var test = await TestServer.StartAsync(Doors.LoadInto);
         var permissions = test.Engine.Schema.Modules.SelectMany(m => m.Permissions).Select(p => p.Name).ToArray();
-        string[] places = ["root", "north", "A", "B"], nodes = ["root", "north", "A", "B", "ra", "rb", "a1", "a2", "b1", "ga", "door", "olga", "operator"];
+        string[] places = ["root", "north", "A", "B"], nodes = ["root", "north", "A", "B", "ra", "rb", "a1", "a2", "b1", "ga", "door"];
         var accounts = Enumerable.Range(0, 8).Select(i => $"account {random.Next()}").ToArray();
         await test.Do(null, s =>
         {

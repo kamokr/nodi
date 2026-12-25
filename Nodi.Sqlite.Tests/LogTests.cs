@@ -63,7 +63,7 @@ public sealed partial class LogTests
     [DataRow(1), DataRow(2), DataRow(3), DataRow(4), DataRow(5), DataRow(6)]
     public async Task In_random_worlds_each_account_reads_exactly_what_the_model_says(int seed)
     {
-        await using var server = await LoggedServer.StartAsync(seed, s => AddAuditors(s, ("all", ["root"]), ("of-a", ["A"]), ("of-b", ["B", "rb"]), ("of-north", ["north"]), ("of-some", ["a1", "olga"])));
+        await using var server = await LoggedServer.StartAsync(seed, s => AddAuditors(s, ("all", ["root"]), ("of-a", ["A"]), ("of-b", ["B", "rb"]), ("of-north", ["north"]), ("of-some", ["a1", "ga"])));
         Uuid[] auditors = [.. new[] { "all", "of-a", "of-b", "of-north", "of-some" }.Select(Id)], people = [.. new[] { "boss", "ada", "tom", "olga" }.Select(Id)];
         var (found, several) = (0, 0);
         for (var round = 0; round < 3; round++)
@@ -328,7 +328,13 @@ public sealed partial class LogTests
         string Download(string node, string property, string value) => $$$"""{"op":"download","node":"{{{Id(node)}}}","property":"{{{property}}}","file":"{{{Id("file")}}}"{{{value}}}}""";
         await using (var before = await StartAsync())   // which writes what is waiting when it stops
         {
-            await before.Engine.DoAsync(s => { Fill(s); AddAuditors(s, ("all", ["root"]), ("of-a", ["A"]), ("of-tom", ["tom"])); });
+            await before.Engine.DoAsync(s =>
+            {
+                Fill(s);
+                s.Create(Core.Ambit, Core.RootId, v => v.Set(Core.Name, "Office"), Id("office"));   // with the account alone, and none of the nodes
+                AddAccount(s, "office", "staff", "sue", ["office"], LiveView.Name);
+                AddAuditors(s, ("all", ["root"]), ("of-a", ["A"]), ("of-office", ["office"]));
+            });
             foreach (var (request, why) in new[]
             {
                 (Download("A", "X.Shown", $",\"value\":{file}"), (string?)null), (Download("A", "X.Shown", ""), "not_found"),
@@ -336,7 +342,7 @@ public sealed partial class LogTests
             })
             {
                 time.Now += TimeSpan.FromSeconds(1);
-                before.Store.Add(new RequestRecord(Uuid.NewRandom(), time.Now, time.Now, Id("tom"), IPAddress.Loopback, request, 1, why, why is null ? null : "Nodi.NoFile"));
+                before.Store.Add(new RequestRecord(Uuid.NewRandom(), time.Now, time.Now, Id("sue"), IPAddress.Loopback, request, 1, why, why is null ? null : "Nodi.NoFile"));
             }
         }
         await using var server = await StartAsync();
@@ -348,7 +354,7 @@ public sealed partial class LogTests
         };
         Assert.AreEqual(string.Join("\n", ofA.Append(Download("B", "X.Shown", $",\"value\":{file}")).Select(r => $"{r} False")), await Read("all"));
         Assert.AreEqual(string.Join("\n", ofA.Select(r => $"{r} False")), await Read("of-a"));
-        Assert.AreEqual(string.Join("\n", Enumerable.Repeat("""{"op":"download"} True""", 5)), await Read("of-tom"), "the account, and not what it asked for");
+        Assert.AreEqual(string.Join("\n", Enumerable.Repeat("""{"op":"download"} True""", 5)), await Read("of-office"), "the account, and not what it asked for");
     }
 
     // ---- entries (E5) ----

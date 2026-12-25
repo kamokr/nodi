@@ -211,7 +211,7 @@ A form for an action uses `action_form` and `invoke` instead. If the action is n
 - **Limits help the user, and the server applies them.** A client can mark required fields, restrict a number to its `min` and `max`, and show `choices` as a list. The server checks the limits for every writer (R2), so a client that ignores them breaks nothing.
 - **A client checks only what its user enters.** A value that already breaks a limit may stay as it is (R2), and a required reference can look empty because the node it refers to is not there for the account (N5). A client that insisted on correcting either would refuse what the server accepts.
 - **A form asks for essential references.** If one is empty in a new node, the problem is `Nodi.WouldNotExist`, which names the node but not the property. The client knows from `essential` which fields its user has to fill in.
-- **Roles and accounts need no code of their own.** They are nodes of types that Nodi's own module declares, and the actions that set an account's password take it as an argument of the type `secret`. To let its user choose what a role grants, a client can offer the names in `permissions`, and `*` (V4), as the keys of `Nodi.Permissions`.
+- **Roles and accounts need no code of their own.** They are nodes of types that Nodi's own module declares, and the actions that set an account's password take it as an argument of the type `secret`. To let its user choose what a role grants, a client can offer the names in `permissions`, and `*` (V4), as the keys of `Nodi.Permissions`. Among the nodes that it offers for `Nodi.Nodes`, it can leave out roles, accounts and the nodes under them, because the server refuses a role that lists them (A1).
 
 ---
 

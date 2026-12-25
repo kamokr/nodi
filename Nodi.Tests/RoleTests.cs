@@ -23,7 +23,7 @@ public sealed class RoleTests
         await t.Do("olga", s => s.Create(FavouriteList, Id("olga"), v => v.Set(Core.Name, "Mine"), Id("mine")));
         foreach (var reserved in new[] { Permission.Self, Permission.Anyone, Permission.Nobody })
         {
-            Assert.AreEqual("Nodi.Grantable", (await t.Fails(Why.Invalid, null, s => AddRole(s, "A", "reserved", ["olga"], reserved.Name))).Name);
+            Assert.AreEqual("Nodi.Grantable", (await t.Fails(Why.Invalid, null, s => AddRole(s, "A", "reserved", ["A"], reserved.Name))).Name);
             Assert.AreEqual("Nodi.Grantable", (await t.Fails(Why.Invalid, null, s => s.Put(Id("operator"), Core.Permissions, reserved.Name, true))).Name);
         }
 
@@ -49,6 +49,43 @@ public sealed class RoleTests
         await again.Do(null, s => s.Put(Id("max"), Core.Roles, Id("operator")));
         Assert.IsFalse(again.Read("max").Find(Id("mine"))?.May.Contains(Permission.Self) ?? false);
         await again.Fails(again.Sees("max", "mine") ? Why.Forbidden : Why.NotFound, "max", s => s.Set(Id("mine"), Core.Name, "Hers"));
+    }
+
+    [TestMethod]
+    public async Task No_role_lists_roles_accounts_or_nodes_under_them_but_an_ambit_above_them()
+    {
+        var t = await StartAsync();
+        await t.Do("olga", s => s.Create(FavouriteList, Id("olga"), v => v.Set(Core.Name, "Mine"), Id("mine")));
+        foreach (var node in new[] { "operator", "olga", "mine" })
+        {
+            Assert.AreEqual("Nodi.GrantableNodes", (await t.Fails(Why.Invalid, null, s => AddRole(s, "A", "new", ["A", node], LiveView.Name))).Name, node);
+            Assert.AreEqual("Nodi.GrantableNodes", (await t.Fails(Why.Invalid, "boss", s => s.Put(Id("operator"), Core.Nodes, Id(node)))).Name, node);
+        }
+
+        await t.Do("boss", s => AddRole(s, "A", "new", ["A", "ra", "a1", "ga"], Core.ManageAccounts.Name));
+        await t.Do(null, s => { s.Remove(Id("olga"), Core.Roles, Id("operator")); s.Put(Id("olga"), Core.Roles, Id("new")); });
+        foreach (var account in new[] { "olga", "max", "ada" })
+            CollectionAssert.Contains(t.Read("olga").Get(Id(account)).May.ToList(), Core.ManageAccounts, $"{account} is under an ambit that the role lists");
+    }
+
+    [TestMethod]
+    public async Task A_role_that_was_stored_with_an_account_grants_its_permissions_there_until_the_account_is_removed_from_it()
+    {
+        var t = await StartAsync();
+        await t.Do(null, s => AddAccount(s, "A", "desk", "dan", ["a2"], Core.ManageAccounts.Name));
+        Assert.IsFalse(t.Sees("dan", "olga"));
+        t.Store.Keep(new Fact(Id("desk"), Core.Nodes.Name, Id("olga").ToString(), "\"z\""));   // as a version without the rule stored it
+
+        var again = await t.RestartAsync();
+        var broken = again.Engine.Broken().Single();
+        Assert.AreEqual(("Nodi.GrantableNodes", (Uuid?)Id("desk"), 1), (broken.Problem.Name, broken.Problem.Node, broken.Broken));
+        CollectionAssert.Contains(again.Read("dan").Get(Id("olga")).May.ToList(), Core.ManageAccounts);
+        await again.Do(null, s => { s.Set(Id("desk"), Core.Name, "Help desk"); s.Put(Id("desk"), Core.Nodes, Id("a1")); });
+        Assert.AreEqual("Nodi.GrantableNodes", (await again.Fails(Why.Invalid, null, s => s.Put(Id("desk"), Core.Nodes, Id("max")))).Name);
+
+        await again.Do(null, s => s.Remove(Id("desk"), Core.Nodes, Id("olga")));
+        Assert.IsFalse(again.Sees("dan", "olga"));
+        Assert.AreEqual("Nodi.GrantableNodes", (await again.Fails(Why.Invalid, null, s => s.Put(Id("desk"), Core.Nodes, Id("olga")))).Name);
     }
 
     [TestMethod]

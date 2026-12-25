@@ -500,7 +500,7 @@ public sealed partial class ConsoleView : UserControl
             editor => _ = ChooseFileAsync(editor, texts, left),
             NodesOf);
 
-        bool Reaches(PropertyInfo property, Node node) => roleUnder is not { } place || !EditorViews.AreRoleNodes(property) || RoleNodeTree.Contains(place, node);
+        bool Reaches(PropertyInfo property, Node node) => roleUnder is not { } place || !EditorViews.AreRoleNodes(property) || RoleNodeTree.CanList(place, node);
 
         RoleNodeTree? NodesOf(RefsField field)
         {
