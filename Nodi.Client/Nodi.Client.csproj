@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
     <IsPackable>true</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Description>A .NET client for a Nodi Gateway: a connection with a copy of the account's view that reads like a view on the server, with writes, forms and actions.</Description>
+    <Description>A .NET client for a Nodi Gateway: a connection with a copy of the account's view that reads like a view on the server, with writes, forms and actions, and the upload and download of files.</Description>
   </PropertyGroup>
 
   <ItemGroup>

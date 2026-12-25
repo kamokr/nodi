@@ -2,7 +2,7 @@
 
   <!-- What every package has. Only the six libraries and the console are packed: each sets IsPackable, a description and its XML documentation. -->
   <PropertyGroup>
-    <Version>0.1.1</Version>
+    <Version>0.2.0</Version>
     <Authors>Kamil Okrasa</Authors>
     <Copyright>Copyright © 2026 Kamil Okrasa</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-  <!-- Outside this repository: <PackageReference Include="Nodi.Hosting" Version="0.1.1" /> -->
+  <!-- Outside this repository: <PackageReference Include="Nodi.Hosting" Version="0.2.0" /> -->
   <ItemGroup>
     <ProjectReference Include="..\..\Nodi.Hosting\Nodi.Hosting.csproj" />
     <ProjectReference Include="..\Cctv.Module\Cctv.Module.csproj" />

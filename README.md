@@ -4,7 +4,7 @@
 
 **Nodi** (Latin for "nodes") is a .NET framework for systems that are modelled as a tree of typed nodes. A module declares the types of nodes, their properties, permissions, rules and actions. The server holds the whole tree in memory, stores every commit in SQLite, and decides for each account what it sees and what it may do. Clients connect over a secure WebSocket and keep a copy of their account's view, which the server keeps up to date after every commit.
 
-This is version 0.1.1, the first on nuget.org. Until 1.0, a minor version can change the public API.
+This is version 0.2.0. Until 1.0, a minor version can change the public API.
 
 ## Packages
 
@@ -12,9 +12,9 @@ This is version 0.1.1, the first on nuget.org. Until 1.0, a minor version can ch
 |---|---|
 | `Nodi.Hosting` | Run a server in an ASP.NET Core application. It brings in the three below it. |
 | `Nodi` | Write a module: its declarations, handlers and services. This is the kernel. |
-| `Nodi.Sqlite` | Store the server's facts, commits and audit log in one SQLite file. |
-| `Nodi.Gateway` | Serve sign-in and client connections. |
-| `Nodi.Client` | Connect to a server from a .NET application. |
+| `Nodi.Sqlite` | Store the server's facts, commits and audit log in one SQLite file, and the bytes of files in a folder next to it. |
+| `Nodi.Gateway` | Serve sign-in, client connections, and the upload and download of files. |
+| `Nodi.Client` | Connect to a server from a .NET application, and upload and download files. |
 | `Nodi.Uuid` | Pass Nodi's ids without referencing anything else of Nodi. |
 
 All packages target .NET 10.
@@ -28,6 +28,12 @@ The packages are on nuget.org. Reference the one you need:
 ```shell
 dotnet add package Nodi.Hosting
 ```
+
+### Upgrading from 0.1.1
+
+The first start of a server with 0.2.0 upgrades the layout of its database, and 0.1.1 cannot open the database after that. If the server makes backups, it makes one before the upgrade, from which 0.1.1 can still start. If it makes none, stop the server and copy the database before you upgrade.
+
+From 0.2.0 on, the bytes of files are in a folder next to the database, which has the name of the database followed by `-files`, such as `cctv.db-files`. Back up, move and restore the two together. [Running a server](https://github.com/kamokr/nodi/blob/master/doc/nodi_running.md#recipes) describes how to restore a backup.
 
 ## A first module, server and client
 

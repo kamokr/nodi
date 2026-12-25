@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
     <IsPackable>true</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Description>Nodi's store: facts, commits and the audit log in one SQLite file, with sealed secrets and backups.</Description>
+    <Description>Nodi's store: facts, commits and the audit log in one SQLite file, and the bytes of files in a folder next to it, with sealed secrets and backups.</Description>
   </PropertyGroup>
 
   <ItemGroup>
