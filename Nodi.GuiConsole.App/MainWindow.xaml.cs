@@ -76,7 +76,7 @@ public sealed partial class MainWindow : Window
     {
         if (args.SelectedItem is not NavigationViewItem item)
             return;
-        ConsolePanel.Filter = item == RolesItem ? TreeFilter.Roles : item == AccountsItem ? TreeFilter.Accounts : TreeFilter.All;
+        ConsolePanel.Filter = item == RolesItem ? TreeFilter.Roles : item == AccountsItem ? TreeFilter.Accounts : TreeFilter.Nodes;
     }
 
     /// <summary>The item of the console's filter is selected, also when the console changes it itself.</summary>

@@ -59,17 +59,23 @@ public sealed class TreeItem : ObservableObject
     public override string ToString() => Label;
 }
 
-/// <summary>Which nodes the tree shows. Roles and accounts are placed under the root and ambits, so a tree of ambits shows all of them.</summary>
+/// <summary>
+/// Which nodes the tree shows. The root and the ambits are always among them, because roles and accounts are placed under them. Each other node
+/// is shown by <see cref="All"/> and by exactly one of the other filters.
+/// </summary>
 public enum TreeFilter
 {
     /// <summary>Every node that the account sees.</summary>
     All,
 
-    /// <summary>The root, the ambits and the roles.</summary>
+    /// <summary>The root, the ambits and the roles, with what is under the roles.</summary>
     Roles,
 
-    /// <summary>The root, the ambits and the accounts.</summary>
+    /// <summary>The root, the ambits and the accounts, with what is under the accounts, such as the personal nodes of a module.</summary>
     Accounts,
+
+    /// <summary>Every node but the roles and the accounts, and what is under them.</summary>
+    Nodes,
 }
 
 /// <summary>A node that a search found, with the labels of the nodes above it.</summary>
@@ -172,13 +178,21 @@ internal sealed class NodeTree
         return touched;
     }
 
-    /// <summary>Whether the filter lets the tree show a node among its parent's children.</summary>
-    private bool Shows(Node node) => _filter switch
+    /// <summary>The filter other than <see cref="TreeFilter.All"/> that shows a node: that of the role or the account that it is or is under, and otherwise <see cref="TreeFilter.Nodes"/>.</summary>
+    public static TreeFilter FilterOf(Node node)
     {
-        TreeFilter.Roles => node.Type.Name == Core.Ambit.Name || node.Type.Name == Core.Role.Name,
-        TreeFilter.Accounts => node.Type.Name == Core.Ambit.Name || node.Type.Name == Core.Account.Name,
-        _ => true,
-    };
+        for (var at = node; at is not null; at = at.Parent)
+        {
+            if (at.Type.Name == Core.Role.Name)
+                return TreeFilter.Roles;
+            if (at.Type.Name == Core.Account.Name)
+                return TreeFilter.Accounts;
+        }
+        return TreeFilter.Nodes;
+    }
+
+    /// <summary>Whether the filter lets the tree show a node among its parent's children.</summary>
+    private bool Shows(Node node) => _filter == TreeFilter.All || node.Type.Name == Core.Ambit.Name || FilterOf(node) == _filter;
 
     /// <summary>Makes the children of an item, and those of the items below it that were made, the ones that the filter shows.</summary>
     private void Refilter(TreeItem item)

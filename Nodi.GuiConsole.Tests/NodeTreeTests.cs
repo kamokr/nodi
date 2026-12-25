@@ -82,7 +82,7 @@ public sealed class NodeTreeTests
                     {
                         var nodes = Randomly.Nodes(f.Copy);
                         if (random.Next(8) == 0)
-                            f.Tree.Filter = (TreeFilter)random.Next(3);
+                            f.Tree.Filter = Randomly.Pick(random, Enum.GetValues<TreeFilter>());
                         else if (random.Next(3) == 0)
                             f.Tree.Reveal(Randomly.Pick(random, nodes));
                         else if (Randomly.Pick(random, Shown(f.Tree).Where(i => i.HasUnrealizedChildren)) is { } item)
@@ -138,19 +138,20 @@ public sealed class NodeTreeTests
         static string Describe(IEnumerable<TreeItem> items) => string.Join(", ", items.Select(i => $"{NameOf(i.Id)} {i.Label} {i.Type}"));
     }
 
-    /// <summary>Whether the filter lets the tree show the node and each node above it but the root.</summary>
+    /// <summary>Whether the filter lets the tree show the node and each node above it. The first node on the path to it that is neither the root nor an ambit decides, if there is one.</summary>
     private static bool Passes(Reader copy, Uuid id, TreeFilter filter)
     {
-        string[] types = filter switch
+        string? first = null;
+        for (var node = copy.Get(id); node is not null; node = node.Parent)
+            if (node.Type.Name != Core.Root.Name && node.Type.Name != Core.Ambit.Name)
+                first = node.Type.Name;
+        return first is null || filter switch
         {
-            TreeFilter.Roles => [Core.Ambit.Name, Core.Role.Name],
-            TreeFilter.Accounts => [Core.Ambit.Name, Core.Account.Name],
-            _ => [],
+            TreeFilter.Roles => first == Core.Role.Name,
+            TreeFilter.Accounts => first == Core.Account.Name,
+            TreeFilter.Nodes => first != Core.Role.Name && first != Core.Account.Name,
+            _ => true,
         };
-        for (var node = copy.Get(id); node.Parent is not null; node = node.Parent)
-            if (filter != TreeFilter.All && !types.Contains(node.Type.Name))
-                return false;
-        return true;
     }
 
     private static IEnumerable<TreeItem> Shown(NodeTree tree)
@@ -259,6 +260,58 @@ public sealed class NodeTreeTests
         Assert.AreEqual("north technician admin manager", Names(tree.Search("n", 10).Select(f => f.Id)));
         Assert.IsEmpty(tree.Search("Channel", 10));
         Assert.AreEqual("a1 a2 b1 b2", Names(tree.Search("Channel", 10, all: true).Select(f => f.Id)), "as a reference may name any node");
+    }
+
+    [TestMethod]
+    public async Task A_filter_shows_every_node_but_the_roles_and_the_accounts()
+    {
+        var test = await TestServer.StartAsync();
+        var tree = new Followed(test, "boss").Tree;
+        tree.Filter = TreeFilter.Nodes;
+
+        Assert.IsNotNull(tree.Reveal(Id("a1")));
+        Assert.AreEqual("north", Names(tree.Roots.Single().Children.Select(c => c.Id)));
+        Assert.AreEqual("A B", Names(tree.Find(Id("north"))!.Children.Select(c => c.Id)));
+        Assert.AreEqual("ra ga", Names(tree.Find(Id("A"))!.Children.Select(c => c.Id)));
+
+        Assert.IsNull(tree.Reveal(Id("admin")));
+        Assert.IsNull(tree.Reveal(Id("olga")));
+        Assert.IsEmpty(tree.Search("olga", 10));
+        Assert.AreEqual("olga", Names(tree.Search("olga", 10, all: true).Select(f => f.Id)), "as a reference may name any node");
+    }
+
+    [TestMethod]
+    public async Task What_is_under_an_account_is_shown_with_the_accounts()
+    {
+        var test = await TestServer.StartAsync();
+        await test.Do(null, s => s.Create(FavouriteList, Id("olga"), v => v.Set(Core.Name, "Mine"), Id("mine")));
+        var tree = new Followed(test, "olga").Tree;
+
+        tree.Filter = TreeFilter.Nodes;
+        Assert.IsNull(tree.Reveal(Id("mine")));
+
+        tree.Filter = TreeFilter.Accounts;
+        Assert.AreEqual(Id("mine"), tree.Reveal(Id("mine"))?.Id);
+        Assert.IsNull(tree.Reveal(Id("a1")));
+    }
+
+    [TestMethod]
+    public async Task Each_node_has_the_one_filter_besides_all_that_shows_it()
+    {
+        var test = await TestServer.StartAsync();
+        await test.Do(null, s => s.Create(FavouriteList, Id("olga"), v => v.Set(Core.Name, "Mine"), Id("mine")));
+        var copy = new Followed(test, "boss").Copy;
+
+        foreach (var id in Randomly.Nodes(copy))
+        {
+            var node = copy.Get(id);
+            TreeFilter[] showing = [.. new[] { TreeFilter.Roles, TreeFilter.Accounts, TreeFilter.Nodes }.Where(f => new NodeTree(copy) { Filter = f }.Reveal(id) is not null)];
+            if (id == Core.RootId || node.Type.Name == Core.Ambit.Name)
+                Assert.HasCount(3, showing, NameOf(id));
+            else
+                Assert.AreEqual(NodeTree.FilterOf(node), showing.Single(), NameOf(id));
+        }
+        Assert.AreEqual(TreeFilter.Accounts, NodeTree.FilterOf(copy.Get(Id("mine"))), "boss holds *, and so sees it");
     }
 
     [TestMethod]

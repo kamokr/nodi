@@ -62,8 +62,9 @@ public sealed partial class ConsoleView : UserControl
     }
 
     /// <summary>
-    /// Which nodes the tree shows: every node, or only the root, the ambits and either the roles or the accounts. The details of the selected node
-    /// stay when the filter hides it. When the user follows a link to a node that the filter hides, the view sets it to <see cref="TreeFilter.All"/>.
+    /// Which nodes the tree shows: every node, or the root and the ambits with either the roles, the accounts or the other nodes. The details of the
+    /// selected node stay when the filter hides it. When the user follows a link to a node that the filter hides, or creates one, the view sets the
+    /// filter to the one that shows the node: <see cref="TreeFilter.Roles"/>, <see cref="TreeFilter.Accounts"/> or <see cref="TreeFilter.Nodes"/>.
     /// </summary>
     public TreeFilter Filter
     {
@@ -187,13 +188,13 @@ public sealed partial class ConsoleView : UserControl
             _updating.Stop();
             ApplyPending();   // the node may be new
         }
-        if (_tree is null || _tree.Copy.Find(id) is null)
+        if (_tree?.Copy.Find(id) is not { } node)
             return;
         ShowDetails(id);
         if (_tree.Reveal(id) is { } item)
             ShowInTree(item);
         else
-            Filter = TreeFilter.All;   // the filter hides it, and then the tree shows it as the selected node
+            Filter = NodeTree.FilterOf(node);   // the filter hides it, and then the tree shows it as the selected node
     }
 
     /// <summary>Selects an item and scrolls to it, once the nodes above it are laid out expanded: the tree has the item only then.</summary>

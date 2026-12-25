@@ -99,7 +99,7 @@
                 IsBackButtonVisible="Collapsed"
                 IsSettingsVisible="False"
                 SelectionChanged="OnNavigationChanged">
-            <!-- Each item filters the console's tree. -->
+            <!-- Each item filters the console's tree. Together they show every node. -->
             <NavigationView.MenuItems>
                 <NavigationViewItem x:Name="NodesItem" Icon="AllApps" Content="{x:Bind local:Strings.Nodes}" IsSelected="True"/>
                 <NavigationViewItem x:Name="RolesItem" Content="{x:Bind local:Strings.Roles}">
@@ -115,7 +115,7 @@
             </NavigationView.MenuItems>
 
             <Grid Background="{StaticResource ContentSurfaceBrush}">
-                <console:ConsoleView x:Name="ConsolePanel"/>
+                <console:ConsoleView x:Name="ConsolePanel" Filter="Nodes"/>
             </Grid>
         </NavigationView>
     </Grid>
