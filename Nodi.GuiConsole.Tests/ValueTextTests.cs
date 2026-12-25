@@ -27,6 +27,8 @@ public sealed class ValueTextTests
     [DataRow("\"2026-12-04T14:30:00.1234567-11:30\"", "\"date_time_offset\"", "2026-12-04 14:30:00.1234567 -11:30")]
     [DataRow("\"2026-12-04T14:30:00+01:00\"", "\"date_time_offset\"", "2026-12-04 14:30:00 +01:00")]
     [DataRow("\"XRzUypPutuomZYpfqYBY6W\"", "\"uuid\"", "XRzUypPutuomZYpfqYBY6W")]
+    [DataRow("{\"id\":\"XRzUypPutuomZYpfqYBY6W\",\"name\":\"north.png\",\"media_type\":\"image/png\",\"size\":482133}", "\"file\"", "north.png (470.8 KiB)", DisplayName = "a file by its name and size")]
+    [DataRow("{\"name\":\"north.png\"}", "\"file\"", "{\"name\":\"north.png\"}", DisplayName = "what does not name a file, as it is")]
     [DataRow("true", "\"secret\"", "Set", DisplayName = "a secret, of which an account reads only that it is set")]
     public void A_single_value_is_shown_as_its_type_reads(string json, string valueType, string text) => Assert.AreEqual(text, Text(json, valueType));
 
@@ -97,6 +99,8 @@ public sealed class ValueTextTests
     {
         Assert.AreEqual("{\"x\":1}", Text("""{"x": 1}""", "\"int\""));
         Assert.AreEqual("[1,2]", Text("[1, 2]", null));
+        const string file = "{\"id\":\"XRzUypPutuomZYpfqYBY6W\",\"name\":\"north.png\",\"media_type\":\"image/png\",\"size\":5}";
+        Assert.AreEqual(file, Text(file, "\"string\""), "only a value of the type file names one");
         Assert.AreEqual("not JSON", Text("not JSON", "\"string\""));
         Assert.AreEqual("\"ż\"", Text("\"ż\"", null), "as Nodi writes JSON (W8), not escaped");
     }

@@ -62,6 +62,8 @@ internal static class ValueText
 
     private static string SingleOf(JsonNode value, string type)
     {
+        if (type == "file" && Files.Of(value) is { } file)
+            return Files.TextOf(file);
         if (value is not JsonValue scalar)
             return value.ToJsonString(Description.Json);
         switch (type)

@@ -63,16 +63,16 @@ internal static class Actions
 internal sealed class ArgumentForm : ValuesForm
 {
     /// <param name="initial">The arguments as a values object, as <c>action_form</c> answers. Null: none.</param>
-    public ArgumentForm(Reader copy, Uuid node, ActionInfo action, string? initial) : base(FieldsOf(copy, action, initial)) => (Node, Action) = (node, action);
+    public ArgumentForm(Reader copy, Uuid node, ActionInfo action, string? initial) : base(FieldsOf(copy, node, action, initial)) => (Node, Action) = (node, action);
 
     public Uuid Node { get; }
 
     public ActionInfo Action { get; }
 
-    private static List<Field> FieldsOf(Reader copy, ActionInfo action, string? initial)
+    private static List<Field> FieldsOf(Reader copy, Uuid node, ActionInfo action, string? initial)
     {
         var values = initial is null ? null : JsonNode.Parse(initial) as JsonObject;
-        return [.. action.Arguments.Select(a => Field.ForArgument(copy, a, values?[a.Name]?.ToJsonString(Description.Json)))];
+        return [.. action.Arguments.Select(a => Field.ForArgument(copy, FilePlace.Named(node, action.Name, a.Name), a, values?[a.Name]?.ToJsonString(Description.Json)))];
     }
 }
 
@@ -80,7 +80,7 @@ internal sealed class ArgumentForm : ValuesForm
 internal sealed class CreationForm : ValuesForm
 {
     /// <param name="facts">The facts of the creation, as <c>form</c> answers: the new node's initial values, and what the account may do on it.</param>
-    public CreationForm(Reader copy, Uuid parent, TypeInfo type, Uuid id, IReadOnlyList<Fact> facts) : base(FieldsOf(copy, type, id, facts)) => (Parent, Type, Id) = (parent, type, id);
+    public CreationForm(Reader copy, Uuid parent, TypeInfo type, Uuid id, IReadOnlyList<Fact> facts) : base(FieldsOf(copy, parent, type, id, facts)) => (Parent, Type, Id) = (parent, type, id);
 
     public Uuid Parent { get; }
 
@@ -93,13 +93,13 @@ internal sealed class CreationForm : ValuesForm
     public void WriteTo(Writes writes) => writes.Create(Type.Name, Parent, ToJson(), Id);
 
     /// <summary>A field for each property that the account may write on the new node: it holds the property's <c>write</c> there.</summary>
-    private static List<Field> FieldsOf(Reader copy, TypeInfo type, Uuid id, IReadOnlyList<Fact> facts)
+    private static List<Field> FieldsOf(Reader copy, Uuid parent, TypeInfo type, Uuid id, IReadOnlyList<Fact> facts)
     {
         var own = facts.Where(f => f.Node == id).ToList();
         var may = own.Where(f => f.Property == Offers.May && f.Key is not null).Select(f => f.Key!).ToHashSet();
         return [.. type.Properties
             .Where(p => p.Write is { } write && (write == Permission.Anyone.Name || may.Contains(write)))
-            .Select(p => Field.ForFacts(copy, p, [.. own.Where(f => f.Property == p.Name)]))];
+            .Select(p => Field.ForFacts(copy, FilePlace.Named(parent, type.Name, p.Name), p, [.. own.Where(f => f.Property == p.Name)]))];
     }
 
     protected override bool IsAbout(Problem problem) => problem.Node is null || problem.Node == Id;

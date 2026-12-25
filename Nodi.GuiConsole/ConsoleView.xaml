@@ -98,7 +98,11 @@
             </Grid>
 
             <!-- What became of the last action. -->
-            <InfoBar x:Name="OutcomeBar" Grid.Row="1" Margin="16,4,16,4"/>
+            <StackPanel Grid.Row="1" Margin="16,4,16,4">
+                <InfoBar x:Name="OutcomeBar"/>
+                <!-- The files that are being saved, or were. -->
+                <StackPanel x:Name="SavingBars"/>
+            </StackPanel>
 
             <SelectorBar x:Name="Tabs" Grid.Row="2" Margin="8,0" Visibility="Collapsed" SelectionChanged="OnTabChanged">
                 <SelectorBarItem x:Name="PropertiesTab" Text="{x:Bind local:Strings.Properties}" IsSelected="True"/>

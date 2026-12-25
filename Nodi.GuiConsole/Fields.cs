@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -21,6 +22,9 @@ internal abstract class Field : ObservableObject
 
     /// <summary>Whether the account reads the property (V3). If not, the user sets it without seeing it, and nothing is expected.</summary>
     public bool Readable { get; }
+
+    /// <summary>Where a file that the user chooses for it will be used (Files' B3).</summary>
+    public FilePlace Place { get; private set; } = null!;
 
     /// <summary>When the user changes anything, or the field starts again from what the node holds.</summary>
     public event EventHandler? Edited;
@@ -91,22 +95,12 @@ internal abstract class Field : ObservableObject
     /// <summary>The field for a property of a node, with what the copy holds.</summary>
     public static Field For(Reader copy, Node node, PropertyInfo property)
     {
-        var readable = Offers.Reads(node, property);
-        Field field = property.Shape switch
-        {
-            Shape.Ref => new RefField(property, readable),
-            Shape.Refs when property.ValueType is null => new RefsField(property, readable),
-            Shape.Refs => new ValuedRefsField(property, readable),
-            Shape.Map => new MapField(property, readable),
-            _ => new ValueField(property, readable),
-        };
-        field.StartFrom(copy, FactsOf(node, property.Name));
-        return field;
+        return Of(copy, FilePlace.Named(node.Id, null, property.Name), property, Offers.Reads(node, property), FactsOf(node, property.Name));
     }
 
     /// <summary>The field for an argument of an action, which starts from its value in a values object.</summary>
     /// <param name="json">The member of the values object that <c>action_form</c> answers. Null: nothing.</param>
-    public static Field ForArgument(Reader copy, PropertyInfo argument, string? json)
+    public static Field ForArgument(Reader copy, FilePlace place, PropertyInfo argument, string? json)
     {
         var value = json is null ? null : JsonNode.Parse(json);
         List<Fact> facts = (argument.Shape, value) switch
@@ -118,20 +112,23 @@ internal abstract class Field : ObservableObject
             (Shape.Property or Shape.Ref, _) => [new Fact(Uuid.Empty, argument.Name, null, value.ToJsonString(Description.Json))],
             _ => [],
         };
-        return ForFacts(copy, argument, facts);
+        return ForFacts(copy, place, argument, facts);
     }
 
     /// <summary>The field for a property that is not yet a node's, such as an argument or a property of a new node, which starts from the facts that it would hold.</summary>
-    public static Field ForFacts(Reader copy, PropertyInfo property, IReadOnlyList<Fact> facts)
+    public static Field ForFacts(Reader copy, FilePlace place, PropertyInfo property, IReadOnlyList<Fact> facts) => Of(copy, place, property, readable: true, facts);
+
+    private static Field Of(Reader copy, FilePlace place, PropertyInfo property, bool readable, IReadOnlyList<Fact> facts)
     {
         Field field = property.Shape switch
         {
-            Shape.Ref => new RefField(property, readable: true),
-            Shape.Refs when property.ValueType is null => new RefsField(property, readable: true),
-            Shape.Refs => new ValuedRefsField(property, readable: true),
-            Shape.Map => new MapField(property, readable: true),
-            _ => new ValueField(property, readable: true),
+            Shape.Ref => new RefField(property, readable),
+            Shape.Refs when property.ValueType is null => new RefsField(property, readable),
+            Shape.Refs => new ValuedRefsField(property, readable),
+            Shape.Map => new MapField(property, readable),
+            _ => new ValueField(property, readable),
         };
+        field.Place = place;
         field.StartFrom(copy, facts);
         return field;
     }
@@ -142,8 +139,15 @@ internal abstract class Field : ObservableObject
 
     protected static NodeLink LinkOf(Reader copy, Uuid id) => new(id, copy.Find(id) is { } node ? NodeTree.LabelOf(node) : id.ToString());
 
+    /// <summary>An editor for a value of the property.</summary>
+    protected Editor EditorOf(string? json, bool nullable, bool @long = false)
+        => Property.HoldsFiles ? new FileEditor(Place, Property, json, nullable) : Editor.For(Property.ValueType, json, nullable, choices: Property.Choices, @long: @long);
+
     /// <summary>An editor for one value of the property: of a map or a list with values, where an element always holds one.</summary>
-    protected Editor ElementEditor(string? json) => Editor.For(Property.ValueType, json, nullable: false, choices: Property.Choices);
+    protected Editor ElementEditor(string? json) => EditorOf(json, nullable: false);
+
+    /// <summary>The user has removed an element, so a file that is being uploaded for it is not needed.</summary>
+    protected static void Abandon(Editor removed) => (removed as FileEditor)?.Dismiss();
 }
 
 /// <summary>A property that holds one value.</summary>
@@ -175,7 +179,7 @@ internal sealed class ValueField(PropertyInfo property, bool readable) : Field(p
     {
         _seen = SeenOf(facts);
         // A required property that holds a value is not offered as empty; one that holds nothing starts so.
-        _editor = Editor.For(Property.ValueType, _seen, nullable: !Property.Required || _seen is null, choices: Property.Choices, @long: Property.MaxLength is not <= Editor.LongLength);
+        _editor = EditorOf(_seen, nullable: !Property.Required || _seen is null, @long: Property.MaxLength is not <= Editor.LongLength);
         _editor.Edited += (_, _) => OnEdited();
         OnPropertyChanged(nameof(Editor));
     }
@@ -328,7 +332,12 @@ internal sealed class ValuedRefsField : Field
 {
     private Dictionary<Uuid, string> _seen = [];
 
-    public ValuedRefsField(PropertyInfo property, bool readable) : base(property, readable) => Items.CollectionChanged += (_, _) => OnEdited();
+    public ValuedRefsField(PropertyInfo property, bool readable) : base(property, readable) => Items.CollectionChanged += (_, e) =>
+    {
+        if (e.Action == NotifyCollectionChangedAction.Remove)
+            Abandon(((ValuedLink)e.OldItems![0]!).Value);
+        OnEdited();
+    };
 
     public ObservableCollection<ValuedLink> Items { get; } = [];
 
@@ -417,7 +426,12 @@ internal sealed class MapField : Field
 {
     private Dictionary<string, string> _seen = [];
 
-    public MapField(PropertyInfo property, bool readable) : base(property, readable) => Items.CollectionChanged += (_, _) => OnEdited();
+    public MapField(PropertyInfo property, bool readable) : base(property, readable) => Items.CollectionChanged += (_, e) =>
+    {
+        if (e.Action == NotifyCollectionChangedAction.Remove)
+            Abandon(((MapEntry)e.OldItems![0]!).Value);
+        OnEdited();
+    };
 
     public ObservableCollection<MapEntry> Items { get; } = [];
 

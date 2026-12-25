@@ -7,7 +7,8 @@ namespace Nodi.GuiConsole;
 /// <summary>What the controls of a field need from the console.</summary>
 /// <param name="Targets">The nodes that a reference can refer to whose labels contain a text, at most twenty.</param>
 /// <param name="Permissions">The names of the permissions that the modules declare, for the keys of <c>Nodi.Permissions</c> (Type descriptions, "What follows").</param>
-internal sealed record EditorContext(Func<PropertyInfo, string, IReadOnlyList<Found>> Targets, IReadOnlyList<string> Permissions);
+/// <param name="ChooseFile">Lets the user choose a file for an editor, and uploads it.</param>
+internal sealed record EditorContext(Func<PropertyInfo, string, IReadOnlyList<Found>> Targets, IReadOnlyList<string> Permissions, Action<FileEditor> ChooseFile);
 
 /// <summary>The controls with which the user edits a field, and the values inside it. Each control changes its editor as the user types.</summary>
 internal static class EditorViews
@@ -30,7 +31,7 @@ internal static class EditorViews
         var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
         void Make() => host.Content = field switch
         {
-            ValueField value => Of(value.Editor),
+            ValueField value => Of(value.Editor, context, inElement: false),
             RefField reference => OfRef(reference, context),
             RefsField list => OfRefs(list, context),
             ValuedRefsField list => OfValuedRefs(list, context),
@@ -108,7 +109,7 @@ internal static class EditorViews
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 grid.Children.Add(new TextBlock { Text = item.Link.Label, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-                var value = Of(item.Value);
+                var value = Of(item.Value, context, inElement: true);
                 Grid.SetColumn(value, 1);
                 grid.Children.Add(value);
                 items.Children.Add(ElementRow(grid, null, null, () => field.Items.Remove(item)));
@@ -139,7 +140,7 @@ internal static class EditorViews
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 grid.Children.Add(KeyOf(field, entry, context));
-                var value = Of(entry.Value);
+                var value = Of(entry.Value, context, inElement: true);
                 Grid.SetColumn(value, 1);
                 grid.Children.Add(value);
                 items.Children.Add(ElementRow(grid, null, null, () => field.Items.Remove(entry)));
@@ -218,6 +219,10 @@ internal static class EditorViews
 
     // ---- values ----
 
+    /// <summary>The controls of a value of a property, which can be a file. A value inside another one cannot (Files' B2).</summary>
+    /// <param name="inElement">Whether it is the value of an element, next to its key or its node, so that there is less room for it.</param>
+    private static FrameworkElement Of(Editor editor, EditorContext context, bool inElement) => editor is FileEditor file ? OfFile(file, context, inElement) : Of(editor);
+
     /// <summary>The controls of one value.</summary>
     public static FrameworkElement Of(Editor editor) => editor switch
     {
@@ -294,6 +299,51 @@ internal static class EditorViews
             box.IsEnabled = true;
         };
         return new StackPanel { Spacing = 2, Children = { box, clear } };
+    }
+
+    /// <summary>The file, a button to choose another one, and a button that cancels its upload, dismisses its failure, or clears it.</summary>
+    private static FrameworkElement OfFile(FileEditor editor, EditorContext context, bool inElement)
+    {
+        var limits = Files.LimitsOf(editor.Property) ?? "";
+        var name = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        void Choose() => context.ChooseFile(editor);
+        var choose = inElement ? IconButton("\uE8E5", Strings.ChooseFile, Choose) : new Button { Content = Strings.ChooseFile, Margin = new Thickness(4, 0, 0, 0) }.Clicked(Choose);
+        ToolTipService.SetToolTip(choose, inElement ? $"{Strings.ChooseFile}: {limits}" : limits);
+        var clear = IconButton("\uE711", Strings.Clear, () =>
+        {
+            if (editor.Uploading is not null || editor.Failure is not null)
+                editor.Dismiss();
+            else
+                editor.Clear();
+        });
+        var row = new Grid { MinHeight = 32 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(choose, 1);
+        Grid.SetColumn(clear, 2);
+        row.Children.Add(name);
+        row.Children.Add(choose);
+        row.Children.Add(clear);
+        var progress = new ProgressBar { Maximum = 1 };
+        var failure = new TextBlock { Foreground = Critical, TextWrapping = TextWrapping.Wrap };
+        void Show()
+        {
+            var (uploading, file) = (editor.Uploading, editor.File);
+            name.Text = uploading is not null ? string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.UploadingFile, uploading) : file is not null ? Files.TextOf(file) : limits;
+            name.Foreground = uploading is null && file is null ? Secondary : (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"];
+            progress.Value = editor.Progress;
+            progress.Visibility = uploading is null ? Visibility.Collapsed : Visibility.Visible;
+            failure.Text = editor.Failure ?? "";
+            failure.Visibility = editor.Failure is null ? Visibility.Collapsed : Visibility.Visible;
+            var tip = uploading is not null ? Strings.Cancel : editor.Failure is not null ? Strings.Dismiss : Strings.Clear;
+            ToolTipService.SetToolTip(clear, tip);
+            AutomationName(clear, tip);
+            clear.Visibility = uploading is not null || editor.Failure is not null || (editor.Nullable && file is not null) ? Visibility.Visible : Visibility.Collapsed;
+        }
+        Show();
+        editor.PropertyChanged += (_, _) => Show();
+        return new StackPanel { Spacing = 2, Children = { row, progress, failure } };
     }
 
     private static FrameworkElement OfRecord(RecordEditor editor)

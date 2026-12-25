@@ -34,6 +34,7 @@ public sealed partial class ConsoleView : UserControl
     private NodeTree? _tree;
     private Uuid? _selected;
     private EditSession? _editing;
+    private CancellationTokenSource _editingLeft = new();   // cancelled when the user leaves the edit, with the uploads for it
     private long _formRequest;
     private (InfoBarSeverity Severity, string Text)? _editMessage;
 
@@ -108,6 +109,7 @@ public sealed partial class ConsoleView : UserControl
         _pending.Clear();
         _pendingNewCopy = false;
         StopEditing();
+        StopSaving();
         ShowDetails(null);
         SearchBox.Text = "";
         if (Session?.Connection is not { } connection)
@@ -245,7 +247,10 @@ public sealed partial class ConsoleView : UserControl
         if (_editing is not null && _editing.Id != id)
             StopEditing();
         if (id != _selected)
+        {
             OutcomeBar.IsOpen = false;   // it was about another node
+            ForgetSaved();
+        }
         _selected = id;
         var details = id is { } node && Copy is { } copy ? NodeDetails.Of(copy, node) : null;
         var shown = details is not null;
@@ -278,7 +283,8 @@ public sealed partial class ConsoleView : UserControl
         PropertyGrid.ColumnDefinitions.Clear();
         PropertyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MaxWidth = 260 });
         PropertyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var (context, texts) = _editing is { } editing && Copy is { } copy ? (ContextOf(copy), editing.TextsIn(copy)) : default;
+        var texts = _editing is { } editing && Copy is { } copy ? editing.TextsIn(copy) : null;
+        var context = texts is null ? null : ContextOf(Copy!, texts, _editingLeft.Token);
         foreach (var row in details.Properties)
         {
             var field = _editing?.FieldOf(row.Property.Name);
@@ -290,15 +296,17 @@ public sealed partial class ConsoleView : UserControl
             if (field is not null && context is not null && texts is not null)
                 Add(PropertyGrid, FieldView(field, context, texts), 1);
             else
-                Add(PropertyGrid, _shownValues[row.Property.Name] = new Border { Child = ValueOf(row) }, 1);
+                Add(PropertyGrid, _shownValues[row.Property.Name] = new Border { Child = ValueOf(row, details.Id) }, 1);
             PropertyGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         }
     }
 
-    private FrameworkElement ValueOf(PropertyRow row)
+    private FrameworkElement ValueOf(PropertyRow row, Uuid node)
     {
         if (!row.Readable)
             return new TextBlock { Text = Strings.NotReadable, Foreground = Tertiary, FontStyle = Windows.UI.Text.FontStyle.Italic };
+        if (row.Files.Count > 0)
+            return FilesOf(row, node);
         if (row.Links.Count > 0)
         {
             var links = new StackPanel { Spacing = 0 };
@@ -386,9 +394,11 @@ public sealed partial class ConsoleView : UserControl
             (EditBar.Severity, EditBar.Message) = shown;
     }
 
-    private EditorContext ContextOf(Reader copy) => new(
+    /// <param name="left">When the user leaves the form.</param>
+    private EditorContext ContextOf(Reader copy, ProblemTexts texts, CancellationToken left) => new(
         (property, text) => _tree?.Search(text, 20, n => Offers.MayReferTo(n, property), all: true) ?? [],
-        [.. Description.Of(copy.Schema).Permissions.Select(p => p.Name)]);
+        [.. Description.Of(copy.Schema).Permissions.Select(p => p.Name)],
+        editor => _ = ChooseFileAsync(editor, texts, left));
 
     /// <summary>The controls of a field, and below them what the server found about it, and what someone else has changed meanwhile.</summary>
     private static FrameworkElement FieldView(Field field, EditorContext context, ProblemTexts texts)
@@ -453,6 +463,8 @@ public sealed partial class ConsoleView : UserControl
         _editing.PropertyChanged -= OnEditingChanged;
         _editing = null;
         _editMessage = null;
+        _editingLeft.Cancel();
+        _editingLeft = new CancellationTokenSource();
         _forming.Stop();
         _formRequest++;
     }
@@ -468,7 +480,7 @@ public sealed partial class ConsoleView : UserControl
         ShowHeader(details);
         foreach (var row in details.Properties)
             if (_shownValues.TryGetValue(row.Property.Name, out var shown))
-                shown.Child = ValueOf(row);
+                shown.Child = ValueOf(row, details.Id);
         ShowFacts(details);
         ShowActions();
         _forming.Stop();

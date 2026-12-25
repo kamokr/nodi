@@ -43,6 +43,9 @@ internal sealed class ProblemTexts(Reader copy)
             "Nodi.Choices" when property.Choices is { } choices
                 => string.Format(culture, Strings.ProblemChoices, shown, string.Join(", ", choices.Select(c => ValueText.Of(c, property.ValueType)))),
             "Nodi.MaxCount" when property.MaxCount is { } count => string.Format(culture, Strings.ProblemMaxElements, shown, count),
+            "Nodi.MaxSize" when property.MaxSize is { } size => string.Format(culture, Strings.ProblemMaxSize, shown, Files.SizeOf(size)),
+            "Nodi.Accept" when property.Accept is { } accept => string.Format(culture, Strings.ProblemAccept, shown, string.Join(Strings.Or, accept)),
+            "Nodi.NoFile" => string.Format(culture, Strings.ProblemNoFile, shown),
             "Nodi.NoValue" => string.Format(culture, Strings.ProblemNoValue, shown),
             "Nodi.TooLong" => string.Format(culture, Strings.ProblemTooLong, shown),
             "Nodi.NoKey" => string.Format(culture, Strings.ProblemNoKey, shown),

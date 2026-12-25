@@ -79,6 +79,8 @@ internal sealed class Description
         Pattern = (string?)p["pattern"],
         Choices = p["choices"]?.AsArray().Select(c => c?.ToJsonString(Json) ?? "null").ToList(),
         MaxCount = (int?)p["max_count"],
+        MaxSize = (long?)p["max_size"],
+        Accept = p["accept"] is { } accept ? Names(accept) : null,
     };
 
     private static IReadOnlyList<string> Names(JsonNode? names) => names is null ? [] : [.. names.AsArray().Select(n => (string)n!)];
@@ -127,6 +129,15 @@ internal sealed record PropertyInfo(string Name, string DisplayName, Shape Shape
     public IReadOnlyList<string>? Choices { get; init; }
 
     public int? MaxCount { get; init; }
+
+    /// <summary>For a property that holds files: the largest size of one, in bytes.</summary>
+    public long? MaxSize { get; init; }
+
+    /// <summary>For a property that holds files: the media types that one can have, such as <c>image/png</c> or <c>image/*</c>. Null: any.</summary>
+    public IReadOnlyList<string>? Accept { get; init; }
+
+    /// <summary>Whether its values name files (Files' B2).</summary>
+    public bool HoldsFiles => ValueType is JsonValue single && single.TryGetValue(out string? name) && name == "file";
 
     /// <summary>A map, or a list of nodes: it holds elements.</summary>
     public bool HasElements => Shape is Shape.Map or Shape.Refs;

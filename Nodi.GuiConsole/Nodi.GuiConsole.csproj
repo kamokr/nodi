@@ -13,7 +13,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- The compiled XAML and the resources go into the package, so that an application that references it can show the views. -->
     <GenerateLibraryLayout>true</GenerateLibraryLayout>
-    <Description>A generic console for any Nodi server, as WinUI 3 views that an application embeds: signing in, the tree of nodes that the account sees, editing their properties, and invoking their actions.</Description>
+    <Description>A generic console for any Nodi server, as WinUI 3 views that an application embeds: signing in, the tree of nodes that the account sees, editing their properties, uploading and saving their files, and invoking their actions.</Description>
     <PackageTags>nodi;winui;console;tree;nodes</PackageTags>
     <!-- CsWinRT1032: the model's collection expressions make lists that are never given to WinRT, which needs concrete types only where they are. -->
     <NoWarn>$(NoWarn);CsWinRT1032</NoWarn>

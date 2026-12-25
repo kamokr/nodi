@@ -158,7 +158,8 @@ public sealed partial class ConsoleView
         var grid = new Grid { ColumnSpacing = 16, RowSpacing = 10 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MaxWidth = 200 });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var context = ContextOf(copy);
+        using var left = new CancellationTokenSource();
+        var context = ContextOf(copy, texts, left.Token);
         foreach (var field in form.Fields)
         {
             var name = new TextBlock { Text = field.Property.DisplayName, Foreground = Secondary, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
@@ -263,6 +264,7 @@ public sealed partial class ConsoleView
         {
             checking.Stop();
             request++;
+            left.Cancel();   // the uploads for the form
         }
         return sent;
     }

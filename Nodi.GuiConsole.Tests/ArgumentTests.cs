@@ -194,7 +194,7 @@ public sealed class ArgumentTests
                     _ => RandomValues.AnyOf(argument.ValueType!, ImmutableStack<JsonArray>.Empty, random),
                 };
                 var json = value.ToJsonString(GuiConsole.Description.Json);
-                var field = Field.ForArgument(c.Copy, argument, json);
+                var field = Field.ForArgument(c.Copy, FilePlace.Named(Id("A"), null, argument.Name), argument, json);
 
                 Assert.IsFalse(field.IsDirty, argument.Name);
                 Assert.AreEqual(InOrder(argument, value), InOrder(argument, field.ValueJson()), argument.Name);
