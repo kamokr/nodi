@@ -7,8 +7,8 @@ using Microsoft.Data.Sqlite;
 
 namespace Nodi;
 
-/// <summary>Stores a server's facts, and the audit log, in one SQLite file that only this store uses (Persistence).</summary>
-public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
+/// <summary>Stores a server's facts, and the audit log, in one SQLite file that only this store uses, and the bytes of files in a folder next to it (Persistence).</summary>
+public sealed partial class SqliteStore : IStore, IAuditLog, IFileStore, IAsyncDisposable
 {
     /// <summary>P2: each step upgrades a file by one layout, in one transaction. A file's layout is the number of steps it has had.</summary>
     private static readonly string[] Steps =
@@ -38,7 +38,14 @@ public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
         CREATE TABLE RecordNodes (Node BLOB NOT NULL, Record INTEGER NOT NULL, PRIMARY KEY (Node, Record)) WITHOUT ROWID;
         CREATE INDEX NodesOfRecords ON RecordNodes (Record);
         """,
+        """
+        ALTER TABLE Facts ADD COLUMN File BLOB;
+        CREATE INDEX FactsOfFiles ON Facts (File) WHERE File IS NOT NULL;
+        """,
     ];
+
+    /// <summary>The first layout in which facts name files.</summary>
+    private const int LayoutWithFiles = 3;
 
     private const string TokensName = "Tokens";
 
@@ -50,7 +57,7 @@ public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
     private readonly SqliteConnection _db;
     private readonly Sealing _sealing;
     private readonly List<Fact> _lost = [];
-    private readonly SqliteCommand _last, _find, _put, _remove, _commit, _change, _check;
+    private readonly SqliteCommand _last, _find, _put, _remove, _commit, _change, _check, _named;
     private readonly SqliteCommand _record, _recordNode, _oldestCommit, _deleteChanges, _deleteCommit, _oldestRecord, _deleteNodes, _deleteRecord;
 
     /// <summary>For the connection: a commit is finished before the store is closed (P3).</summary>
@@ -65,14 +72,15 @@ public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
 
     private SqliteStore(string path, FileStream taken, SqliteConnection db, Sealing sealing)
     {
-        (_path, _taken, _db, _sealing) = (path, taken, db, sealing);
+        (_path, _taken, _db, _sealing, _files) = (path, taken, db, sealing, new FileFolder(path + "-files"));
         _last = Command(db, null, "UPDATE Store SET Value = $number WHERE Name = 'Last' AND Value = $confirmed");
-        _find = Command(db, null, "SELECT Sealed IS NOT NULL, Json IS NOT NULL FROM Facts WHERE Node = $node AND Property = $property AND Key = $key");
-        _put = Command(db, null, "INSERT INTO Facts VALUES ($node, $property, $key, $json, $sealed) ON CONFLICT DO UPDATE SET Json = excluded.Json, Sealed = excluded.Sealed");
+        _find = Command(db, null, "SELECT Sealed IS NOT NULL, Json IS NOT NULL, File FROM Facts WHERE Node = $node AND Property = $property AND Key = $key");
+        _put = Command(db, null, "INSERT INTO Facts VALUES ($node, $property, $key, $json, $sealed, $file) ON CONFLICT DO UPDATE SET Json = excluded.Json, Sealed = excluded.Sealed, File = excluded.File");
         _remove = Command(db, null, "DELETE FROM Facts WHERE Node = $node AND Property = $property AND Key = $key");
         _commit = Command(db, null, "INSERT INTO Commits VALUES ($number, $time, $account, $asServer, $action, $actionNode, $request)");
         _change = Command(db, null, "INSERT INTO Changes VALUES ($number, $node, $property, $key, $before, $after)");
         _check = Command(db, null, "INSERT INTO Store VALUES ($name, $value)");
+        _named = Command(db, null, "SELECT 1 FROM Facts WHERE File = $file LIMIT 1");
 
         // a record that the disk stored, although it reported a failure, is there already when it is written again (Audit's E4)
         _record = Command(db, null, "INSERT OR IGNORE INTO Records VALUES ($id, $kind, $time, $last, $refused, $account, $address, $arrived, $request, $size, $why, $name, $login, $outcome, $count, $until, $lost, (SELECT Number FROM Commits WHERE Request = $commitOf))");
@@ -95,7 +103,7 @@ public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
     /// <summary>For tests: a disk that may fail before each step of a transaction, including the end, and once after the end. It is told which step comes.</summary>
     internal Action<bool>? Disk { get; set; }
 
-    /// <summary>Takes exclusive use of the file, for which it waits up to 10 seconds (P1), creates it or upgrades its layout (P2), checks the keys (P6), and generates a token key if one does not already exist (Sign-in's L4).</summary>
+    /// <summary>Takes exclusive use of the file, for which it waits up to 10 seconds (P1), creates it or upgrades its layout (P2), checks the keys (P6), generates a token key if one does not already exist (Sign-in's L4), and deletes the files that no fact names (P9).</summary>
     /// <param name="keys">The server's 256-bit keys, newest first.</param>
     /// <param name="forgetLost">Replace with nothing what a key that is not among <paramref name="keys"/> sealed, rather than fail to start.</param>
     /// <param name="endSessions">Generate a new token key, so that no token issued before is valid.</param>
@@ -135,7 +143,9 @@ public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
             Run(db, null, "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;");
             var store = new SqliteStore(path, taken, db, sealing);
             await store.BringUpAsync(beforeUpgrade).ConfigureAwait(false);
+            store.RequireFolder();
             store.CheckKeys(forgetLost, endSessions);
+            store.TidyFolder();
             store._confirmed = (long)Scalar(db, "SELECT Value FROM Store WHERE Name = 'Last'")!;
             store._lastRecord = (long)Scalar(db, "SELECT coalesce(max(Id), 0) FROM Records")!;
             return store;
@@ -186,15 +196,31 @@ public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
     {
         if (commit.Number <= _confirmed)
             throw new InvalidOperationException($"Commit {commit.Number} does not come after commit {_confirmed}, the last one stored.");
+        List<Uuid> replaced = [];
+        try
+        {
+            Save(commit, replaced);
+        }
+        catch
+        {
+            Stored(hasFailed: true, []);
+            throw;
+        }
+        Stored(hasFailed: false, replaced);
+    }
+
+    /// <param name="replaced">Receives the files that the commit's cells named before it.</param>
+    private void Save(StoredCommit commit, List<Uuid> replaced)
+    {
         using var transaction = _db.BeginTransaction();
         if (Execute(_last, transaction, commit.Number, _confirmed) == 0)
             throw new RestartNeededException();
         var told = commit.Before.ToDictionary(f => (f.Node, f.Property, f.Key ?? ""), f => f.Json);
         var sealedSome = false;
         foreach (var fact in commit.Written)
-            sealedSome |= Keep(transaction, commit, told, fact, written: true);
+            sealedSome |= Keep(transaction, commit, told, replaced, fact, written: true);
         foreach (var fact in commit.TakenOut)
-            Keep(transaction, commit, told, fact, written: false);
+            Keep(transaction, commit, told, replaced, fact, written: false);
         Execute(_commit, transaction, commit.Number, Time(commit.Time), commit.Account?.ToByteArray(), commit.AsServer, commit.Action?.Name, commit.Action?.Node.ToByteArray(), commit.Request?.ToByteArray());
         if (sealedSome && !_checked)
             Execute(_check, transaction, _sealing.Newest, _sealing.Check());
@@ -205,15 +231,36 @@ public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
         _confirmed = commit.Number;
     }
 
-    /// <summary>P8: a copy of the file as it was after one commit, made while commits continue, without free pages, and without the token key. It returns when the copy is on disk.</summary>
-    public Task BackupAsync(string path)
+    /// <summary>
+    /// P8: a copy of the file as it was after one commit, made while commits continue, without free pages, and without the token key.
+    /// The files that its facts name are copied into the folder <c>files</c> next to it, which the backups there share. It returns when all of it is on disk.
+    /// </summary>
+    public async Task BackupAsync(string path)
     {
         lock (_lock)
+            ObjectDisposedException.ThrowIf(_closed, this);
+        await BackUpAsync(path).ConfigureAwait(false);
+    }
+
+    private async Task BackUpAsync(string path)
+    {
+        lock (_filesLock)
+            _backingUp++;   // from now on, no file is deleted that the copy may name
+        try
         {
-            if (_closed)
-                return Task.FromException(new ObjectDisposedException(nameof(SqliteStore)));
+            Backup(path);   // on a connection of its own, so that commits continue
+            await CopyFilesAsync(path).ConfigureAwait(false);
         }
-        return Try(() => Backup(path));   // on a connection of its own, so that commits continue
+        catch (OperationCanceledException)
+        {
+            throw new ObjectDisposedException(nameof(SqliteStore));
+        }
+        finally
+        {
+            lock (_filesLock)
+                _backingUp--;
+            DeleteSoon([]);
+        }
     }
 
     private void Backup(string path)
@@ -226,8 +273,8 @@ public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
         copy.Flush(flushToDisk: true);   // SQLite does not sync what VACUUM INTO writes
     }
 
-    /// <summary>Finishes the commit that is being stored, writes the records that are waiting, and releases the file. Every later commit is refused, and later records are dropped (P3).</summary>
-    public ValueTask DisposeAsync()
+    /// <summary>Finishes the commit that is being stored, writes the records that are waiting, gives up the files that are being created, and releases the database. Every later commit is refused, and later records are dropped (P3).</summary>
+    public async ValueTask DisposeAsync()
     {
         lock (_lock)
         {
@@ -237,10 +284,10 @@ public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
                 WriteLastRecords();
                 _db.Dispose();
                 _sealing.Dispose();
-                _taken.Dispose();
             }
         }
-        return ValueTask.CompletedTask;
+        await CloseFilesAsync().ConfigureAwait(false);
+        _taken.Dispose();   // last, because the next server deletes what it finds in the folder
     }
 
     // ---- opening ----
@@ -250,11 +297,13 @@ public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
         var layout = (long)Scalar(_db, "PRAGMA user_version")!;
         if (layout > Steps.Length)
             throw new NotSupportedException($"{_path} has layout {layout}, newer than this store's layout {Steps.Length}.");
-        if (layout > 0 && layout < Steps.Length)
+        if (layout == 0)
+            RefuseFilesOfAnother();
+        else if (layout < Steps.Length)
         {
             try
             {
-                await beforeUpgrade(path => Try(() => Backup(path))).ConfigureAwait(false);
+                await beforeUpgrade(BackUpAsync).ConfigureAwait(false);
             }
             catch (Exception e)
             {
@@ -347,16 +396,19 @@ public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
     // ---- storing ----
 
     /// <summary>One cell of a commit, and its change in the record.</summary>
+    /// <param name="replaced">Receives the file that the cell named before.</param>
     /// <returns>Whether a secret was sealed.</returns>
-    private bool Keep(SqliteTransaction transaction, StoredCommit commit, Dictionary<(Uuid, string, string), string?> told, Fact fact, bool written)
+    private bool Keep(SqliteTransaction transaction, StoredCommit commit, Dictionary<(Uuid, string, string), string?> told, List<Uuid> replaced, Fact fact, bool written)
     {
         var (node, key, secret) = (fact.Node.ToByteArray(), fact.Key ?? "", commit.Secrets.Contains(fact.Property));
         var was = Find(transaction, node, fact.Property, key);
         var sealedValue = written && secret && fact.Json is not null ? _sealing.Seal(fact.Json, Sealing.Cell(fact.Node, fact.Property, key)) : null;
         if (written)
-            Execute(_put, transaction, node, fact.Property, key, sealedValue is null ? fact.Json : null, sealedValue);
+            Execute(_put, transaction, node, fact.Property, key, sealedValue is null ? fact.Json : null, sealedValue, FileOf(commit, fact));
         else
             Execute(_remove, transaction, node, fact.Property, key);
+        if (was?.File is { } file)
+            replaced.Add(file);
 
         // P4: where a secret was set, before or after, the record holds true and never the secret, which the store is not told
         var before = was is { Sealed: true } || (secret && was is { Held: true }) ? "true" : told.GetValueOrDefault((fact.Node, fact.Property, key));
@@ -366,12 +418,12 @@ public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
     }
 
     /// <returns>Null: the cell has no row.</returns>
-    private (bool Sealed, bool Held)? Find(SqliteTransaction transaction, byte[] node, string property, string key)
+    private (bool Sealed, bool Held, Uuid? File)? Find(SqliteTransaction transaction, byte[] node, string property, string key)
     {
         Disk?.Invoke(false);
         Bind(_find, transaction, [node, property, key]);
         using var row = _find.ExecuteReader();
-        return row.Read() ? (row.GetBoolean(0), row.GetBoolean(1)) : null;
+        return row.Read() ? (row.GetBoolean(0), row.GetBoolean(1), row.IsDBNull(2) ? null : new Uuid(row.GetFieldValue<byte[]>(2))) : null;
     }
 
     /// <summary>As W7 serializes a <see cref="DateTimeOffset"/>, in UTC, so that times sort as text.</summary>
@@ -457,10 +509,4 @@ public sealed partial class SqliteStore : IStore, IAuditLog, IAsyncDisposable
             return Task.FromException<T>(e);
         }
     }
-
-    private static Task Try(Action work) => Try(() =>
-    {
-        work();
-        return true;
-    });
 }

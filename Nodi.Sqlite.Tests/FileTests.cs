@@ -76,10 +76,10 @@ public sealed class FileTests
         }
         using (var db = Open(path))
         {
-            Assert.AreEqual(2L, Scalar(db, "PRAGMA user_version"));
+            Assert.AreEqual(3L, Scalar(db, "PRAGMA user_version"));
             Assert.Contains("USING INDEX CommitsInTime", Plan(db, "SELECT * FROM Commits WHERE Time >= '2026-12-07'"), "the log is searched by time");
             Assert.Contains("USING INDEX ChangesOfNodes", Plan(db, "SELECT * FROM Changes WHERE Node = x'00'"), "and by node");
-            Scalar(db, "PRAGMA user_version = 3");
+            Scalar(db, "PRAGMA user_version = 4");
         }
         await Assert.ThrowsExactlyAsync<NotSupportedException>(() => SqliteStore.OpenAsync(path, keys));
         foreach (var file in new[] { path, path + ".lock" })   // the refused store has released both at once
@@ -88,7 +88,7 @@ public sealed class FileTests
             }
 
         using (var db = Open(path))
-            Scalar(db, "PRAGMA user_version = 2");
+            Scalar(db, "PRAGMA user_version = 3");
         await using (var server = await StartAsync(path, keys))   // and changed nothing
             Assert.AreEqual("Site A", server.Engine.Read().Get(Id("A")).Get(Core.Name));
 
@@ -97,9 +97,9 @@ public sealed class FileTests
         Assert.IsNotNull(empty.Engine.Read().Find(Core.RootId));
     }
 
-    /// <summary>A file with layout 1, which holds what the sample server stored.</summary>
+    /// <summary>A file with an older layout, which holds what the sample server stored.</summary>
     /// <returns>Its facts, and its commits with their changes.</returns>
-    private static async Task<(string Facts, string Log)> CreateOldAsync(Folder folder, string path, IReadOnlyList<byte[]> keys)
+    private static async Task<(string Facts, string Log)> CreateOldAsync(Folder folder, string path, IReadOnlyList<byte[]> keys, int layout = 1)
     {
         var current = folder.File("current.db");
         await using (var server = await StartAsync(current, keys, fill: true))
@@ -107,7 +107,7 @@ public sealed class FileTests
             await server.Engine.DoAsync(s => s.Set(Id("rb"), Cctv.Port, 8001), Id("tom"));
             await server.Engine.InvokeAsync(Id("ada"), Id("ra"), Cctv.Identify);
         }
-        OldFile.Create(path, current);
+        OldFile.Create(path, current, layout);
         using var db = Open(path);
         return Held(db);
     }
@@ -118,18 +118,20 @@ public sealed class FileTests
         + (string)Scalar(db, "SELECT group_concat(Number || hex(Node) || Property || Key || ifnull(Before, '-') || ifnull(After, '-'), ';' ORDER BY Number, Node, Property, Key) FROM Changes")!);
 
     [TestMethod]
-    [DataRow(false, DisplayName = "without a backup")]
-    [DataRow(true, DisplayName = "with a backup before it")]
-    public async Task A_file_of_an_older_layout_is_upgraded_with_its_facts_and_its_log(bool backUp)
+    [DataRow(1, false, DisplayName = "layout 1, without a backup")]
+    [DataRow(1, true, DisplayName = "layout 1, with a backup before it")]
+    [DataRow(2, false, DisplayName = "layout 2, without a backup")]
+    [DataRow(2, true, DisplayName = "layout 2, with a backup before it")]
+    public async Task A_file_of_an_older_layout_is_upgraded_with_its_facts_and_its_log(int layout, bool backUp)
     {
         using var folder = new Folder();
         var (path, backup, keys, backups) = (folder.File("nodi.db"), folder.File("backup.db"), new[] { NewKey() }, 0);
-        var held = await CreateOldAsync(folder, path, keys);
+        var held = await CreateOldAsync(folder, path, keys, layout);
         Func<Func<string, Task>, Task>? before = !backUp ? null : async make =>
         {
             backups++;
             using (var db = Open(path))
-                Assert.AreEqual(1L, Scalar(db, "PRAGMA user_version"), "before anything is upgraded");
+                Assert.AreEqual((long)layout, Scalar(db, "PRAGMA user_version"), "before anything is upgraded");
             await make(backup);
         };
         await using (await SqliteStore.OpenAsync(path, keys, beforeUpgrade: before))
@@ -138,7 +140,7 @@ public sealed class FileTests
         foreach (var file in backUp ? new[] { path, backup } : [path])
         {
             using var db = Open(file);
-            Assert.AreEqual(file == path ? 2L : 1L, Scalar(db, "PRAGMA user_version"));
+            Assert.AreEqual(file == path ? 3L : layout, Scalar(db, "PRAGMA user_version"));
             Assert.AreEqual(held, Held(db));
             Assert.AreEqual(file == path ? 1L : 0L, Scalar(db, "SELECT count(*) FROM Store WHERE Name = 'Tokens'"), "a backup never holds the token key (P8)");
         }
@@ -181,7 +183,7 @@ public sealed class FileTests
     }
 
     [TestMethod]
-    public async Task The_log_is_searched_through_indexes()
+    public async Task The_log_and_the_facts_that_name_files_are_searched_through_indexes()
     {
         using var folder = new Folder();
         await using (await StartAsync(folder.File("nodi.db"), [NewKey()], fill: true))
@@ -201,6 +203,8 @@ public sealed class FileTests
             ("SELECT Number, Before, After FROM Changes WHERE Node = x'00' AND Property = 'Nodi.Parent' ORDER BY Number", "LivesOfNodes"),
             ("SELECT Node FROM Changes WHERE Property = 'Nodi.Parent' AND Before = 'x'", "DeletedUnder"),
             ("DELETE FROM RecordNodes WHERE Record = 5", "NodesOfRecords"),
+            ("SELECT 1 FROM Facts WHERE File = x'00' LIMIT 1", "FactsOfFiles"),
+            ("SELECT File FROM Facts WHERE File IS NOT NULL", "FactsOfFiles"),
         })
         {
             var plan = Plan(db, sql);

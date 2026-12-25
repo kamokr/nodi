@@ -6,7 +6,7 @@ Systems built on Nodi also hold pictures, documents and other files, such as the
 
 It builds on the [core](nodi_core_reference.md), and uses the [Gateway](nodi_gateway.md) for the endpoints and [Persistence](nodi_persistence.md) for the folder. It is written for those who build the kernel, the store, the Gateway, `Nodi.Client` and `Nodi.Hosting`; for authors of modules and clients; and for those who operate servers.
 
-Its decisions are confirmed (2026-12-24, [Decisions](#decisions)). The kernel's part is built. The parts of the store, the Gateway, `Nodi.Client` and `Nodi.Hosting` are not. The changes that this document needs in others are written there, and those that are not built are marked *(not built yet)*:
+Its decisions are confirmed (2026-12-24, [Decisions](#decisions)). The parts of the kernel and the store are built. Those of the Gateway, `Nodi.Client` and `Nodi.Hosting` are not. The changes that this document needs in others are written there, and those that are not built are marked *(not built yet)*:
 
 | Document | Changes |
 |---|---|
@@ -288,7 +288,7 @@ server.Handle(Cctv.TakeSnapshot, async c =>
 
 ## Testing the laws
 
-The tests of the kernel's part are written. The others are to be written with the code:
+The tests of the kernel and the store are written. The others are to be written with the code:
 
 | Test | Checks |
 |---|---|

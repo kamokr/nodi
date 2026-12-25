@@ -696,7 +696,7 @@ All of these decisions were confirmed before the kernel was built on them.
 | [Persistence](nodi_persistence.md) (written) | Facts and commits in SQLite, with each commit's audit record in the same transaction; backups; secrets on disk |
 | [Audit](nodi_audit.md) (written) | The log of commits, and of the calls that the Gateway and sign-in receive, including refused ones, never with the value of a secret; where the records of calls are stored, who may read the log, through an operation of its own, because the log is not in the world, and how long records are retained |
 | [Type descriptions](nodi_type_descriptions.md) (written) | How declarations are sent to clients, and what a generic client does with them |
-| [Files](nodi_files.md) (written, only the kernel's part is built) | How a property names a file, who uploads and downloads its bytes, and when the server deletes it |
+| [Files](nodi_files.md) (written, built in the kernel and the store) | How a property names a file, who uploads and downloads its bytes, and when the server deletes it |
 
 **Not in Nodi at all:** rules that deny access, moving a node to another parent, undoing a delete, a history of nodes other than the audit log, translations, and bulk or binary data such as video. *(not built yet)* Pictures, documents and similar files are the exception: Nodi stores and serves them, outside the world ([Files](nodi_files.md)).
 

@@ -295,7 +295,7 @@ public sealed class AuditTests
         Assert.AreEqual($"nodi-{time.Now:yyyyMMdd'T'HHmmss'Z'}.db", Path.GetFileName(backup));
         using (var db = Folder.Open(backup))
             Assert.AreEqual(1L, Folder.Scalar(db, "PRAGMA user_version"), "it still has the old layout");
-        Assert.AreEqual(2L, installation.InDatabase("PRAGMA user_version"));
+        Assert.AreEqual(3L, installation.InDatabase("PRAGMA user_version"));
 
         // the backup is a database that a server starts with; one that makes no backups says so
         File.Copy(backup, installation.Database, overwrite: true);
