@@ -11,7 +11,7 @@ Nodi is a .NET framework for systems modelled as a tree of typed nodes. The docu
 
 ## Writing and editing documents
 
-All writing in `doc/` follows [doc/nodi_style_guide.md](doc/nodi_style_guide.md). Read it before writing or editing a document.
+All writing in `doc/` and in the top-level `README.md` follows [doc/nodi_style_guide.md](doc/nodi_style_guide.md). Read it before writing or editing a document.
 
 An editorial pass works through a document in order, one unit at a time: a paragraph, a law, a list item, a table cell, a heading or a code comment. Do not skip units, and do not rewrite several at once.
 

@@ -2,7 +2,7 @@
 
 # Nodi
 
-**Nodi** (Latin for "nodes") is a .NET framework for systems that are modelled as a tree of typed nodes. A module declares the types of nodes, their properties, permissions, rules and actions. The server holds the whole tree in memory, stores every commit in SQLite, and decides for each account what it sees and what it may do. Clients connect over a secure WebSocket and keep a copy of their account's view, which the server keeps up to date after every commit.
+**Nodi** (Latin for "nodes") is a .NET framework for systems that are modelled as a tree of typed nodes. A module declares the types of nodes, their properties, permissions, rules and actions. The server holds the whole tree in memory, stores in SQLite what each commit changes, except `Memory` facts, and decides for each account what it sees and what it may do. Clients connect over a secure WebSocket and hold a copy of their account's view, which the server brings up to date after every commit.
 
 This is version 0.2.0. Until 1.0, a minor version can change the public API. The [release history](https://github.com/kamokr/nodi/blob/master/doc/release_history.md) says what each version changes, and how to upgrade.
 
@@ -10,16 +10,16 @@ This is version 0.2.0. Until 1.0, a minor version can change the public API. The
 
 | Package | Reference it to |
 |---|---|
-| `Nodi.Hosting` | Run a server in an ASP.NET Core application. It brings in the three below it. |
+| `Nodi.Hosting` | Run a server in an ASP.NET Core application. It brings in the three packages below it. |
 | `Nodi` | Write a module: its declarations, handlers and services. This is the kernel. |
 | `Nodi.Sqlite` | Store the server's facts, commits and audit log in one SQLite file, and the bytes of files in a folder next to it. |
 | `Nodi.Gateway` | Serve sign-in, client connections, and the upload and download of files. |
 | `Nodi.Client` | Connect to a server from a .NET application, and upload and download files. |
-| `Nodi.Uuid` | Pass Nodi's ids without referencing anything else of Nodi. |
+| `Nodi.Uuid` | Pass on Nodi's ids without referencing the rest of Nodi. |
 
 All packages target .NET 10.
 
-`Nodi.GuiConsole` is released on its own, with a version of its own. It is a generic console for any Nodi server, as WinUI 3 views that a Windows application embeds, and its [README](https://github.com/kamokr/nodi/blob/master/Nodi.GuiConsole/README.md) describes it. [Nodi.GuiConsole.App](https://github.com/kamokr/nodi/tree/master/Nodi.GuiConsole.App) shows the console in a window of its own, `NodiConsole`.
+`Nodi.GuiConsole` is released on its own, with a version of its own. It is a generic console for any Nodi server, and consists of WinUI 3 views that a Windows application embeds. Its [README](https://github.com/kamokr/nodi/blob/master/Nodi.GuiConsole/README.md) describes it. [Nodi.GuiConsole.App](https://github.com/kamokr/nodi/tree/master/Nodi.GuiConsole.App) is an application, `NodiConsole`, that shows the console in a window of its own.
 
 ## Installing
 
@@ -31,21 +31,21 @@ dotnet add package Nodi.Hosting
 
 ### Upgrading from 0.1.1
 
-The first start of a server with 0.2.0 upgrades the layout of its database, and 0.1.1 cannot open the database after that. If the server makes backups, it makes one before the upgrade, from which 0.1.1 can still start. If it makes none, stop the server and copy the database before you upgrade.
+The first start of a server with 0.2.0 upgrades the layout of its database, and 0.1.1 cannot open the database after that. If the server makes backups, it makes one before the upgrade, from which 0.1.1 can still start. If the server does not make backups, stop it and copy the database before you upgrade.
 
-From 0.2.0 on, the bytes of files are in a folder next to the database, which has the name of the database followed by `-files`, such as `cctv.db-files`. Back up, move and restore the two together. [Running a server](https://github.com/kamokr/nodi/blob/master/doc/nodi_running.md#recipes) describes how to restore a backup.
+From 0.2.0 on, the bytes of files are in a folder next to the database. The folder has the name of the database followed by `-files`, such as `cctv.db-files`. Back up, move and restore the two together. [Running a server](https://github.com/kamokr/nodi/blob/master/doc/nodi_running.md#recipes) describes how to restore a backup.
 
-Upgrade every client to `Nodi.Client` 0.2.0, and every application that embeds `Nodi.GuiConsole` to version 0.3.0 of it, before the server loads a module that declares a property or an argument that holds files. Earlier versions cannot read the description of such a module, and so cannot connect.
+Before the server loads a module that declares a property or an argument that holds files, upgrade every client to `Nodi.Client` 0.2.0, and every application that embeds the console to `Nodi.GuiConsole` 0.3.0. Earlier versions cannot read the description of such a module, and so cannot connect.
 
 ## A first module, server and client
 
-A module is a set of declarations. Each name starts with the module's name:
+A module is a set of declarations. The name of each declaration starts with the module's name:
 
 ```csharp
 public static class Cctv
 {
     public static readonly Permission LiveView = new("Cctv.LiveView");
-    public static readonly Permission Management = new("Cctv.Management", LiveView);   // whoever holds it holds LiveView too
+    public static readonly Permission Management = new("Cctv.Management", LiveView);   // an account that holds it also holds LiveView
 
     public static readonly Property<string> Host = new("Cctv.Host") { Required = true, MaxLength = 255 };
 
@@ -71,7 +71,7 @@ builder.AddNodi(new RunSettings
     .Load(Cctv.Module);
 var app = builder.Build();
 
-if (args is ["set-up", var login])                  // once: creates the files and the first administrator
+if (args is ["set-up", var login])                  // once: creates the database, the key file and the first administrator
 {
     var administrator = await app.SetUpServerAsync(login);
     Console.WriteLine($"{administrator.Login}: {administrator.Password}");
@@ -98,17 +98,17 @@ await connection.WriteAsync(w => w.Create(Cctv.Recorder, site, v => v.Set(Core.N
 
 ## Examples
 
-The folder [examples](https://github.com/kamokr/nodi/tree/master/examples) holds a complete module, server and client, which build with the rest of the solution:
+The folder [examples](https://github.com/kamokr/nodi/tree/master/examples) contains a complete module, server and client, which build with the rest of the solution:
 
-- [Cctv.Module](https://github.com/kamokr/nodi/blob/master/examples/Cctv.Module/Cctv.cs) declares recorders and their channels, with permissions, a secret, a property that only the server writes, a property held in memory, and an action.
-- [Cctv.Server](https://github.com/kamokr/nodi/blob/master/examples/Cctv.Server/Program.cs) runs a server with the module. It has a handler for the action, created from the container for each invocation, and a service that follows the whole world and sets the state of each recorder.
+- [Cctv.Module](https://github.com/kamokr/nodi/blob/master/examples/Cctv.Module/Cctv.cs) declares recorders and their channels, with permissions, a secret, a property that only the server writes, a `Memory` property, and an action.
+- [Cctv.Server](https://github.com/kamokr/nodi/blob/master/examples/Cctv.Server/Program.cs) runs a server with the module. It has a handler for the action, and a service that follows the whole world and sets the state of each recorder. For each invocation, the server creates an instance of the handler from the application's container.
 - [Cctv.Client](https://github.com/kamokr/nodi/blob/master/examples/Cctv.Client/Program.cs) signs in, creates an ambit, a recorder and its channels in one commit, invokes the action, and prints the states as the server sets them.
 
-The server listens on `https://localhost:5001` with the ASP.NET Core development certificate (`dotnet dev-certs https --trust`), and keeps its files in the folder `nodi-example`. To try them:
+The server listens on `https://localhost:5001` with the ASP.NET Core development certificate (`dotnet dev-certs https --trust`), and stores its database, its key file and its backups in the folder `nodi-example`. To try the examples:
 
 ```shell
 cd examples/Cctv.Server
-dotnet run -- set-up admin    # once; prints the administrator's password if you leave it empty
+dotnet run -- set-up admin    # once; if you enter no password for the administrator, it generates one and prints it
 dotnet run
 
 cd examples/Cctv.Client       # in another terminal
@@ -144,16 +144,16 @@ dotnet build Nodi.slnx
 dotnet test Nodi.slnx --filter "TestCategory!=Benchmark"
 ```
 
-The benchmark of followers runs with `--filter TestCategory=Benchmark`, and takes about four minutes. Some tests measure times that the documents state; on a slow disk, set the environment variable `NODI_SLOW_DISK`. On a machine that is slower or busier than the one the documents were measured on, set `NODI_TIME_FACTOR` to how many times slower it may be, such as 5 on CI: the tests that depend on the machine's speed then wait longer, allow more time and take more samples, and check the same things.
+The benchmark of followers runs with `--filter TestCategory=Benchmark`, and takes about four minutes. Some tests measure times that the documents state. On a slow disk, set the environment variable `NODI_SLOW_DISK`: those tests then report the times without checking them. On a machine that is slower or busier than the one on which the times in the documents were measured, set `NODI_TIME_FACTOR` to how many times slower it may be, such as 5 on CI. The tests that depend on the machine's speed then wait longer, allow more time and take more samples, but they check the same things.
 
 The access laws are also stated and proved in Isabelle/HOL, in [proof/Nodi_Access.thy](https://github.com/kamokr/nodi/blob/master/proof/Nodi_Access.thy). With Isabelle2026 installed, `isabelle build -D proof` checks the proofs.
 
 ## Releasing
 
-A tag publishes packages to nuget.org, through the workflow [publish.yml](https://github.com/kamokr/nodi/blob/master/.github/workflows/publish.yml), once the tests pass:
+When a tag is pushed, the workflow [publish.yml](https://github.com/kamokr/nodi/blob/master/.github/workflows/publish.yml) publishes packages to nuget.org once the tests pass:
 
 - `v0.1.1` publishes the six Nodi packages, whose version is in [Directory.Build.props](https://github.com/kamokr/nodi/blob/master/Directory.Build.props).
-- `console-v0.1.1` publishes `Nodi.GuiConsole`, whose version is in [its project file](https://github.com/kamokr/nodi/blob/master/Nodi.GuiConsole/Nodi.GuiConsole.csproj). It depends on the version of `Nodi.Client` in the same commit, so that version is published first.
+- `console-v0.1.1` publishes `Nodi.GuiConsole`, whose version is in [its project file](https://github.com/kamokr/nodi/blob/master/Nodi.GuiConsole/Nodi.GuiConsole.csproj). It depends on the version of `Nodi.Client` in the same commit, so publish that version first.
 
 Before you tag a version, add it to the [release history](https://github.com/kamokr/nodi/blob/master/doc/release_history.md): what it adds, changes and fixes, and what to do when upgrading to it.
 

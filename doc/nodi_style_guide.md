@@ -1,6 +1,6 @@
 # Nodi documentation style guide
 
-This guide applies to every document in `doc/`, both when a new document is drafted and when an existing one is edited. The documents are the specification of Nodi: the kernel implements what they say, and the tests check their laws. Their readers are software architects and developers who build modules, clients, stores and services on Nodi, and who need to know exactly what the framework guarantees.
+This guide applies to every document in `doc/` and to the top-level [`README.md`](../README.md), both when a new document is drafted and when an existing one is edited. The documents in `doc/` are the specification of Nodi: the kernel implements what they say, and the tests check their laws. Their readers are software architects and developers who build modules, clients, stores and services on Nodi, and who need to know exactly what the framework guarantees.
 
 The procedure for an editing session is in [`CLAUDE.md`](../CLAUDE.md), not here.
 
@@ -151,7 +151,7 @@ Each specification document keeps the same parts, in this order where they apply
 6. **Decisions**: a table with the columns Decision, Why, and What it costs and what changing it takes.
 7. **Not in this document**, and **Open questions**, numbered. A question that is settled stays in place, marked as settled with a link to where, so that the numbers of the others do not change.
 
-**Headings are linked.** Before a heading is renamed, every link to its anchor is found and changed with it (`grep -rn "#anchor" doc`). For example, `doc/faq/rank.md` links to `nodi_values_and_names.md#ranks`, and the Gateway links to `nodi_core_reference.md#what-a-client-can-do`.
+**Headings are linked.** Before a heading is renamed, every link to its anchor is found and changed with it (`grep -rn "#anchor" doc README.md`). For example, `doc/faq/rank.md` links to `nodi_values_and_names.md#ranks`, and the Gateway links to `nodi_core_reference.md#what-a-client-can-do`.
 
 **A change that one document makes to another belongs to that other document.** When Sign-in or the Gateway needs the core to change, the change is described in the core.
 
