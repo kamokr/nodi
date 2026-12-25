@@ -9,7 +9,9 @@ namespace Nodi.GuiConsole;
 /// <param name="Targets">The nodes that a reference can refer to whose labels contain a text, at most twenty.</param>
 /// <param name="Permissions">The permissions that the modules declare, for the keys of <c>Nodi.Permissions</c> (Type descriptions, "What follows").</param>
 /// <param name="ChooseFile">Lets the user choose a file for an editor, and uploads it.</param>
-internal sealed record EditorContext(Func<PropertyInfo, string, IReadOnlyList<Found>> Targets, IReadOnlyList<PermissionInfo> Permissions, Action<FileEditor> ChooseFile);
+/// <param name="NodesOf">The tree of the nodes on which a role can grant its permissions, for the list that holds them, which it follows. Null: the list is of something else.</param>
+internal sealed record EditorContext(Func<PropertyInfo, string, IReadOnlyList<Found>> Targets, IReadOnlyList<PermissionInfo> Permissions, Action<FileEditor> ChooseFile,
+    Func<RefsField, RoleNodeTree?> NodesOf);
 
 /// <summary>The controls with which the user edits a field, and the values inside it. Each control changes its editor as the user types.</summary>
 internal static class EditorViews
@@ -23,11 +25,11 @@ internal static class EditorViews
 
     public static Brush Caution => (Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
 
-    private static Brush Primary => (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"];
+    public static Brush Primary => (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"];
 
-    private static Brush Tertiary => (Brush)Application.Current.Resources["TextFillColorTertiaryBrush"];
+    public static Brush Tertiary => (Brush)Application.Current.Resources["TextFillColorTertiaryBrush"];
 
-    private static Brush Secondary => (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+    public static Brush Secondary => (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
 
     private static Brush Divider => (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"];
 
@@ -36,6 +38,8 @@ internal static class EditorViews
     /// <summary>The controls of a field. They are made again when the field starts again from what the node holds.</summary>
     public static FrameworkElement Of(Field field, EditorContext context)
     {
+        if (field is RefsField nodes && context.NodesOf(nodes) is { } tree)
+            return OfRoleNodes(tree, field.Property, context);   // the tree follows the field
         var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
         void Make() => host.Content = field switch
         {
@@ -246,6 +250,33 @@ internal static class EditorViews
             foreach (var child in item.Children)
                 Add(child, level + 1);
         }
+    }
+
+    /// <summary>Whether it is the nodes on which a role grants its permissions, which the user edits as a tree of nodes.</summary>
+    public static bool AreRoleNodes(PropertyInfo property) => property.Name == Core.Nodes.Name;
+
+    /// <summary>
+    /// The nodes on which a role grants its permissions, for the user to edit: a tree of check boxes, and a box in which the user finds a node to
+    /// tick. The tree has a height of its own, because it can have any number of rows, and only those near what is in view have controls.
+    /// </summary>
+    private static FrameworkElement OfRoleNodes(RoleNodeTree tree, PropertyInfo property, EditorContext context)
+    {
+        var rows = new ItemsRepeater { ItemsSource = tree.Rows, ItemTemplate = new RoleNodeRows(tree), Layout = new StackLayout(), Margin = new Thickness(0, 0, 14, 0) };   // next to the scroll bar
+        var scroll = new ScrollViewer { Content = rows, MaxHeight = 360 };
+        var find = Picker(property, context, null, Strings.AddNode, found =>
+        {
+            if (tree.Add(found.Id) is { } at)
+                scroll.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                {
+                    if (at >= tree.Rows.Count)
+                        return;
+                    var row = rows.GetOrCreateElement(at);
+                    row.UpdateLayout();   // before it, a row that has just been made has no place to scroll to
+                    row.StartBringIntoView();
+                });
+            return "";
+        });
+        return new StackPanel { Spacing = 4, Children = { scroll, find } };
     }
 
     /// <summary>A box in which the user finds a node that the reference can refer to.</summary>

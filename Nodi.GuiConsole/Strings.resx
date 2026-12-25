@@ -189,6 +189,18 @@
   <data name="GrantedWith" xml:space="preserve">
     <value>Granted with: {0}</value>
   </data>
+  <data name="RoleNodeAbove" xml:space="preserve">
+    <value>Above {0}, so it counts as {0}.</value>
+  </data>
+  <data name="RoleNodeOutside" xml:space="preserve">
+    <value>Not under {0}, so it has no effect.</value>
+  </data>
+  <data name="Expand" xml:space="preserve">
+    <value>Expand {0}</value>
+  </data>
+  <data name="Collapse" xml:space="preserve">
+    <value>Collapse {0}</value>
+  </data>
   <data name="ChangedMeanwhile" xml:space="preserve">
     <value>Changed meanwhile to: {0}</value>
   </data>

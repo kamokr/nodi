@@ -38,6 +38,7 @@ public sealed partial class ConsoleView : UserControl
     private NodeTree? _tree;
     private Uuid? _selected;
     private EditSession? _editing;
+    private RoleNodeTree? _roleNodes;   // of the role that is being edited or created
     private CancellationTokenSource _editingLeft = new();   // cancelled when the user leaves the edit, with the uploads for it
     private long _formRequest;
     private int _attempts;   // that are left to select the selected node in the tree
@@ -148,6 +149,7 @@ public sealed partial class ConsoleView : UserControl
         if (_tree is null || Session?.Connection is not { } connection)
             return;
         var touched = _tree.Update(connection.Copy, _pending, _pendingNewCopy);
+        _roleNodes?.Update(connection.Copy, touched);
         _pending.Clear();
         _pendingNewCopy = false;
         if (_selected is not { } selected || !touched.Contains(selected))
@@ -342,7 +344,7 @@ public sealed partial class ConsoleView : UserControl
         PropertyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MaxWidth = 260 });
         PropertyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var texts = _editing is { } editing && Copy is { } copy ? editing.TextsIn(copy) : null;
-        var context = texts is null ? null : ContextOf(Copy!, texts, _editingLeft.Token);
+        var context = texts is null ? null : ContextOf(Copy!, texts, details.TypeName == Core.Role.Name ? Copy!.Find(details.Id)?.Parent?.Id : null, _editingLeft.Token);
         foreach (var row in details.Properties)
         {
             var field = _editing?.FieldOf(row.Property.Name);
@@ -488,11 +490,26 @@ public sealed partial class ConsoleView : UserControl
             (EditBar.Severity, EditBar.Message) = shown;
     }
 
+    /// <param name="roleUnder">For the form of a role: the node that the role is under. Null: the form is of something else.</param>
     /// <param name="left">When the user leaves the form.</param>
-    private EditorContext ContextOf(Reader copy, ProblemTexts texts, CancellationToken left) => new(
-        (property, text) => _tree?.Search(text, 20, n => Offers.MayReferTo(n, property), all: true) ?? [],
-        Description.Of(copy.Schema).Permissions,
-        editor => _ = ChooseFileAsync(editor, texts, left));
+    private EditorContext ContextOf(Reader copy, ProblemTexts texts, Uuid? roleUnder, CancellationToken left)
+    {
+        return new EditorContext(
+            (property, text) => _tree?.Search(text, 20, n => Offers.MayReferTo(n, property) && Reaches(property, n), all: true) ?? [],
+            Description.Of(copy.Schema).Permissions,
+            editor => _ = ChooseFileAsync(editor, texts, left),
+            NodesOf);
+
+        bool Reaches(PropertyInfo property, Node node) => roleUnder is not { } place || !EditorViews.AreRoleNodes(property) || RoleNodeTree.Contains(place, node);
+
+        RoleNodeTree? NodesOf(RefsField field)
+        {
+            if (roleUnder is not { } place || !EditorViews.AreRoleNodes(field.Property))
+                return null;
+            left.Register(() => _roleNodes = null);
+            return _roleNodes = new RoleNodeTree(copy, place, field);
+        }
+    }
 
     /// <summary>The controls of a field, and below them what the server found about it, and what someone else has changed meanwhile.</summary>
     private static FrameworkElement FieldView(Field field, EditorContext context, ProblemTexts texts)

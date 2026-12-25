@@ -160,7 +160,7 @@ public sealed partial class ConsoleView
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MaxWidth = 200 });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         using var left = new CancellationTokenSource();
-        var context = ContextOf(copy, texts, left.Token);
+        var context = ContextOf(copy, texts, form is CreationForm creation && creation.Type.Name == Core.Role.Name ? creation.Parent : null, left.Token);
         foreach (var field in form.Fields)
         {
             var name = AlignedText(field.Property.DisplayName, Secondary);

@@ -19,7 +19,10 @@ public sealed class TreeItem : ObservableObject
     public string Type { get; }
 
     /// <summary>The glyph of the node's type: Nodi's own types have one each, and the types of modules share one.</summary>
-    public string Glyph => Type switch
+    public string Glyph => GlyphOf(Type);
+
+    /// <param name="type">The name of a type. Null: it is not known.</param>
+    internal static string GlyphOf(string? type) => type switch
     {
         "Nodi.Root" => "\uE80F",
         "Nodi.Ambit" => "\uE8B7",
@@ -314,10 +317,13 @@ internal sealed class NodeTree
     }
 
     /// <summary>The children of a node that the filter shows, or with <paramref name="all"/> each of them, in the order of the tree.</summary>
-    private List<(Node Node, string Label)> Ordered(Node node, bool all = false)
+    private List<(Node Node, string Label)> Ordered(Node node, bool all = false) => InOrder(Copy, node.Children.Where(c => all || Shows(c)));
+
+    /// <summary>Nodes with the same parent and their labels, ordered by their type's place in the description and then by label.</summary>
+    public static List<(Node Node, string Label)> InOrder(Reader copy, IEnumerable<Node> nodes)
     {
-        var description = Description.Of(Copy.Schema);
-        return [.. node.Children.Where(c => all || Shows(c)).Select(c => (Node: c, Label: LabelOf(c)))
+        var description = Description.Of(copy.Schema);
+        return [.. nodes.Select(c => (Node: c, Label: LabelOf(c)))
             .OrderBy(c => description.OrderOf(c.Node.Type.Name))
             .ThenBy(c => c.Label, Labels)
             .ThenBy(c => c.Node.Id.ToString(), StringComparer.Ordinal)];

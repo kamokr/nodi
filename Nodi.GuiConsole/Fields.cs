@@ -260,6 +260,21 @@ internal sealed class RefsField : Field
             Items.Add(link);
     }
 
+    /// <summary>Adds a node, or removes it. One that the user saw in the list returns to its place there, and another one is added at the end.</summary>
+    public void Hold(NodeLink link, bool held)
+    {
+        var at = Items.TakeWhile(i => i.Id != link.Id).Count();
+        if (!held && at < Items.Count)
+            Items.RemoveAt(at);
+        if (!held || at < Items.Count)
+            return;
+        var before = _seen.TakeWhile(id => id != link.Id).ToHashSet();
+        if (before.Count == _seen.Count)
+            Items.Add(link);
+        else
+            Items.Insert(Items.Select((item, i) => before.Contains(item.Id) ? i + 1 : 0).DefaultIfEmpty().Max(), link);
+    }
+
     public override bool IsDirty => !Items.Select(i => i.Id).SequenceEqual(_seen);
 
     public override string? Error => null;
