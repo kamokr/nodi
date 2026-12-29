@@ -45,9 +45,9 @@ public sealed class LogTimingTests
             Scalar(db, $"INSERT INTO Nodes VALUES ({i}, x'{Convert.ToHexString(node.ToByteArray())}', '{node}')");
         var (from, boss) = (DateTimeOffset.UtcNow.AddDays(-80), $"x'{Convert.ToHexString(Id("boss").ToByteArray())}'");
         // the sample tree was created just now: its commits move to the beginning, so that the log is in the order of time
-        Scalar(db, $"UPDATE Commits SET Time = '{from.AddDays(-1):yyyy-MM-ddTHH:mm:ss.fff}+00:00'");
+        Scalar(db, string.Create(CultureInfo.InvariantCulture, $"UPDATE Commits SET Time = '{from.AddDays(-1):yyyy-MM-ddTHH:mm:ss.fff}+00:00'"));
         var last = (long)Scalar(db, "SELECT max(Number) FROM Commits")!;
-        string At(string i) => $"strftime('%Y-%m-%dT%H:%M:%f', {from.ToUnixTimeMilliseconds() / 1000.0:F3} + {i} * {80 * 86400.0 / count:F6}, 'unixepoch') || '+00:00'";
+        string At(string i) => string.Create(CultureInfo.InvariantCulture, $"strftime('%Y-%m-%dT%H:%M:%f', {from.ToUnixTimeMilliseconds() / 1000.0:F3} + {i} * {80 * 86400.0 / count:F6}, 'unixepoch') || '+00:00'");
         long Size() => (long)Scalar(db, "PRAGMA page_count")! * (long)Scalar(db, "PRAGMA page_size")!;
         var empty = Size();
         Scalar(db, $"""

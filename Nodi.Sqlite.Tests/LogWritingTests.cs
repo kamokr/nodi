@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
@@ -318,7 +319,7 @@ public sealed class LogWritingTests
         var oldest = server.Time.Now - TimeSpan.FromDays(90);
         using var db = Open(server.Path);
         long Rows(string where = "") => new[] { "Commits", "Records" }.Sum(table => (long)Scalar(db, $"SELECT count(*) FROM {table} {where}")!) + (long)Scalar(db, "SELECT count(*) FROM Changes")! + (long)Scalar(db, "SELECT count(*) FROM RecordNodes")!;
-        long Old() => new[] { "Commits", "Records" }.Sum(table => (long)Scalar(db, $"SELECT count(*) FROM {table} WHERE datetime(Time) < datetime('{oldest:yyyy-MM-ddTHH:mm:ss}')")!);
+        long Old() => new[] { "Commits", "Records" }.Sum(table => (long)Scalar(db, string.Create(CultureInfo.InvariantCulture, $"SELECT count(*) FROM {table} WHERE datetime(Time) < datetime('{oldest:yyyy-MM-ddTHH:mm:ss}')"))!);
         Assert.IsGreaterThan(100, Old());
         foreach (var deleted in new[] { false, true })
         {
